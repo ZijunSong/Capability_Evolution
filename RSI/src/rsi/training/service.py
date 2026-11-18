@@ -262,8 +262,13 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     # pollution. Gate on TORCHELASTIC_RESTART_COUNT: torchrun injects it into
     # every worker and it is 0 on first attempt of any job, N>0 only inside an
     # actual restart of the same job.
+    # RSI_TRAIN_RESUME=1 (explicit opt-in): continuation jobs that intentionally
+    # extend a SUCCESSFUL prior run (e.g. 50-step pilot -> 200 steps) resume
+    # from the latest checkpoint in the SAME run_dir. Only set this env on
+    # continuation entries — it bypasses the restart-only gate by design.
     _restart_count = int(os.environ.get("TORCHELASTIC_RESTART_COUNT") or 0)
-    if dist_info.is_main and _restart_count > 0:
+    _explicit_resume = os.environ.get("RSI_TRAIN_RESUME", "") == "1"
+    if dist_info.is_main and (_restart_count > 0 or _explicit_resume):
         _ckpts = sorted(run_dir.glob("step_[0-9]*[0-9]/checkpoint.json"))
         if _ckpts:
             from rsi.training.checkpoint import load_checkpoint
@@ -276,7 +281,11 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             except Exception as _e:  # noqa: BLE001
                 print(f"[train] resume failed ({_e!r}) — starting fresh", flush=True)
 
-    for step in range(max_steps):
+    # Continuation semantics: ``max_steps`` counts the steps THIS process runs,
+    # episode sampling and checkpoint numbering continue from the restored
+    # global_step, so a 50->200 continuation runs step 51..200 (150 new steps).
+    _start_step = global_step
+    for step in range(_start_step, _start_step + max_steps):
         if dist_info.is_distributed:
             total_eps = per_rank * dist_info.world_size
         elif panel_workers >= 2:
