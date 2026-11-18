@@ -71,14 +71,17 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-18 10:25）
+## 6. 当前状态（2026-11-18 12:10 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| ALFWorld r16 | t-20261118101302-xzibu | **running**（runTime ~4.6min） |
-| WebShop r23 | t-20261118101319-shzji | enqueued（pri8） |
+| ALFWorld r17 | t-20261118113226-09ubc | enqueued（pri5，11:32 提） |
+| WebShop r24 | t-20261118113238-rrfeh | enqueued（pri5，11:32 提） |
 
-上一轮（spawn 版 r19/r22）已停；本轮是 plan B 完整形态首次提交。
+- 11:17 提交的 pri8 版（hnjyj/u6ghy）按用户指示停止，改以 pri5 重提（submit 脚本已改 `--priority 5` 并 bash -n 验证）。
+- **排队根因（12:05 定位）**：青海集群 `ng1gm402-8-8.20-224` GUARANTEED_PUBLIC workspace 配额 1024 卡 **LEFT=0**（物理空闲 78 卡但配额被全组任务占满，含本组 GRPO v65 32 卡 + smoke 16 卡）。非 gang 碎片、非陈旧任务占位（队列中仅有这两个 pilot）。
+- 风险提示（rvt6r 教训）：enqueued gang 在资源紧张时可能被平台饿死 stopped（runTime=0）；cron 每 17min 巡检，发现 stopped 即 pri8 重提。
+- 启动链路预检已过（12:00）：config/champion bank 在位、resume 链路 @afea7ac 确认（service.py:254-269）、entry @5a0319b 与排队 job imageCommand 一致。
 
 ---
 

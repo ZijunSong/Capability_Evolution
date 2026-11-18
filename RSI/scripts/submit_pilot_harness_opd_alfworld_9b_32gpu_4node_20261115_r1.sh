@@ -26,7 +26,7 @@ cml custom_train submit \
   --description "ALFWorld HarnessOPD PILOT (guide 9.1 E4): Qwen3.5-9B 4node32gpu, 50 steps, LoRA r32 cumulative. Student=H0 zero; Teacher=H0+confirmed bank 622625de (confirm +45.8pp strict, probe admitted 125/125, readiness READY_FOR_PILOT). PR-05 hard gate ON. All campaign fixes in: per-row backward, tilelang, export payload. 32-rank data-parallel via torchrun." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
-  --framework pytorch --queue_id 2334 --priority 8 --preemptible=false \
+  --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":4,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --retry_config '{"enableRetry":false,"maxRetryTimes":1,"policySets":["JobFailed"]}' \
