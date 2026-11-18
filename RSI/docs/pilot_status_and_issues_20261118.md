@@ -72,17 +72,18 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-18 14:10 更新）
+## 6. 当前状态（2026-11-19 03:30 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| ALFWorld r18→r2 | t-20261118140334-knt5n | enqueued（pri5，14:03 提，resume-gate 修复后首提） |
-| WebShop r24 | t-20261118113238-rrfeh | enqueued（pri5，11:32 提） |
+| WebShop r24→r2续训 | **t-20261119032653-vvwug** | creating（pri5，03:26 提，resume 自 step_0030 跑 31..50） |
+| ALFWorld r2 | t-20261118140334-knt5n | enqueued（pri5，14:03 提） |
 
-- 11:17 pri8 版（hnjyj/u6ghy）按用户指示停→pri5 重提（09ubc/rrfeh）。
-- 09ubc 13:36 调度 running，健康链推进到 torchrun（deps OK→19G copy→barrier 4/4→32 rank→8 卡模型加载全绿），但 13:55 `resumed from step_0005`（陈旧 checkpoint，见 §3 r18 行）→ 主动 stop 重提 knt5n。**rrfeh 尚未调度，免重提**（陈旧 run_dir 已归档，启动时将从 step 0 干净起步）。
-- **排队根因（12:05 定位）**：青海 `ng1gm402-8-8.20-224` GUARANTEED_PUBLIC 配额 1024 卡 LEFT=0（详见 `pilot_queueing_blocker_20261118.md`）。
-- 风险提示（rvt6r 教训）：enqueued gang 资源紧张时可能饿死 stopped；cron 巡检发现即重提。
+### rrfeh 失败复盘（03:02 FAILED，runTime 12.3h）
+- **时间线**：15:00 NCCL 连接 → 21:48 step_0030 落盘（30/50）→ 21:48 后 rank5（slave31）在 step31 rollout 内静默 → 02:28 NCCL collective timeout（240min watchdog 触发，21:48+240min+~20min 吻合）→ 4 次 elastic restart 每次 ~8min 内再次 bootstrap 失败（socket closed by peer 10-44-137-12 = slave31 kubelet 网络层）→ 03:02 restart 预算耗尽 ChildFailedError。
+- **根因**：**slave31 节点级故障**（NCCL bootstrap 层反复失败，非代码 bug）。restart 兜底同节点无效。
+- **资产保全**：step_0030（adapter+optimizer+checkpoint，bank_digest=a691cf12 与 champion 一致）完好，30 步训练成果未丢。
+- **续训方案 r2**：entry r2 加 `RSI_TRAIN_RESUME=1`（@186f491 显式续训 gate）+ `max_steps=20`（绝对步号 31..50）+ `max-restarts 5→8`；submit 前置断言 step_0030 三件套齐全 + bank_digest 校验。**用户已追加指令：50 step 完成后续训至 200 step（任务 #3）**。
 
 ---
 
