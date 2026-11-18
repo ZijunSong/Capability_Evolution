@@ -255,7 +255,15 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     # has checkpoints from a prior attempt of the SAME campaign, resume from
     # the latest one — otherwise a restart would silently restart from step 0
     # and overwrite existing step_XXXX dirs.
-    if dist_info.is_main:
+    # 09ubc postmortem: resume must apply ONLY to a genuine torchrun elastic
+    # restart of THIS process tree. A fresh CloudML job reusing the same
+    # campaign_id silently adopted a stale step_0005 checkpoint left by a
+    # FAILED prior run (spawn-era, reward=0.0, rows=0) — cross-run state
+    # pollution. Gate on TORCHELASTIC_RESTART_COUNT: torchrun injects it into
+    # every worker and it is 0 on first attempt of any job, N>0 only inside an
+    # actual restart of the same job.
+    _restart_count = int(os.environ.get("TORCHELASTIC_RESTART_COUNT") or 0)
+    if dist_info.is_main and _restart_count > 0:
         _ckpts = sorted(run_dir.glob("step_[0-9]*[0-9]/checkpoint.json"))
         if _ckpts:
             from rsi.training.checkpoint import load_checkpoint
