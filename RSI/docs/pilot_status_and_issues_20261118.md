@@ -44,6 +44,7 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 | ALFWorld r17? | szlwn | 'barrier: 1/4' 卡 55min（4 pod 全活） | **rm -rf 竞态**：每 pod 启动删整目录，晚启动 pod 删掉早启动 pod 的标记 | 只清本节点 hostname 标记，绝不删目录 |
 | r15 | foqm1 | 训练 backward `cuModuleLoadData CUDA_ERROR_INVALID_IMAGE` | **tilelang JIT 与 gm402 不兼容**；triton 3.8.0 已满足守卫 → tilelang 不必要 | 卸载 tilelang（经 2 轮修正卸载调用写法） |
 | r19/r22 | ypw5/i7zvf | spawn 子进程在 cuda:0 加载模型 OOM（连续 8 episode FAILED） | **GPU0 双份 19G 模型**（父 rank 训练 + spawn rollout） | 见 §4 方案 B 最终形态 |
+| r18 | 09ubc | 启动后 `[train] resumed from step_0005`（mtime 10:01/09:48 spawn 时代残留，progress reward=0.0/rows=0） | **resume 无跨 job 防护**：@afea7ac 只查 run_dir 有无 checkpoint，全新 job 捡到 FAILED 旧 run 残留 → 跨 run 状态污染（违反结果隔离铁律） | resume gate on `TORCHELASTIC_RESTART_COUNT>0`（@e8fba55，仅真 elastic restart 才 resume）+ 两域陈旧 run_dir 归档 `__stale_20261118_stale_spawn_era`；ALFWorld stop 重提 **knt5n**（t-20261118140334），WebShop 未启动免重提 |
 
 ---
 
@@ -71,17 +72,17 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-18 12:10 更新）
+## 6. 当前状态（2026-11-18 14:10 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| ALFWorld r17 | t-20261118113226-09ubc | enqueued（pri5，11:32 提） |
+| ALFWorld r18→r2 | t-20261118140334-knt5n | enqueued（pri5，14:03 提，resume-gate 修复后首提） |
 | WebShop r24 | t-20261118113238-rrfeh | enqueued（pri5，11:32 提） |
 
-- 11:17 提交的 pri8 版（hnjyj/u6ghy）按用户指示停止，改以 pri5 重提（submit 脚本已改 `--priority 5` 并 bash -n 验证）。
-- **排队根因（12:05 定位）**：青海集群 `ng1gm402-8-8.20-224` GUARANTEED_PUBLIC workspace 配额 1024 卡 **LEFT=0**（物理空闲 78 卡但配额被全组任务占满，含本组 GRPO v65 32 卡 + smoke 16 卡）。非 gang 碎片、非陈旧任务占位（队列中仅有这两个 pilot）。
-- 风险提示（rvt6r 教训）：enqueued gang 在资源紧张时可能被平台饿死 stopped（runTime=0）；cron 每 17min 巡检，发现 stopped 即 pri8 重提。
-- 启动链路预检已过（12:00）：config/champion bank 在位、resume 链路 @afea7ac 确认（service.py:254-269）、entry @5a0319b 与排队 job imageCommand 一致。
+- 11:17 pri8 版（hnjyj/u6ghy）按用户指示停→pri5 重提（09ubc/rrfeh）。
+- 09ubc 13:36 调度 running，健康链推进到 torchrun（deps OK→19G copy→barrier 4/4→32 rank→8 卡模型加载全绿），但 13:55 `resumed from step_0005`（陈旧 checkpoint，见 §3 r18 行）→ 主动 stop 重提 knt5n。**rrfeh 尚未调度，免重提**（陈旧 run_dir 已归档，启动时将从 step 0 干净起步）。
+- **排队根因（12:05 定位）**：青海 `ng1gm402-8-8.20-224` GUARANTEED_PUBLIC 配额 1024 卡 LEFT=0（详见 `pilot_queueing_blocker_20261118.md`）。
+- 风险提示（rvt6r 教训）：enqueued gang 资源紧张时可能饿死 stopped；cron 巡检发现即重提。
 
 ---
 
