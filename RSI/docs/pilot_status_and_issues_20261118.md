@@ -72,18 +72,21 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-19 03:30 更新）
+## 6. 当前状态（2026-11-19 14:10 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r24→r2续训 | **t-20261119032653-vvwug** | creating（pri5，03:26 提，resume 自 step_0030 跑 31..50） |
-| ALFWorld r2 | t-20261118140334-knt5n | enqueued（pri5，14:03 提） |
+| ALFWorld r2续训 | **t-20261119140647-jsrku** | creating（pri5，14:06 提，resume 自 step_0005 跑 6..50） |
+| WebShop r2续训 | t-20261119032653-vvwug | running（step 45/50 @14:04，ETA ~15:00） |
+
+### knt5n 失败复盘（14:01 FAILED，runTime 6.1h）
+- **时间线**：08:09 barrier→08:11 rollout → 09:10 step_0005 落盘（reward=0.2，48 RL 行，健康）→ **rank26 所在 pod（10.44.138.189）在 step6 rollout 内死亡** → 13:48 NCCL collective timeout（240min watchdog）→ 5 次 elastic restart 每次 ~2min 内 `Connection refused to 10.44.138.189`（**restart 复用同一组 pod，死 pod 持续毒化 gang**）→ 14:01 预算耗尽。
+- **根因**：单 pod 死亡 + torchrun restart 不换 pod。与 rrfeh（slave31 节点级）同类基础设施故障。
+- **资产保全**：step_0005 三件套完好（bank=c31e0e88 校验一致）。
+- **续训 r2**：`RSI_TRAIN_RESUME=1` + `max_steps=45`（绝对步号 6..50）+ `max-restarts 8`；submit 前置断言 step_0005 完整性。
 
 ### rrfeh 失败复盘（03:02 FAILED，runTime 12.3h）
-- **时间线**：15:00 NCCL 连接 → 21:48 step_0030 落盘（30/50）→ 21:48 后 rank5（slave31）在 step31 rollout 内静默 → 02:28 NCCL collective timeout（240min watchdog 触发，21:48+240min+~20min 吻合）→ 4 次 elastic restart 每次 ~8min 内再次 bootstrap 失败（socket closed by peer 10-44-137-12 = slave31 kubelet 网络层）→ 03:02 restart 预算耗尽 ChildFailedError。
-- **根因**：**slave31 节点级故障**（NCCL bootstrap 层反复失败，非代码 bug）。restart 兜底同节点无效。
-- **资产保全**：step_0030（adapter+optimizer+checkpoint，bank_digest=a691cf12 与 champion 一致）完好，30 步训练成果未丢。
-- **续训方案 r2**：entry r2 加 `RSI_TRAIN_RESUME=1`（@186f491 显式续训 gate）+ `max_steps=20`（绝对步号 31..50）+ `max-restarts 5→8`；submit 前置断言 step_0030 三件套齐全 + bank_digest 校验。**用户已追加指令：50 step 完成后续训至 200 step（任务 #3）**。
+- slave31 节点级网络故障（详见上文 vvwug 续训条目）；step_0030 资产保全，vvwug 续训实证成功（step_0035 落盘 bank 一致）。
 
 ---
 
