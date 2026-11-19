@@ -72,21 +72,24 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-19 14:10 更新）
+## 6. 当前状态（2026-11-19 14:45 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| ALFWorld r2续训 | **t-20261119140647-jsrku** | creating（pri5，14:06 提，resume 自 step_0005 跑 6..50） |
-| WebShop r2续训 | t-20261119032653-vvwug | running（step 45/50 @14:04，ETA ~15:00） |
+| WebShop r3续训 | **t-20261119144236-mbruy** | creating（pri5，14:42 提，resume 自 step_0050 跑 51..200） |
+| ALFWorld r2续训 | t-20261119140647-jsrku | enqueued（pri5，14:06 提，resume 自 step_0005 跑 6..50） |
+
+### 🏆 WebShop 50-step pilot SUCCEED（formal artifact）
+- **job 链**：rrfeh（30/50 后节点故障）→ vvwug 续训 **SUCCEED @14:37**（14:42 train_result.json ok=True）
+- **train_result.json**：global_steps=50、world_size=32、method=harness_opd_rl、bank=a691cf12（与 champion bd397b10 一致）、**adapter_digest=e692f24c...**、export 落盘 `train/export/`、checkpoint=step_0050
+- **reward_trace**：50 步全 0.0（WebShop strict 完成稀疏性 + 任务基本不重复，预期形态）；续训 20 步 rl_rows 合计 20、opd 0
+- **用户指令已触发**：50 完成后续训 **200 step**——r3 job（mbruy）`RSI_TRAIN_RESUME=1` + `max_steps=150`（绝对步号 51..200），ETA ~25-40h
 
 ### knt5n 失败复盘（14:01 FAILED，runTime 6.1h）
-- **时间线**：08:09 barrier→08:11 rollout → 09:10 step_0005 落盘（reward=0.2，48 RL 行，健康）→ **rank26 所在 pod（10.44.138.189）在 step6 rollout 内死亡** → 13:48 NCCL collective timeout（240min watchdog）→ 5 次 elastic restart 每次 ~2min 内 `Connection refused to 10.44.138.189`（**restart 复用同一组 pod，死 pod 持续毒化 gang**）→ 14:01 预算耗尽。
-- **根因**：单 pod 死亡 + torchrun restart 不换 pod。与 rrfeh（slave31 节点级）同类基础设施故障。
-- **资产保全**：step_0005 三件套完好（bank=c31e0e88 校验一致）。
-- **续训 r2**：`RSI_TRAIN_RESUME=1` + `max_steps=45`（绝对步号 6..50）+ `max-restarts 8`；submit 前置断言 step_0005 完整性。
+- rank26 pod（10.44.138.189）在 step6 rollout 内死亡 → 13:48 NCCL 240min timeout → 5 次 restart 每次 ~2min `Connection refused`（restart 复用同组 pod，死 pod 毒化 gang）→ 预算耗尽。step_0005 三件套完好（bank=c31e0e88 校验一致）→ jsrku 续训（`RSI_TRAIN_RESUME=1` + 45 步 6..50 + max-restarts 8）。
 
-### rrfeh 失败复盘（03:02 FAILED，runTime 12.3h）
-- slave31 节点级网络故障（详见上文 vvwug 续训条目）；step_0030 资产保全，vvwug 续训实证成功（step_0035 落盘 bank 一致）。
+### rrfeh 失败复盘（03:02 FAILED）
+- slave31 节点级网络故障；step_0030 保全 → vvwug 续训实证成功（本节 🏆）。
 
 ---
 
