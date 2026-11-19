@@ -72,24 +72,27 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-19 14:45 更新）
+## 6. 当前状态（2026-11-20 07:35 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r3续训 | **t-20261119144236-mbruy** | creating（pri5，14:42 提，resume 自 step_0050 跑 51..200） |
-| ALFWorld r2续训 | t-20261119140647-jsrku | enqueued（pri5，14:06 提，resume 自 step_0005 跑 6..50） |
+| WebShop r3→200 | t-20261119144236-mbruy | **running**（step 65/200 @06:34，~10min/step） |
+| ALFWorld r3续训 | **t-20261120073049-2os96** | creating（pri5，07:30 提，resume 自 step_0015 跑 16..50） |
 
 ### 🏆 WebShop 50-step pilot SUCCEED（formal artifact）
-- **job 链**：rrfeh（30/50 后节点故障）→ vvwug 续训 **SUCCEED @14:37**（14:42 train_result.json ok=True）
-- **train_result.json**：global_steps=50、world_size=32、method=harness_opd_rl、bank=a691cf12（与 champion bd397b10 一致）、**adapter_digest=e692f24c...**、export 落盘 `train/export/`、checkpoint=step_0050
-- **reward_trace**：50 步全 0.0（WebShop strict 完成稀疏性 + 任务基本不重复，预期形态）；续训 20 步 rl_rows 合计 20、opd 0
-- **用户指令已触发**：50 完成后续训 **200 step**——r3 job（mbruy）`RSI_TRAIN_RESUME=1` + `max_steps=150`（绝对步号 51..200），ETA ~25-40h
+- rrfeh（30/50 节点故障）→ vvwug 续训 **SUCCEED @11-19 14:37**：train_result.json ok=True、global_steps=50、adapter_digest=e692f24c、export 落盘
+- 用户指令触发：mbruy 200-step 延伸（resume step_0050，51..200），03:36 resume 实证、step_0055/0060/0065 落盘 bank 一致
 
-### knt5n 失败复盘（14:01 FAILED，runTime 6.1h）
-- rank26 pod（10.44.138.189）在 step6 rollout 内死亡 → 13:48 NCCL 240min timeout → 5 次 restart 每次 ~2min `Connection refused`（restart 复用同组 pod，死 pod 毒化 gang）→ 预算耗尽。step_0005 三件套完好（bank=c31e0e88 校验一致）→ jsrku 续训（`RSI_TRAIN_RESUME=1` + 45 步 6..50 + max-restarts 8）。
+### jsrku 失败复盘（11-20 04:41 FAILED，runTime 6.9h）
+- **时间线**：00:18 step_0015 落盘（15/50）+ rank0 报 `ALFWorld game reset failed: OSError(28, 'No space left on device')`（slave99 节点本地盘满）→ rank0 episode 卡死 → 04:22 NCCL watchdog ALLREDUCE timeout（240min，精确吻合）→ 04:41 SIGTERM 清场 → FAILED（watchdog 异常直接终止，无 restart 机会）。
+- **根因**：**节点本地盘满**（textworld game reset 写节点本地临时目录），非 JuiceFS（20T 51% 未满）。第 3 种基础设施故障模式（继 slave31 网络层、10.44.138.189 pod 死亡之后）。
+- **资产保全**：step_0015 三件套完好（bank=c31e0e88 校验一致）。
+- **处置 r3**（2os96）：entry 加 **/tmp df-guard**（fail loud + 清陈旧 rsi_models，WebShop 版已有、ALFWorld 版补齐）+ `max_steps=35`（16..50）+ `RSI_TRAIN_RESUME=1`。
 
-### rrfeh 失败复盘（03:02 FAILED）
-- slave31 节点级网络故障；step_0030 保全 → vvwug 续训实证成功（本节 🏆）。
+### 历史失败复盘（已闭环）
+- rrfeh：slave31 网络层 → vvwug 续训 SUCCEED（本节 🏆）
+- knt5n：pod 10.44.138.189 死亡 → jsrku 推进至 15/50（本节 jsrku 接力）
+- r18：陈旧 checkpoint 污染 → resume gate @e8fba55
 
 ---
 
