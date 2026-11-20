@@ -72,26 +72,29 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-20 07:35 更新）
+## 6. 当前状态（2026-11-20 15:20 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r3→200 | t-20261119144236-mbruy | **running**（step 65/200 @06:34，~10min/step） |
-| ALFWorld r3续训 | **t-20261120073049-2os96** | creating（pri5，07:30 提，resume 自 step_0015 跑 16..50） |
+| WebShop r3→200 | t-20261119144236-mbruy | **running**（step 110/200 @14:35，~10min/step） |
+| ALFWorld r4续训 | **t-20261120151846-db3an** | creating（pri5，15:18 提，resume 自 step_0020 跑 21..50，**带 episode watchdog**） |
+
+### 🛡️ 2os96 失败复盘 + episode watchdog 保障（11-20 15:10 FAILED，runTime 7.6h）
+- **时间线**：08:51 step_0020 落盘（20/50）→ step21 中 rank6 卡死（ALLREDUCE SeqNum=1460 131072 元素已入队未完成）→ 14:52 NCCL watchdog 240min 超时（10:52 起算精确吻合）→ 15:10 SIGTERM 清场 → FAILED。
+- **根因（与 jsrku 同款模式）**：**单 rank 在不可中断调用内卡死**（env C 层/generate kernel/盘满重试），循环顶 budget 检查永远到不了 → 整 gang 等 240min 后被 watchdog 全杀，**elastic restart 没有机会介入**。
+- **系统性修复 @最新 commit**：`run_episode` 内加 **per-episode watchdog daemon 线程**（`RSI_EPISODE_WATCHDOG_MINUTES=90` 默认）——超时 `os._exit(70)` 杀本 rank 进程 → torchrun elastic restart 从最新 checkpoint 接管（≤5 步损失）。90min >> ALFWorld 健康 rollout p99，90min << 240min NCCL 窗口。这是父进程内 episode 架构下唯一可行的杀手段（spawn/fork 隔离已实证不可行）。
+- **四重保障链（r4 起）**：① episode watchdog 90min；② /tmp df-guard（copy 前 fail loud）；③ `RSI_TRAIN_RESUME=1` 跨 job checkpoint 续训；④ max-restarts 8。
+- **资产保全**：step_0020 完好（bank=c31e0e88 校验一致）→ r4（db3an）从 21..50 续跑 30 步。
 
 ### 🏆 WebShop 50-step pilot SUCCEED（formal artifact）
-- rrfeh（30/50 节点故障）→ vvwug 续训 **SUCCEED @11-19 14:37**：train_result.json ok=True、global_steps=50、adapter_digest=e692f24c、export 落盘
-- 用户指令触发：mbruy 200-step 延伸（resume step_0050，51..200），03:36 resume 实证、step_0055/0060/0065 落盘 bank 一致
+- rrfeh（30/50 节点故障）→ vvwug 续训 SUCCEED @11-19 14:37：train_result.json ok=True、global_steps=50、adapter_digest=e692f24c
+- mbruy 200-step 延伸 running（resume step_0050 实证，~10min/step）
 
-### jsrku 失败复盘（11-20 04:41 FAILED，runTime 6.9h）
-- **时间线**：00:18 step_0015 落盘（15/50）+ rank0 报 `ALFWorld game reset failed: OSError(28, 'No space left on device')`（slave99 节点本地盘满）→ rank0 episode 卡死 → 04:22 NCCL watchdog ALLREDUCE timeout（240min，精确吻合）→ 04:41 SIGTERM 清场 → FAILED（watchdog 异常直接终止，无 restart 机会）。
-- **根因**：**节点本地盘满**（textworld game reset 写节点本地临时目录），非 JuiceFS（20T 51% 未满）。第 3 种基础设施故障模式（继 slave31 网络层、10.44.138.189 pod 死亡之后）。
-- **资产保全**：step_0015 三件套完好（bank=c31e0e88 校验一致）。
-- **处置 r3**（2os96）：entry 加 **/tmp df-guard**（fail loud + 清陈旧 rsi_models，WebShop 版已有、ALFWorld 版补齐）+ `max_steps=35`（16..50）+ `RSI_TRAIN_RESUME=1`。
-
-### 历史失败复盘（已闭环）
-- rrfeh：slave31 网络层 → vvwug 续训 SUCCEED（本节 🏆）
-- knt5n：pod 10.44.138.189 死亡 → jsrku 推进至 15/50（本节 jsrku 接力）
+### 历史失败复盘（全部闭环）
+- rrfeh：slave31 网络层 → vvwug SUCCEED
+- knt5n：pod 死亡 → jsrku 推进至 15/50
+- jsrku：slave99 盘满 → 2os96 推进至 20/50
+- 2os96：rank 卡死 → r4（db3an）+ watchdog 保障
 - r18：陈旧 checkpoint 污染 → resume gate @e8fba55
 
 ---
