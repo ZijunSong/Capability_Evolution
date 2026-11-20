@@ -25,7 +25,7 @@ cml custom_train submit \
   --description "ALFWorld HarnessOPD PILOT CONTINUATION r4: resume from 2os96 step_0020 (20/50 done, rank6 stall killed the rest). NEW: per-episode watchdog 90min hard-exit -> elastic restart (vs 240min gang death). Runs absolute step 21..50 (30 steps), RSI_TRAIN_RESUME=1, /tmp df-guard, max-restarts 8. LoRA r32, 4node32gpu, pri5." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
-  --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
+  --framework pytorch --queue_id 2334 --priority 8 --preemptible=false \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":4,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --retry_config '{"enableRetry":false,"maxRetryTimes":1,"policySets":["JobFailed"]}' \
