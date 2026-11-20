@@ -103,7 +103,6 @@ class MinimalLoop:
         _watchdog_min = float(os.environ.get("RSI_EPISODE_WATCHDOG_MINUTES") or 90)
         _wd_deadline = monotonic_ms() + _watchdog_min * 60_000.0
         _wd_fired = threading.Event()
-        _wd_seen_events = [len(events) if events else 0]
 
         def _episode_watchdog() -> None:
             while not _wd_fired.wait(timeout=30.0):
