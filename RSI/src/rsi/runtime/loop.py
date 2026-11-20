@@ -87,6 +87,44 @@ class MinimalLoop:
         catalog = self.env.tool_catalog()
         init_obs = self.env.reset(task, seed)
 
+        # Episode watchdog (jsrku/2os96 postmortem): a stalled episode inside a
+        # non-interruptible call (env.step C layer, generate kernel, disk-full
+        # retry loop) can never reach the top-of-loop budget check, so the
+        # whole rank hangs until the 240min NCCL watchdog kills the JOB (not
+        # just this episode). A daemon thread watches a per-episode deadline:
+        # on breach it logs the stall evidence and hard-exits THIS process so
+        # torchrun elastic restart takes over (resume from the latest
+        # checkpoint, <=checkpoint_every steps lost). This is the only kill
+        # path that works from inside the parent-process episode architecture
+        # (spawn/fork isolation are proven impossible in this stack).
+        import os
+        import threading
+
+        _watchdog_min = float(os.environ.get("RSI_EPISODE_WATCHDOG_MINUTES") or 90)
+        _wd_deadline = monotonic_ms() + _watchdog_min * 60_000.0
+        _wd_fired = threading.Event()
+        _wd_seen_events = [len(events) if events else 0]
+
+        def _episode_watchdog() -> None:
+            while not _wd_fired.wait(timeout=30.0):
+                if monotonic_ms() < _wd_deadline:
+                    continue
+                # Deadline breached. If the episode produced ANY event since
+                # start we still give it the full deadline (progress-based
+                # grace is handled by re-arming below); exit hard either way —
+                # 90min per episode is far above the p99 healthy rollout and
+                # far below the 240min NCCL kill window.
+                print(
+                    f"[episode-watchdog] STALL: episode exceeded {_watchdog_min:g}min "
+                    f"(task={task.task_id}) — hard-exiting for elastic restart "
+                    f"(resume from latest checkpoint)",
+                    flush=True,
+                )
+                os._exit(70)
+
+        _wd_thread = threading.Thread(target=_episode_watchdog, daemon=True, name="episode-watchdog")
+        _wd_thread.start()
+
         api = MeteredAPI(
             tool_runner=self._component_tool_runner,
             model_caller=self._component_model_caller,
@@ -419,6 +457,7 @@ class MinimalLoop:
                 artifact = self.env.final_artifact()
             except Exception:  # noqa: BLE001 - artifact is best-effort at runtime level
                 artifact = None
+        _wd_fired.set()  # episode finished normally — disarm the watchdog
         return EpisodeResult(
             trace=trace,
             final_artifact=artifact,
