@@ -217,9 +217,9 @@ import yaml
 cfg = yaml.safe_load(open("$CFG_SRC"))
 cfg["policy"]["model_path"] = "$MODEL_LOCAL"
 cfg["execution"]["runs_root"] = "$RSI_ROOT/runs"
-# 2os96 continuation: run_dir already holds step_0020 (20/50 done before the
-# rank6 stall fault); run 30 more steps (absolute step 21..50).
-cfg["training"]["max_optimizer_steps_per_round"] = 30
+# qnzfn continuation: run_dir already holds step_0035 (35/50 done before the
+# step36 GIL-starved stall fault); run 15 more steps (absolute step 36..50).
+cfg["training"]["max_optimizer_steps_per_round"] = 15
 assert cfg["training"]["require_teacher_readiness"] is True
 yaml.safe_dump(cfg, open("$CFG_RUNTIME", "w"), sort_keys=False, allow_unicode=True)
 print("model_path=", cfg["policy"]["model_path"])
