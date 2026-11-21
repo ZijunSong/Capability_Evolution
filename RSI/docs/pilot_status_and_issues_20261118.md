@@ -72,28 +72,28 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-21 10:57 更新）
+## 6. 当前状态（2026-11-21 17:16 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r4→200 | t-20261120193812-u9o7s | **running**（step 150/200 @09:10，75%，~11-13min/step） |
-| ALFWorld r4v2续训 | **t-20261121105521-qnzfn** | enqueued（pri8，10:55 提，resume 自 step_0020 跑 21..50，**episode+step 双 watchdog**） |
+| WebShop r4→200 | t-20261120193812-u9o7s | **running**（step 160/200 @13:34 落盘，step156 曾长 episode 162min 正常完成） |
+| ALFWorld r4v3续训 | **t-20261121171439-66wxj** | creating（pri8，17:14 提，resume 自 step_0035 跑 36..50，**进程级 entry watchdog**） |
 
-### 🛡️ 1hxsn 失败复盘 + step-level watchdog（11-21 10:51 FAILED）
-- **时间线**：06:36 rank6 在 **step31 的 joint_update grad-sync ALLREDUCE** 内卡死（SeqNum=1622, 131072 元素，与 jsrku/2os96 同签名）→ **episode watchdog（只覆盖 run_episode）未触发——joint_update 在其盲区** → 10:36 NCCL 240min watchdog 杀 gang → 10:42-10:49 elastic restart ×4（复用同 pod，10.44.143.171 拒连，knt5n 同款毒化）→ 10:51 SIGTERM FAILED。
-- **系统性修复 @9b639c4**：`run_train` 加 **step-level watchdog**（`RSI_STEP_WATCHDOG_MINUTES=120`）——覆盖整个 step（rollout+teacher fork+OPD+joint_update），每步开始/完成后 re-arm，120min 无进展 → `os._exit(71)` → elastic restart 接管。**关闭 joint_update 盲区**。
-- **资产保全**：step_0020/0025/0030 完好（step31 未完成）→ r4v2（qnzfn）resume 自 step_0030 语义（断言仍是 step_0020 兼容——实际 load 最新=0030）。
-- **五重保障链（r4v2 起）**：① episode watchdog 90min（rollout）；② **step watchdog 120min（含 joint_update）**；③ /tmp df-guard；④ RSI_TRAIN_RESUME；⑤ max-restarts 8。
+### 🛡️ qnzfn 失败复盘 + 进程级 entry watchdog（11-21 17:01 FAILED）— GIL 饿死实证
+- **时间线**：13:00 step_0035 落盘 → step36 中某 rank 在 C 层调用（CUDA kernel/NCCL/socket）内卡死 → **episode watchdog(90min) + step watchdog(120min) 双双未触发——C 层卡死不释放 GIL，Python daemon 线程完全饿死（GIL-starvation 实证）** → 16:58 NCCL 240min watchdog 杀 gang → restart ×2 撞同坏 pod（10.44.136.79 拒连）→ 17:01 FAILED。
+- **最终修复 @最新 commit**：**进程级 entry watchdog**——entry 里后台 bash 每 60s 检查 `progress.json` mtime，停滞 >150min → `pkill torchrun` → elastic restart 接管。**不依赖 GIL**，150min < 240min NCCL，是父进程内架构下唯一可靠的杀手段。双 entry（ALFWorld/WebShop）均已加入。
+- Python 层双 watchdog 保留作纵深（GIL 正常时的快速路径），但承认其在 C 层卡死场景无效。
+- **资产保全**：step_0035 完好（35/50）→ r4v3（66wxj）resume 自 step_0035 跑 36..50（15 步）。
 
 ### u9o7s watchdog patch bug 复盘（11-21 00:32，已修）
-- 首 attempt watchdog 引用未定义 `events` → UnboundLocalError → elastic restart ×3 接住（保障机制自证有效）→ 删 `_wd_seen_events` 一行修复 → 第 4 attempt 稳定推进至 step 150/200。
+- 首 attempt watchdog 引用未定义 `events` → UnboundLocalError → elastic restart ×3 接住（保障机制自证有效）→ 删 `_wd_seen_events` 一行修复 → 第 4 attempt 稳定推进至 step 160/200。
 
 ### 🏆 WebShop 50-step pilot SUCCEED（formal artifact）
 - rrfeh → vvwug SUCCEED @11-19 14:37（global_steps=50、adapter=e692f24c）
-- mbruy（step110 后 rank7 卡死）→ u9o7s 续训至 150/200
+- mbruy（step110 后 rank7 卡死）→ u9o7s 续训至 160/200
 
 ### 历史失败复盘（全部闭环）
-rrfeh 网络→vvwug｜knt5n pod 死→jsrku｜jsrku 盘满→2os96｜2os96+mbruy rank 卡死→r4+episode watchdog｜1hxsn joint_update 卡死→r4v2+step watchdog｜u9o7s patch bug→修复
+rrfeh 网络→vvwug｜knt5n pod 死→jsrku｜jsrku 盘满→2os96｜2os96+mbruy rank 卡死→episode watchdog｜1hxsn joint_update 盲区→step watchdog｜qnzfn GIL 饿死→**进程级 entry watchdog**｜u9o7s patch bug→修复
 
 ---
 
