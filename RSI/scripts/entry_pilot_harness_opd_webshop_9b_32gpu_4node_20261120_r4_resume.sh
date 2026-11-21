@@ -355,24 +355,39 @@ echo "== torchrun HarnessOPD WebShop pilot (nnodes=4 nproc=8 -> 32 ranks) =="
 # watcher kills the torchrun agent when progress.json stalls >150min
 # (< the 240min NCCL gang death), triggering an elastic restart that
 # resumes from the latest checkpoint (<=5 steps lost).
+# 2q7y0 postmortem: the watchdog must NOT compare against the PREVIOUS
+# run's progress.json mtime — a fresh job inherits a stale mtime (hours
+# old) and would kill itself 60s after startup. Baseline: only start
+# counting after progress.json is NEWER than this job's torchrun start
+# (i.e. this run has landed its first checkpoint); until then, grace.
+_WATCHDOG_T0=$(date +%s)
 (
+  _armed=0
   while true; do
     sleep 60
     _p="$RSI_ROOT/runs/train_harness_opd_webshop_9b_pilot50_32gpu/train/progress.json"
-    if [ -f "$_p" ]; then
-      _age_min=$(( ( $(date +%s) - $(stat -c %Y "$_p") ) / 60 ))
-      if [ "$_age_min" -gt 150 ]; then
-        echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
-        pkill -f "torchrun" 2>/dev/null || true
-        sleep 5
-        pkill -9 -f "torchrun" 2>/dev/null || true
-        exit 0
+    if [ ! -f "$_p" ]; then continue; fi
+    _mt=$(stat -c %Y "$_p")
+    if [ "$_armed" -eq 0 ]; then
+      # arm only once this run has written its own progress.json
+      if [ "$_mt" -gt "${_WATCHDOG_T0}" ]; then
+        _armed=1
+        echo "[entry-watchdog] armed (progress.json mtime is from THIS run)" >&2
       fi
+      continue
+    fi
+    _age_min=$(( ( $(date +%s) - $_mt ) / 60 ))
+    if [ "$_age_min" -gt 150 ]; then
+      echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
+      pkill -f "torchrun" 2>/dev/null || true
+      sleep 5
+      pkill -9 -f "torchrun" 2>/dev/null || true
+      exit 0
     fi
   done
 ) &
 ENTRY_WATCHDOG_PID=$!
-echo "entry-watchdog pid=${ENTRY_WATCHDOG_PID} (progress stall limit 150min)"
+echo "entry-watchdog pid=${ENTRY_WATCHDOG_PID} (armed after first checkpoint of THIS run; stall limit 150min)"
 
 torchrun \
   --nnodes=4 \

@@ -276,24 +276,36 @@ echo "== torchrun HarnessOPD pilot (nnodes=4 nproc=8 -> 32 ranks) =="
 # mtime; if no step lands for 150min it kills THIS node's torchrun agent,
 # which torchrun treats as a worker failure and elastic-restarts the gang
 # (resume from the latest checkpoint, <=5 steps lost) — 150min < 240min NCCL.
+# 2q7y0 postmortem: arm only after progress.json is NEWER than this job's
+# torchrun start — a fresh job inherits the previous run's stale mtime and
+# would otherwise kill itself 60s after startup.
+_WATCHDOG_T0=$(date +%s)
 (
+  _armed=0
   while true; do
     sleep 60
     _p="$RSI_ROOT/runs/train_harness_opd_alfworld_9b_pilot50_32gpu/train/progress.json"
-    if [ -f "$_p" ]; then
-      _age_min=$(( ( $(date +%s) - $(stat -c %Y "$_p") ) / 60 ))
-      if [ "$_age_min" -gt 150 ]; then
-        echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
-        pkill -f "torchrun" 2>/dev/null || true
-        sleep 5
-        pkill -9 -f "torchrun" 2>/dev/null || true
-        exit 0
+    if [ ! -f "$_p" ]; then continue; fi
+    _mt=$(stat -c %Y "$_p")
+    if [ "$_armed" -eq 0 ]; then
+      if [ "$_mt" -gt "${_WATCHDOG_T0}" ]; then
+        _armed=1
+        echo "[entry-watchdog] armed (progress.json mtime is from THIS run)" >&2
       fi
+      continue
+    fi
+    _age_min=$(( ( $(date +%s) - $_mt ) / 60 ))
+    if [ "$_age_min" -gt 150 ]; then
+      echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
+      pkill -f "torchrun" 2>/dev/null || true
+      sleep 5
+      pkill -9 -f "torchrun" 2>/dev/null || true
+      exit 0
     fi
   done
 ) &
 ENTRY_WATCHDOG_PID=$!
-echo "entry-watchdog pid=${ENTRY_WATCHDOG_PID} (progress stall limit 150min)"
+echo "entry-watchdog pid=${ENTRY_WATCHDOG_PID} (armed after first checkpoint of THIS run; stall limit 150min)"
 
 torchrun \
   --nnodes=4 \
