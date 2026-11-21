@@ -72,12 +72,16 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-21 17:16 更新）
+## 6. 当前状态（2026-11-21 20:53 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r4→200 | t-20261120193812-u9o7s | **running**（step 160/200 @13:34 落盘，step156 曾长 episode 162min 正常完成） |
-| ALFWorld r4v3续训 | **t-20261121171439-66wxj** | creating（pri8，17:14 提，resume 自 step_0035 跑 36..50，**进程级 entry watchdog**） |
+| WebShop r5续训 | **t-20261121205144-2q7y0** | creating（pri8，20:51 提，resume 自 step_0160 跑 161..200，**进程级 entry watchdog**） |
+| ALFWorld r4v3续训 | t-20261121171439-66wxj | enqueued（pri8，17:14 提，resume 自 step_0035 跑 36..50） |
+
+### u9o7s 失败复盘（11-21 19:50 FAILED）— qnzfn GIL 饿死同款
+- 15:09 step161 中 rank3 卡死（C 层）→ 双 Python watchdog 被 GIL 饿死（qnzfn 同款实证）→ 19:08 NCCL 240min 杀 gang → restart ×4 撞同坏 pod → 19:50 SIGTERM FAILED。
+- 资产 step_0160 完好（160/200）→ r5（2q7y0）resume 161..200（40 步），entry watchdog（进度停滞 150min 杀 torchrun，不依赖 GIL）首次在 WebShop 生效。
 
 ### 🛡️ qnzfn 失败复盘 + 进程级 entry watchdog（11-21 17:01 FAILED）— GIL 饿死实证
 - **时间线**：13:00 step_0035 落盘 → step36 中某 rank 在 C 层调用（CUDA kernel/NCCL/socket）内卡死 → **episode watchdog(90min) + step watchdog(120min) 双双未触发——C 层卡死不释放 GIL，Python daemon 线程完全饿死（GIL-starvation 实证）** → 16:58 NCCL 240min watchdog 杀 gang → restart ×2 撞同坏 pod（10.44.136.79 拒连）→ 17:01 FAILED。
