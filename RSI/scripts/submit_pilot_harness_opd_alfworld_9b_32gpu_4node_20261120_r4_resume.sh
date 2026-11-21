@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_pilot_harness_opd_alfworld_9b_32gpu_4node_20261120_r4_resume.sh"
 test -f "${ENTRY}"
 cml custom_train submit \
-  --job_name rsi-pilot-harnessopd-alfworld-9b-4n32g-20261120-r4-resume \
+  --job_name rsi-pilot-harnessopd-alfworld-9b-4n32g-20261121-r5-resume \
   --description "ALFWorld HarnessOPD PILOT CONTINUATION r4: resume from 2os96 step_0020 (20/50 done, rank6 stall killed the rest). NEW: per-episode watchdog 90min hard-exit -> elastic restart (vs 240min gang death). Runs absolute step 21..50 (30 steps), RSI_TRAIN_RESUME=1, /tmp df-guard, max-restarts 8. LoRA r32, 4node32gpu, pri5." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
