@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -285,7 +286,38 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     # episode sampling and checkpoint numbering continue from the restored
     # global_step, so a 50->200 continuation runs step 51..200 (150 new steps).
     _start_step = global_step
+
+    # Step-level watchdog (1hxsn postmortem): the per-episode watchdog in
+    # run_episode only covers rollout. rank6 stalled inside joint_update's
+    # grad-sync ALLREDUCE (SeqNum=1622, 131072 elems — the same signature as
+    # jsrku/2os96), which is OUTSIDE run_episode, so the 90min episode
+    # watchdog never fired and the 240min NCCL watchdog killed the gang.
+    # This watchdog covers the WHOLE step (rollout + teacher fork + OPD +
+    # joint_update): if a rank makes no step progress for
+    # RSI_STEP_WATCHDOG_MINUTES it hard-exits so elastic restart takes over.
+    import threading as _threading
+
+    _step_watchdog_min = float(os.environ.get("RSI_STEP_WATCHDOG_MINUTES") or 120)
+    _sw_progress = [time.perf_counter()]
+    _sw_stop = _threading.Event()
+
+    def _step_watchdog() -> None:
+        while not _sw_stop.wait(timeout=60.0):
+            elapsed_min = (time.perf_counter() - _sw_progress[0]) / 60.0
+            if elapsed_min < _step_watchdog_min:
+                continue
+            print(
+                f"[step-watchdog] STALL: no step progress for {elapsed_min:.0f}min "
+                f"(limit {_step_watchdog_min:g}min) — hard-exiting for elastic restart",
+                flush=True,
+            )
+            os._exit(71)
+
+    _sw_thread = _threading.Thread(target=_step_watchdog, daemon=True, name="step-watchdog")
+    _sw_thread.start()
+
     for step in range(_start_step, _start_step + max_steps):
+        _sw_progress[0] = time.perf_counter()  # re-arm at every step start
         if dist_info.is_distributed:
             total_eps = per_rank * dist_info.world_size
         elif panel_workers >= 2:
@@ -498,7 +530,9 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 ),
                 "utf-8",
             )
+        _sw_progress[0] = time.perf_counter()  # re-arm after every completed step
 
+    _sw_stop.set()  # training finished — disarm the step watchdog
     payload: dict[str, Any] = {"ok": True}
     if dist_info.is_main:
         identity = CheckpointIdentity(
