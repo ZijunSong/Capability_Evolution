@@ -268,7 +268,34 @@ if [ "$_n" -lt 4 ]; then
 fi
 
 echo "== torchrun HarnessOPD pilot (nnodes=4 nproc=8 -> 32 ranks) =="
-exec torchrun \
+# External stall watchdog (qnzfn postmortem): a rank stalled inside a C-layer
+# call (CUDA kernel / NCCL / socket) never releases the GIL, so BOTH Python
+# watchdog threads (episode + step) starve and never fire — only the 240min
+# NCCL watchdog remained, which kills the whole gang. This is a PROCESS-LEVEL
+# watchdog immune to GIL starvation: it watches the run_dir progress.json
+# mtime; if no step lands for 150min it kills THIS node's torchrun agent,
+# which torchrun treats as a worker failure and elastic-restarts the gang
+# (resume from the latest checkpoint, <=5 steps lost) — 150min < 240min NCCL.
+(
+  while true; do
+    sleep 60
+    _p="$RSI_ROOT/runs/train_harness_opd_alfworld_9b_pilot50_32gpu/train/progress.json"
+    if [ -f "$_p" ]; then
+      _age_min=$(( ( $(date +%s) - $(stat -c %Y "$_p") ) / 60 ))
+      if [ "$_age_min" -gt 150 ]; then
+        echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
+        pkill -f "torchrun" 2>/dev/null || true
+        sleep 5
+        pkill -9 -f "torchrun" 2>/dev/null || true
+        exit 0
+      fi
+    fi
+  done
+) &
+ENTRY_WATCHDOG_PID=$!
+echo "entry-watchdog pid=${ENTRY_WATCHDOG_PID} (progress stall limit 150min)"
+
+torchrun \
   --nnodes=4 \
   --nproc_per_node=8 \
   --max-restarts=8 \
@@ -276,3 +303,6 @@ exec torchrun \
   --master_addr="${MASTER_ADDR}" \
   --master_port="${MASTER_PORT}" \
   -m rsi.cli train --config "$CFG_RUNTIME" --bank "$CHAMPION"
+TORCHRUN_RC=$?
+kill "${ENTRY_WATCHDOG_PID}" 2>/dev/null || true
+exit "${TORCHRUN_RC}"
