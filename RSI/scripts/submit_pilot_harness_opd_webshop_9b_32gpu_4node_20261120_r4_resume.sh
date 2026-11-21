@@ -7,23 +7,23 @@
 set -euo pipefail
 RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
 RUN_DIR="$RSI_ROOT/runs/train_harness_opd_webshop_9b_pilot50_32gpu/train"
-# Continuation precondition: the run_dir must actually hold the step_0110 ckpt
-# (adapter+optimizer+checkpoint) from mbruy — refuse to submit otherwise.
-test -f "$RUN_DIR/step_0110/checkpoint.json" || { echo "FATAL: $RUN_DIR/step_0110/checkpoint.json missing"; exit 1; }
-test -f "$RUN_DIR/step_0110/optimizer.pt" || { echo "FATAL: optimizer.pt missing in step_0110"; exit 1; }
-python3 - "$RUN_DIR/step_0110/checkpoint.json" <<'PY'
+# Continuation precondition: the run_dir must actually hold the step_0160 ckpt
+# (adapter+optimizer+checkpoint) from u9o7s — refuse to submit otherwise.
+test -f "$RUN_DIR/step_0160/checkpoint.json" || { echo "FATAL: $RUN_DIR/step_0160/checkpoint.json missing"; exit 1; }
+test -f "$RUN_DIR/step_0160/optimizer.pt" || { echo "FATAL: optimizer.pt missing in step_0160"; exit 1; }
+python3 - "$RUN_DIR/step_0160/checkpoint.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 gs = d["identity"]["global_step"]
-assert gs == 110, f"checkpoint global_step={gs}, expected 110"
+assert gs == 160, f"checkpoint global_step={gs}, expected 160"
 assert d["identity"]["bank_digest"].startswith("a691cf12"), f"bank_digest mismatch: {d['identity']['bank_digest'][:16]}"
-print(f"precondition OK: step_0110 ckpt global_step={gs}, bank={d['identity']['bank_digest'][:16]} (champion bd397b10)")
+print(f"precondition OK: step_0160 ckpt global_step={gs}, bank={d['identity']['bank_digest'][:16]} (champion bd397b10)")
 PY
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_pilot_harness_opd_webshop_9b_32gpu_4node_20261120_r4_resume.sh"
 test -f "${ENTRY}"
 cml custom_train submit \
-  --job_name rsi-pilot-harnessopd-webshop-9b-4n32g-20261120-r4-resume \
+  --job_name rsi-pilot-harnessopd-webshop-9b-4n32g-20261121-r5-resume \
   --description "WebShop HarnessOPD CONTINUATION r4 to 200 steps: resume from mbruy step_0110 (110/200 done, rank7 stall killed the rest). NEW: per-episode watchdog 90min hard-exit -> elastic restart. Runs absolute step 111..200 (90 steps), RSI_TRAIN_RESUME=1, max-restarts 8. LoRA r32, 4node32gpu, pri8." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \

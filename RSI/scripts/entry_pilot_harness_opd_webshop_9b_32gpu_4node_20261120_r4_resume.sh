@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# RSI HarnessOPD PILOT (WebShop) CONTINUATION r4 — resume from step_0110, run
-#   step 111..200 (90 steps), same run_dir/campaign_id.  mbruy postmortem:
-#   rank7 stalled inside step-111 rollout at 13:43, first NCCL collective
-#   timeout 17:43 (240min watchdog), SIGTERM 18:51 — the jsrku/2os96 stall
-#   pattern on the WebShop side. 110 steps survive in step_0110.  Fix chain:
-#   per-episode watchdog (RSI_EPISODE_WATCHDOG_MINUTES=90 → os._exit(70) →
-#   elastic restart), RSI_TRAIN_RESUME=1, max-restarts 8.
+# RSI HarnessOPD PILOT (WebShop) CONTINUATION r5 — resume from step_0160, run
+#   step 161..200 (40 steps), same run_dir/campaign_id.  u9o7s postmortem:
+#   rank3 stalled inside step-161 at ~15:09, NCCL 240min watchdog at 19:08,
+#   elastic restarts x4 hit the same poisoned pod, SIGTERM 19:50 — GIL
+#   starvation killed both Python watchdogs (episode 90min + step 120min),
+#   same as qnzfn. 160 steps survive in step_0160.  Fix chain NOW ACTIVE:
+#   PROCESS-LEVEL entry watchdog (progress.json stall >150min → pkill
+#   torchrun → elastic restart; immune to GIL starvation), RSI_TRAIN_RESUME=1,
+#   max-restarts 8.
 set -euo pipefail
 RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
@@ -299,7 +301,7 @@ cfg["policy"]["model_path"] = "$MODEL_LOCAL"
 cfg["execution"]["runs_root"] = "$RSI_ROOT/runs"
 # rrfeh continuation: run_dir already has step_0030; run 20 more steps
 # (absolute step 31..50) to complete the original 50-step pilot.
-cfg["training"]["max_optimizer_steps_per_round"] = 90
+cfg["training"]["max_optimizer_steps_per_round"] = 40
 assert cfg["training"]["require_teacher_readiness"] is True
 yaml.safe_dump(cfg, open("$CFG_RUNTIME", "w"), sort_keys=False, allow_unicode=True)
 print("model_path=", cfg["policy"]["model_path"])
