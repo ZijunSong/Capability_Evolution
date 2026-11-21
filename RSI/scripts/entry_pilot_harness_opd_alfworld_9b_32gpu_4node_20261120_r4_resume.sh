@@ -297,9 +297,13 @@ _WATCHDOG_T0=$(date +%s)
     _age_min=$(( ( $(date +%s) - $_mt ) / 60 ))
     if [ "$_age_min" -gt 150 ]; then
       echo "[entry-watchdog] progress.json stalled ${_age_min}min — killing torchrun agent on $(hostname) for elastic restart" >&2
-      pkill -f "torchrun" 2>/dev/null || true
+      # kill the rank WORKER processes (rsi.cli), NOT the torchrun agent:
+      # jj8zn postmortem — killing the agent raises SignalException inside the
+      # agent itself, so it exits instead of elastic-restarting (job FAILED).
+      # Killing a worker is a normal worker failure -> agent elastic-restarts.
+      pkill -f "rsi.cli" 2>/dev/null || true
       sleep 5
-      pkill -9 -f "torchrun" 2>/dev/null || true
+      pkill -9 -f "rsi.cli" 2>/dev/null || true
       exit 0
     fi
   done
