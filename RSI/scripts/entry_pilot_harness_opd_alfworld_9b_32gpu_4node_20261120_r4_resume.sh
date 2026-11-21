@@ -34,6 +34,11 @@ export RSI_TRAIN_RESUME=1
 # of the whole gang dying 4h later. 90min >> p99 healthy ALFWorld rollout,
 # 90min << 240min NCCL kill window.
 export RSI_EPISODE_WATCHDOG_MINUTES=90
+# 1hxsn postmortem: rank6 stalled inside joint_update's grad-sync ALLREDUCE
+# (OUTSIDE run_episode — the episode watchdog never fired) → 240min NCCL gang
+# death. The step-level watchdog in run_train (service.py @9b639c4) covers the
+# whole step span: no progress for 120min → hard-exit → elastic restart.
+export RSI_STEP_WATCHDOG_MINUTES=120
 
 # ---------------------------------------------------------------- multinode env
 NODE_RANK="${NODE_RANK:-${PET_NODE_RANK:-${NODE_INDEX:-${NODE_NUMBER:-}}}}"
