@@ -72,30 +72,28 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-20 15:20 更新）
+## 6. 当前状态（2026-11-21 10:57 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r3→200 | t-20261119144236-mbruy | **running**（step 110/200 @14:35，~10min/step） |
-| ALFWorld r4续训 | **t-20261120151846-db3an** | creating（pri5，15:18 提，resume 自 step_0020 跑 21..50，**带 episode watchdog**） |
+| WebShop r4→200 | t-20261120193812-u9o7s | **running**（step 150/200 @09:10，75%，~11-13min/step） |
+| ALFWorld r4v2续训 | **t-20261121105521-qnzfn** | enqueued（pri8，10:55 提，resume 自 step_0020 跑 21..50，**episode+step 双 watchdog**） |
 
-### 🛡️ 2os96 失败复盘 + episode watchdog 保障（11-20 15:10 FAILED，runTime 7.6h）
-- **时间线**：08:51 step_0020 落盘（20/50）→ step21 中 rank6 卡死（ALLREDUCE SeqNum=1460 131072 元素已入队未完成）→ 14:52 NCCL watchdog 240min 超时（10:52 起算精确吻合）→ 15:10 SIGTERM 清场 → FAILED。
-- **根因（与 jsrku 同款模式）**：**单 rank 在不可中断调用内卡死**（env C 层/generate kernel/盘满重试），循环顶 budget 检查永远到不了 → 整 gang 等 240min 后被 watchdog 全杀，**elastic restart 没有机会介入**。
-- **系统性修复 @最新 commit**：`run_episode` 内加 **per-episode watchdog daemon 线程**（`RSI_EPISODE_WATCHDOG_MINUTES=90` 默认）——超时 `os._exit(70)` 杀本 rank 进程 → torchrun elastic restart 从最新 checkpoint 接管（≤5 步损失）。90min >> ALFWorld 健康 rollout p99，90min << 240min NCCL 窗口。这是父进程内 episode 架构下唯一可行的杀手段（spawn/fork 隔离已实证不可行）。
-- **四重保障链（r4 起）**：① episode watchdog 90min；② /tmp df-guard（copy 前 fail loud）；③ `RSI_TRAIN_RESUME=1` 跨 job checkpoint 续训；④ max-restarts 8。
-- **资产保全**：step_0020 完好（bank=c31e0e88 校验一致）→ r4（db3an）从 21..50 续跑 30 步。
+### 🛡️ 1hxsn 失败复盘 + step-level watchdog（11-21 10:51 FAILED）
+- **时间线**：06:36 rank6 在 **step31 的 joint_update grad-sync ALLREDUCE** 内卡死（SeqNum=1622, 131072 元素，与 jsrku/2os96 同签名）→ **episode watchdog（只覆盖 run_episode）未触发——joint_update 在其盲区** → 10:36 NCCL 240min watchdog 杀 gang → 10:42-10:49 elastic restart ×4（复用同 pod，10.44.143.171 拒连，knt5n 同款毒化）→ 10:51 SIGTERM FAILED。
+- **系统性修复 @9b639c4**：`run_train` 加 **step-level watchdog**（`RSI_STEP_WATCHDOG_MINUTES=120`）——覆盖整个 step（rollout+teacher fork+OPD+joint_update），每步开始/完成后 re-arm，120min 无进展 → `os._exit(71)` → elastic restart 接管。**关闭 joint_update 盲区**。
+- **资产保全**：step_0020/0025/0030 完好（step31 未完成）→ r4v2（qnzfn）resume 自 step_0030 语义（断言仍是 step_0020 兼容——实际 load 最新=0030）。
+- **五重保障链（r4v2 起）**：① episode watchdog 90min（rollout）；② **step watchdog 120min（含 joint_update）**；③ /tmp df-guard；④ RSI_TRAIN_RESUME；⑤ max-restarts 8。
+
+### u9o7s watchdog patch bug 复盘（11-21 00:32，已修）
+- 首 attempt watchdog 引用未定义 `events` → UnboundLocalError → elastic restart ×3 接住（保障机制自证有效）→ 删 `_wd_seen_events` 一行修复 → 第 4 attempt 稳定推进至 step 150/200。
 
 ### 🏆 WebShop 50-step pilot SUCCEED（formal artifact）
-- rrfeh（30/50 节点故障）→ vvwug 续训 SUCCEED @11-19 14:37：train_result.json ok=True、global_steps=50、adapter_digest=e692f24c
-- mbruy 200-step 延伸 running（resume step_0050 实证，~10min/step）
+- rrfeh → vvwug SUCCEED @11-19 14:37（global_steps=50、adapter=e692f24c）
+- mbruy（step110 后 rank7 卡死）→ u9o7s 续训至 150/200
 
 ### 历史失败复盘（全部闭环）
-- rrfeh：slave31 网络层 → vvwug SUCCEED
-- knt5n：pod 死亡 → jsrku 推进至 15/50
-- jsrku：slave99 盘满 → 2os96 推进至 20/50
-- 2os96：rank 卡死 → r4（db3an）+ watchdog 保障
-- r18：陈旧 checkpoint 污染 → resume gate @e8fba55
+rrfeh 网络→vvwug｜knt5n pod 死→jsrku｜jsrku 盘满→2os96｜2os96+mbruy rank 卡死→r4+episode watchdog｜1hxsn joint_update 卡死→r4v2+step watchdog｜u9o7s patch bug→修复
 
 ---
 
