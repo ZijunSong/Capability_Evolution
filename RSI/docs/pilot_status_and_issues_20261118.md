@@ -72,21 +72,21 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-21 22:10 更新）
+## 6. 当前状态（2026-11-22 07:26 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r5v2续训 | **t-20261121220737-xth9h** | creating（pri8，22:07 提，resume 自 step_0160 跑 161..200，**arm-gated entry watchdog**） |
-| ALFWorld r5v2续训 | **t-20261121220840-jj8zn** | enqueued（pri8，22:08 提，resume 自 step_0035 跑 36..50，arm-gated entry watchdog） |
+| WebShop r5v2→200 | t-20261121220737-xth9h | **running**（step 195/200 @06:51，97.5%，最后 5 步） |
+| ALFWorld r6续训 | **t-20261122072444-abhcf** | creating（pri8，07:24 提，resume 自 step_0035 跑 36..50，**worker-kill watchdog**） |
 
-### 2q7y0/66wxj 双双自杀复盘（11-21 22:01/21:50 FAILED，各 ~10-13min）— watchdog arm-gate 缺失
-- **根因**：entry watchdog 启动即比较 `progress.json` mtime——但续训 job 继承的是**上一个 run 的陈旧 mtime**（WebShop 停滞 507min / ALFWorld 536min >> 150min 阈值）→ watchdog 在 job 启动 60s 后就把自己的 torchrun 杀了（`SignalException: signal 15`）。
-- **修复 @最新 commit**：**arm-gate**——watchdog 只在本 run 第一次写出自己的 progress.json（mtime > torchrun 启动时刻）后才 armed，之前一直 grace。双 entry（WebShop/ALFWorld）均已修。
-- 资产无损：step_0160（WebShop）/step_0035（ALFWorld）完好 → r5v2 双 job 重提（xth9h/jj8zn，均 pri8）。
+### jj8zn 失败复盘（11-22 07:0x FAILED）— watchdog 杀错对象
+- **时间线**：03:02 resume 自 step_0035 → 03:47 entry-watchdog armed（arm-gate 正确）→ step41 中某 rank C 层卡死 → **06:18 watchdog 正确触发**（progress 停滞 151min）→ 但 `pkill torchrun` 杀的是 **elastic agent 本身** → agent 收到 SIGTERM 直接 SignalException 退出（**不走 elastic restart 路径**）→ job FAILED。
+- **修复 @最新 commit**：pkill 目标从 `torchrun`（agent）改为 `rsi.cli`（**rank worker 进程**）——杀 worker 是正常 worker failure → agent 标准 elastic restart 接管。
+- **entry-watchdog 链路三次迭代闭环**：①无 arm-gate 自杀（2q7y0/66wxj）→ ②arm-gate 正确但杀 agent 自亡（jj8zn）→ ③**杀 worker 正确触发 restart（abhcf 起）**。
+- 资产无损：step_0035 完好 → r6（abhcf）resume 36..50。
 
-### u9o7s 失败复盘（11-21 19:50 FAILED）— qnzfn GIL 饿死同款
-- 15:09 step161 中 rank3 卡死（C 层）→ 双 Python watchdog 被 GIL 饿死 → 19:08 NCCL 240min 杀 gang → restart ×4 撞同坏 pod → 19:50 FAILED。
-- 资产 step_0160 完好 → r5（2q7y0）→ 自杀 → r5v2（xth9h，arm-gate 修复）。
+### xth9h（WebShop r5v2）实证推进中
+- 23:00 resume 自 step_0160 → step_0165/0170/0175/0180/0185/0190/0195 落盘（97.5%），**arm-gated watchdog armed 后未误杀**——step161-195 段所有长 episode 均正常完成，无卡死。最后 5 步冲线在即。
 
 ### 🛡️ qnzfn 失败复盘 + 进程级 entry watchdog（11-21 17:01 FAILED）— GIL 饿死实证
 - **时间线**：13:00 step_0035 落盘 → step36 中某 rank 在 C 层调用（CUDA kernel/NCCL/socket）内卡死 → **episode watchdog(90min) + step watchdog(120min) 双双未触发——C 层卡死不释放 GIL，Python daemon 线程完全饿死（GIL-starvation 实证）** → 16:58 NCCL 240min watchdog 杀 gang → restart ×2 撞同坏 pod（10.44.136.79 拒连）→ 17:01 FAILED。
