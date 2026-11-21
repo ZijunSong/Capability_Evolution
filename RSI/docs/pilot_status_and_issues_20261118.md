@@ -72,12 +72,19 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-22 07:26 更新）
+## 6. 当前状态（2026-11-22 07:40 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| WebShop r5v2→200 | t-20261121220737-xth9h | **running**（step 195/200 @06:51，97.5%，最后 5 步） |
-| ALFWorld r6续训 | **t-20261122072444-abhcf** | creating（pri8，07:24 提，resume 自 step_0035 跑 36..50，**worker-kill watchdog**） |
+| **WebShop 200-step** | t-20261121220737-xth9h | 🏆 **SUCCEED @07:37**（formal artifact 见下） |
+| ALFWorld r6续训 | t-20261122072444-abhcf | creating（pri8，07:24 提，resume 自 step_0035 跑 36..50，worker-kill watchdog） |
+
+### 🏆🏆 WebShop 200-step 训练 SUCCEED（最终 formal artifact）
+- **train_result.json**（07:37 覆盖为 200 步版）：ok=True、**global_steps=200**、world_size=32、method=harness_opd_rl、**adapter_digest=10a48c38fbc3...ddca**、checkpoint=step_0200、export 落盘
+- **job 链**：rrfeh(30) → vvwug(50 SUCCEED) → mbruy(110 后 rank7 卡死) → u9o7s(160 后 rank3 卡死) → 2q7y0(watchdog 自杀) → **xth9h(161→200 完赛)**，全程 step 无损失（checkpoint_every=5）
+- r5v2 40 步合计：rl_rows=66、opd_rows=19（OPD 通道实测带宽，与 probe 预测 58.8% coverage 一致的稀疏形态）
+- reward_trace 200 步全 0.0（WebShop strict 完成稀疏 + 任务不重复的 pilot 预期形态，adapter 已产出待 E5 冻结评测）
+- **xth9h 也是 entry-watchdog 修复后首个完整跑通的 job**（arm-gate + worker-kill 全链实证）
 
 ### jj8zn 失败复盘（11-22 07:0x FAILED）— watchdog 杀错对象
 - **时间线**：03:02 resume 自 step_0035 → 03:47 entry-watchdog armed（arm-gate 正确）→ step41 中某 rank C 层卡死 → **06:18 watchdog 正确触发**（progress 停滞 151min）→ 但 `pkill torchrun` 杀的是 **elastic agent 本身** → agent 收到 SIGTERM 直接 SignalException 退出（**不走 elastic restart 路径**）→ job FAILED。
