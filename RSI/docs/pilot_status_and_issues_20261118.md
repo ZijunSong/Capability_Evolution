@@ -72,12 +72,22 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-22 07:40 更新）
+## 6. 当前状态（2026-11-22 07:57 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
 | **WebShop 200-step** | t-20261121220737-xth9h | 🏆 **SUCCEED @07:37**（formal artifact 见下） |
-| ALFWorld r6续训 | t-20261122072444-abhcf | creating（pri8，07:24 提，resume 自 step_0035 跑 36..50，worker-kill watchdog） |
+| **WebShop 三臂 final_test 评测** | **t-20261122075609-fhujt** | enqueued（pri8，07:56 提，官方 500-goal panel，seed 17） |
+| ALFWorld r6续训 | t-20261122072444-abhcf | enqueued（pri8，07:24 提，resume 自 step_0035 跑 36..50，worker-kill watchdog） |
+
+### 📊 三臂 final_test 正式评测（用户指令：自进化前后 Harness + 训练后 student 都要测试集结果）
+- **评测矩阵**（每域 3 臂 × official final_test split，同 seed 17）：
+  - **臂① H0 minimal** = 进化前 harness（模型本体 + 空 bank）
+  - **臂② H0 + champion bank** = 进化后 harness（WebShop bd397b10 五组件 / ALFWorld 622625de 双组件）
+  - **臂③ trained student** = HarnessOPD 训练后 adapter（`RSI_POLICY_ADAPTER` env 钩子 @最新 commit 加载 export/adapter.pt LoRA r32，**harness 保持 H0**——隔离"训练内化"变量）
+- **新代码**：`build_policy` 加 `_maybe_load_trained_adapter`（toy 模型冒烟过：160 keys 匹配子集加载 + lora_A 非零 + artifact 升级为 trained/adapter_digest）
+- **既有基线对照**（历史 H0 final_test）：webshop mean=0.0309 (25/500 nonzero)、alfworld mean=0.0000 (0/134)
+- WebShop 臂①②③ 已一 job 提交（fhujt）；ALFWorld 三臂待 r6 50-step SUCCEED 后同款提交（臂③ adapter 用 50-step export；200-step 若续训后再补）
 
 ### 🏆🏆 WebShop 200-step 训练 SUCCEED（最终 formal artifact）
 - **train_result.json**（07:37 覆盖为 200 步版）：ok=True、**global_steps=200**、world_size=32、method=harness_opd_rl、**adapter_digest=10a48c38fbc3...ddca**、checkpoint=step_0200、export 落盘
