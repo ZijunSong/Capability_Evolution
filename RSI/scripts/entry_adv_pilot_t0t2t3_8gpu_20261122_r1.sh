@@ -18,35 +18,16 @@ export PYTHONUNBUFFERED=1
 cd "$RSI_ROOT"
 export RSI_WEBSHOP_FULL_ALLOW=1
 
-# ---------------------------------------------------------------- dep preflight
-# The 3050749 image's default python may lack torch/transformers on a fresh
-# import chain — the working train entries always run this preflight first.
-python - <<'PY'
-import importlib, subprocess, sys
-need = []
-for mod, pkg in (("yaml", "pyyaml"), ("numpy", "numpy"), ("torch", "torch"),
-                 ("transformers", "transformers")):
-    try:
-        importlib.import_module(mod)
-    except ImportError:
-        need.append(pkg)
-if need:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
-        "-i", "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple", *need])
-for pkg, mod in (("flash-linear-attention", "flash_linear_attention"), ("causal-conv1d", "causal_conv1d")):
-    try:
-        importlib.import_module(mod)
-    except ImportError:
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "-q",
-            "-i", "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple", pkg])
-        print(("installed" if r.returncode == 0 else "MISSING (fallback kernel):"), pkg)
-import torch, transformers
-print("torch", torch.__version__, "cuda", torch.cuda.is_available(),
-      "devices", torch.cuda.device_count() if torch.cuda.is_available() else 0)
-print("transformers", transformers.__version__)
-PY
-export RSI_STEP_WATCHDOG_MINUTES="${RSI_STEP_WATCHDOG_MINUTES:-150}"
-export RSI_EPISODE_WATCHDOG_MINUTES="${RSI_EPISODE_WATCHDOG_MINUTES:-90}"
+# ------------------------------------------------------- domain dep chain
+# r2 lesson: the image python lacks the domain engines — reuse the PROVEN
+# trainverify dep chains verbatim (webshop: torch 2.10/tf5.17/pyserini 2.0.0
+# re-pin + cleantext/spacy tgz + web_agent_site unpack + symlinks + JVM;
+# alfworld: fla/triton/tilelang pins + textworld/alfworld/fast-downward).
+if [ "$ADV_DOMAIN" = "webshop" ]; then
+  bash "$RSI_ROOT/scripts/_deps_webshop_chain.sh"
+else
+  bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh"
+fi
 
 echo "== adv-pilot arm=$ADV_ARM domain=$ADV_DOMAIN (10 optimizer steps) =="
 if [ ! -f "$MODEL_LOCAL/config.json" ]; then
