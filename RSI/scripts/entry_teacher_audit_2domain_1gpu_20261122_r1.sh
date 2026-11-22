@@ -18,6 +18,10 @@ export RSI_WEBSHOP_FULL_ALLOW=1
 # torch==2.10.0/tf5.17/pyserini==2.0.0 re-pin + cleantext/spacy tgz +
 # web_agent_site unpack + symlinks; alfworld e1 chain incl. fla/triton/tilelang
 # pins + textworld/alfworld/fast-downward).  Both are 1-GPU safe.
+# webshop WebAgentTextEnv import chain touches openai: refuses to import
+# without a non-empty key (r6 lesson from the T0 entries; the audit r6
+# webshop arm lost all 64 episodes to exactly this)
+export OPENAI_API_KEY="${OPENAI_API_KEY:-***********-***-*******-******}"
 export RSI_DEPS_MIN_GPUS=1  # audit runs on a single GPU
 bash "$RSI_ROOT/scripts/_deps_webshop_chain.sh"
 bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh"
@@ -51,7 +55,18 @@ JOBS = [
 ]
 
 results = {}
+SKIP_FILE = OUT_ROOT / "audit_summary.json"
+_done = {}
+if SKIP_FILE.is_file():
+    try:
+        _done = json.loads(SKIP_FILE.read_text())
+    except Exception:
+        _done = {}
 for domain, base_cfg, bank_ref in JOBS:
+    if _done.get(domain, {}).get("n_scored", 0) > 0:
+        print(f"[skip] {domain} already audited ({_done[domain]['n_scored']} scored)")
+        results[domain] = _done[domain]
+        continue
     raw = yaml.safe_load(open(base_cfg))
     raw["policy"]["model_path"] = MODEL
     raw.setdefault("execution", {})["runs_root"] = "runs"

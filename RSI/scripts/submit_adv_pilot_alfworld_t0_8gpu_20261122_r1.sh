@@ -4,7 +4,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_adv_pilot_t0t2t3_8gpu_20261122_r1.sh"
 test -f "${ENTRY}"
 cml custom_train submit \
-  --job_name rsi-adv-alfworld-t0-10step-8gpu-20261122-r4 \
+  --job_name rsi-adv-alfworld-t0-10step-8gpu-20261122-r7 \
   --description "RSI adv-pilot t0 alfworld 10 optimizer steps (guide 11.2 screening): shared lr=1e-5/wd=0/gn=0.5/seed17, target_optimizer_steps=10, stop_after_zero_signal=3, global batch 32 (8x4). Method $( [ t0 = t0 ] && echo rl_only || echo harness_opd_adv_rl ) with alpha_adv=0.05; readiness gate on. OUT runs/harnessopd_adv_alfworld_v1_s17_t0_10step/train." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
