@@ -72,13 +72,14 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-22 12:04 更新）
+## 6. 当前状态（2026-11-22 12:30 终态更新——ALFWorld 用户主动终止）
 
-| Pilot | Job | 状态 |
-|---|---|---|
-| **WebShop 200-step** | t-20261121220737-xth9h | 🏆 **SUCCEED @07:37** |
-| **WebShop 三臂 final_test** | t-20261122075609-fhujt | 🏆 **SUCCEED @10:27**（0.2006/0.5101/0.0000，见 CSV） |
-| ALFWorld r7续训 | **t-20261122120222-i4r4c** | creating（pri8，12:02 提，resume 自 step_0045 跑 46..50，**PID-select watchdog**） |
+| Pilot | 终态 |
+|---|---|
+| **WebShop 200-step** | 🏆 SUCCEED @07:37（adapter 10a48c38，全链见 `harnessopd_webshop_pilot_full_report_20261122.md`） |
+| **WebShop 三臂 final_test** | 🏆 SUCCEED @10:27（0.2006/0.5101/0.0000，`eval_3arm_final_test_webshop_20261122.csv`） |
+| **ALFWorld 训练** | ⏸️ **用户主动终止 @45/50**（r7 i4r4c 排队中停止，9 ckpts 完好，详见 `harnessopd_alfworld_pilot_report_20261122.md`） |
+| ALFWorld 三臂评测 | 未运行（依赖 50-step export；恢复路径已写入报告 §3） |
 
 ### abhcf 失败复盘（11-22 11:57 FAILED）— watchdog PID 选择最后一漏
 - 09:26 watchdog armed 正确 → step46 中某 rank C 层卡死 → 11:57 watchdog 正确触发 → 但 `pkill -f "rsi.cli"` **同样匹配 agent**（agent cmdline 是 `torchrun ... -m rsi.cli train ...`）→ agent 与 worker 一起被杀 → agent SignalException 退出 → 无 restart。
