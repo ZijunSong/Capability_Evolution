@@ -217,9 +217,10 @@ import yaml
 cfg = yaml.safe_load(open("$CFG_SRC"))
 cfg["policy"]["model_path"] = "$MODEL_LOCAL"
 cfg["execution"]["runs_root"] = "$RSI_ROOT/runs"
-# qnzfn continuation: run_dir already holds step_0035 (35/50 done before the
-# step36 GIL-starved stall fault); run 15 more steps (absolute step 36..50).
-cfg["training"]["max_optimizer_steps_per_round"] = 15
+# abhcf continuation: run_dir already holds step_0045 (45/50 done; step46
+# stall killed the job via the agent-matching pkill bug); run 5 more steps
+# (absolute step 46..50).
+cfg["training"]["max_optimizer_steps_per_round"] = 5
 assert cfg["training"]["require_teacher_readiness"] is True
 yaml.safe_dump(cfg, open("$CFG_RUNTIME", "w"), sort_keys=False, allow_unicode=True)
 print("model_path=", cfg["policy"]["model_path"])

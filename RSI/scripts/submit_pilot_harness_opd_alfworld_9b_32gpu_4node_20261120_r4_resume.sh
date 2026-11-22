@@ -7,15 +7,15 @@
 set -euo pipefail
 RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
 RUN_DIR="$RSI_ROOT/runs/train_harness_opd_alfworld_9b_pilot50_32gpu/train"
-test -f "$RUN_DIR/step_0035/checkpoint.json" || { echo "FATAL: $RUN_DIR/step_0035/checkpoint.json missing"; exit 1; }
-test -f "$RUN_DIR/step_0035/optimizer.pt" || { echo "FATAL: optimizer.pt missing in step_0035"; exit 1; }
-python3 - "$RUN_DIR/step_0035/checkpoint.json" <<'PY'
+test -f "$RUN_DIR/step_0045/checkpoint.json" || { echo "FATAL: $RUN_DIR/step_0035/checkpoint.json missing"; exit 1; }
+test -f "$RUN_DIR/step_0045/optimizer.pt" || { echo "FATAL: optimizer.pt missing in step_0035"; exit 1; }
+python3 - "$RUN_DIR/step_0045/checkpoint.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 gs = d["identity"]["global_step"]
-assert gs == 35, f"checkpoint global_step={gs}, expected 35"
+assert gs == 45, f"checkpoint global_step={gs}, expected 45"
 assert d["identity"]["bank_digest"].startswith("c31e0e88"), f"bank_digest mismatch: {d['identity']['bank_digest'][:16]}"
-print(f"precondition OK: step_0035 ckpt global_step={gs}, bank={d['identity']['bank_digest'][:16]} (champion c31e0e88)")
+print(f"precondition OK: step_0045 ckpt global_step={gs}, bank={d['identity']['bank_digest'][:16]} (champion c31e0e88)")
 PY
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_pilot_harness_opd_alfworld_9b_32gpu_4node_20261120_r4_resume.sh"
