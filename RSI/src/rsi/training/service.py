@@ -282,6 +282,17 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     environment_digest = digest_of(_env_identity)
     training_cfg = cfg.section("training")
     max_steps = int(training_cfg.get("max_optimizer_steps_per_round", 2))
+    # guide §7.1: ``target_optimizer_steps`` is the ABSOLUTE effective-update
+    # goal — the rollout loop must run until the target is met (bounded by
+    # ``max_rollout_batches``), not merely ``max_optimizer_steps_per_round``
+    # rounds.  The old legacy key stays the bound only when no target is set.
+    _has_target = bool(int(training_cfg.get("target_optimizer_steps", 0) or 0))
+    if _has_target:
+        max_steps = max(
+            int(training_cfg.get("max_rollout_batches", 0) or 0),
+            max_steps,
+            int(training_cfg.get("target_optimizer_steps", 0)),
+        ) + 5  # +5 headroom: rollout batches beyond the target are no-op guarded
     per_rank = int(training_cfg.get("episodes_per_rank_per_step", 2))
     checkpoint_every = int(training_cfg.get("checkpoint_every", 10))
     panel_workers = int(
