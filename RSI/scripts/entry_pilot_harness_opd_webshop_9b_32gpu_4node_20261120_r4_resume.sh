@@ -383,9 +383,25 @@ _WATCHDOG_T0=$(date +%s)
       # jj8zn postmortem — killing the agent raises SignalException inside the
       # agent itself, so it exits instead of elastic-restarting (job FAILED).
       # Killing a worker is a normal worker failure -> agent elastic-restarts.
-      pkill -f "rsi.cli" 2>/dev/null || true
-      sleep 5
-      pkill -9 -f "rsi.cli" 2>/dev/null || true
+      # abhcf postmortem: pkill -f "rsi.cli" ALSO matched the agent (its
+      # cmdline is "torchrun ... -m rsi.cli train ..."), killing both. Select
+      # workers by PID: match rsi.cli AND whose /proc cmdline lacks "torchrun".
+      _w_pids=$(pgrep -f "rsi.cli" 2>/dev/null | while read -r _p; do
+        if ! tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null | grep -q torchrun; then
+          echo "$_p"
+        fi
+      done)
+      if [ -n "${_w_pids:-}" ]; then
+        echo "[entry-watchdog] killing worker pids: $(echo $_w_pids | tr '\n' ' ')" >&2
+        kill $_w_pids 2>/dev/null || true
+        sleep 5
+        kill -9 $_w_pids 2>/dev/null || true
+      else
+        echo "[entry-watchdog] no worker pids matched — falling back to agent kill" >&2
+        pkill -f "torchrun" 2>/dev/null || true
+        sleep 5
+        pkill -9 -f "torchrun" 2>/dev/null || true
+      fi
       exit 0
     fi
   done
