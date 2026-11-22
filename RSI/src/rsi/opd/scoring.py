@@ -76,11 +76,18 @@ def score_aligned_target(
     student_prompt_text: str,
     alignment: AlignmentResult,
     student_prompt_token_ids: Sequence[int] | None = None,
+    teacher_decision_prompt_token_ids: Sequence[int] | None = None,
 ) -> TargetScore | None:
     """Teacher-force the target tokens under both contexts.
 
-    Returns None when a legal Teacher scoring view does not exist (skip — no
-    fallback prompts).
+    ``teacher_decision_prompt_token_ids`` (guide §5.2 item 6): the REAL prompt
+    ids the teacher branch rendered at the decision point (H0 base + bank
+    guidance + restored history, before any teacher event).  When provided,
+    they are used VERBATIM — the synthetic ``render_teacher_scoring_view``
+    reconstruction drops profile/environment-doc/history fidelity, so the
+    teacher's log-prob was previously computed over a prompt that never
+    existed at decision time.  The synthetic view remains the fallback for
+    legacy callers that never recorded the decision prompt.
     """
     if alignment.target_action is None or alignment.route == "skip":
         return None
@@ -100,15 +107,20 @@ def score_aligned_target(
     encode_target = getattr(policy, "encode_action", None) or policy.encode
     target_ids = list(encode_target(target_text))
 
-    teacher_view = render_teacher_scoring_view(
-        task=task,
-        catalog=tuple(catalog),
-        teacher_prefix_events=teacher_prefix_events,
-        target_action=alignment.target_action,
-    )
-    if not teacher_view.strip():
-        return None
-    teacher_prompt_ids = teacher_policy.encode(teacher_view)
+    if teacher_decision_prompt_token_ids:
+        teacher_prompt_ids = list(teacher_decision_prompt_token_ids)
+        scoring_view = "recorded_decision_prompt"
+    else:
+        teacher_view = render_teacher_scoring_view(
+            task=task,
+            catalog=tuple(catalog),
+            teacher_prefix_events=teacher_prefix_events,
+            target_action=alignment.target_action,
+        )
+        if not teacher_view.strip():
+            return None
+        teacher_prompt_ids = teacher_policy.encode(teacher_view)
+        scoring_view = TEACHER_SCORING_VIEW_VERSION
 
     student_lp = policy.teacher_force_logprobs(student_prompt_ids, target_ids)
     teacher_lp = teacher_policy.teacher_force_logprobs(teacher_prompt_ids, target_ids)
@@ -121,4 +133,5 @@ def score_aligned_target(
         teacher_prompt_token_ids=tuple(teacher_prompt_ids),
         student_prompt_token_ids=tuple(student_prompt_ids),
         target_kind=alignment.target_kind,
+        scoring_view_version=scoring_view,
     )

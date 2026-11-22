@@ -233,6 +233,8 @@ class MinimalLoop:
             v_digest = view_digest(view, policy=self.context_policy)
             snap = self.env.snapshot()
 
+            self._current_decision_index = len(decisions)
+            self._current_episode_key = ctx.episode_id
             sample, prompt_ids = self._sample_with_network_retry(view, ledger)
             action_token_ids = sample.token_ids
             old_logprobs = sample.logprobs
@@ -468,13 +470,50 @@ class MinimalLoop:
         )
 
     # ------------------------------------------------------------------
+    def _derive_actor_seed(self, decision_index: int, attempt: int = 0) -> int:
+        """Stable per-sample actor seed (guide §7.4).
+
+        ``(campaign_seed, batch_index, episode_id, decision_index, attempt,
+        role=student)`` hashed with hashlib (NOT Python's process-randomized
+        ``hash()``) so the same decision reproduces across ranks/restarts.
+        Teacher/aux calls use the unseeded global stream — they never consume
+        the student's random stream.
+        """
+        import hashlib
+
+        payload = "|".join(
+            str(x)
+            for x in (
+                self.campaign_id,
+                self.batch_index,
+                getattr(self, "_current_episode_key", ""),
+                decision_index,
+                attempt,
+                "student",
+            )
+        )
+        return int.from_bytes(hashlib.sha256(payload.encode()).digest()[:8], "big")
+
     def _sample_with_network_retry(self, view: PublicView, ledger: BudgetLedger) -> tuple[Any, list[int]]:
         prompt = self.context_policy.render(view)
         prompt_ids = self.policy.encode(prompt)
+        decision_index = int(getattr(self, "_current_decision_index", 0))
         last_exc: BaseException | None = None
         for _attempt in range(self.budgets.max_network_retries + 1):
             try:
-                return self.policy.sample(prompt_ids, self.sampling), prompt_ids
+                # guide §7.4: the derived seed DRIVES this sample (params.seed
+                # is honored by HFPolicy.sample under a fork_rng scope) and is
+                # recorded on the DecisionRecord — reproducible sampling, and
+                # teacher/aux requests never perturb the student stream.
+                seeded = self.sampling.__class__(
+                    max_new_tokens=self.sampling.max_new_tokens,
+                    temperature=self.sampling.temperature,
+                    top_p=self.sampling.top_p,
+                    stop=self.sampling.stop,
+                    seed=self._derive_actor_seed(decision_index, _attempt),
+                )
+                self._last_actor_seed = seeded.seed
+                return self.policy.sample(prompt_ids, seeded), prompt_ids
             except InfraError as e:
                 last_exc = e
                 try:
@@ -522,7 +561,7 @@ class MinimalLoop:
                 # exactly this many entries — any OPD consumer must slice
                 # with it, never with decision_index.
                 public_event_end=public_event_end,
-                actor_sampling_seed=None,
+                actor_sampling_seed=int(getattr(self, "_last_actor_seed", 0) or 0) or None,
                 executed_action_text=executed_action_text,
                 behavior_policy_version=self.policy.policy_artifact.policy_id,
                 sampling_parameters={

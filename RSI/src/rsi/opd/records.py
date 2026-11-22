@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 
 from rsi.contracts.action import Action
 from rsi.contracts.common import JSONValue, digest_of
+from rsi.contracts.errors import ProtocolViolation
 from rsi.contracts.trace import AlignmentResult, DecisionRecord
 from rsi.opd.scoring import TargetScore
 
@@ -166,3 +167,136 @@ def build_opd_row(decision: DecisionRecord, score: TargetScore, alignment: Align
         student_logprobs=tuple(score.student_logprobs),
         teacher_logprobs=tuple(score.teacher_logprobs),
     )
+
+
+# ---------------------------------------------------------------------------
+# guide §4/§6.1: OPD-as-advantage v2 contract (harness_opd_adv_rl)
+# ---------------------------------------------------------------------------
+
+OPD_ADV_SCHEMA_V2 = "policy_gradient_row_v2"
+
+
+@dataclass(frozen=True)
+class PolicyGradientRowV2:
+    """One student-sampled decision carrying SIGNED teacher/reference feedback.
+
+    Contract invariants (guide §6.1 — all validated by :meth:`validate`):
+
+    - ``action_token_ids`` are the STUDENT's raw sampled ids — never the
+      teacher's target re-encoded, never canonical-JSON re-encodings.
+    - ``old_logprobs`` match the behavior distribution that produced the
+      sample (same temperature/top-p processors).
+    - ``teacher_logprobs_on_student`` scores the SAME action ids under the
+      teacher prompt; invalid slots carry mask 0 (never a zero logprob).
+    - all token vectors share one length; ``min(len(...))`` truncation is
+      forbidden — length mismatch is a validation error.
+    """
+
+    row_id: str
+    episode_id: str
+    decision_index: int
+    task_group_id: str
+    prompt_token_ids: tuple[int, ...]
+    action_token_ids: tuple[int, ...]
+    old_logprobs: tuple[float, ...]
+    action_mask: tuple[int, ...]
+    outcome_advantage: float
+    teacher_logprobs_on_student: tuple[float, ...]
+    teacher_valid_mask: tuple[int, ...]
+    teacher_confidence: float
+    reference_logprobs: tuple[float, ...]
+    behavior_policy_hash: str
+    teacher_policy_hash: str
+    reference_policy_hash: str
+    teacher_context_ref: str
+    actor_seed: int
+    env_seed: int
+
+    def validate(self) -> None:
+        n = len(self.action_token_ids)
+        vectors = {
+            "old_logprobs": len(self.old_logprobs),
+            "action_mask": len(self.action_mask),
+            "teacher_logprobs_on_student": len(self.teacher_logprobs_on_student),
+            "teacher_valid_mask": len(self.teacher_valid_mask),
+        }
+        if self.reference_logprobs:
+            vectors["reference_logprobs"] = len(self.reference_logprobs)
+        bad = {k: v for k, v in vectors.items() if v != n}
+        if bad:
+            raise ProtocolViolation(
+                f"PolicyGradientRowV2 {self.row_id}: token-vector length mismatch "
+                f"(action={n}, {bad}) — min() truncation is forbidden"
+            )
+        if any(m not in (0, 1) for m in self.action_mask):
+            raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: action_mask must be 0/1")
+        if any(m not in (0, 1) for m in self.teacher_valid_mask):
+            raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: teacher_valid_mask must be 0/1")
+        import math as _math
+
+        for i, lp in enumerate(self.old_logprobs):
+            if self.action_mask[i] and not _math.isfinite(lp):
+                raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: non-finite old_logprob at {i}")
+        for i, lp in enumerate(self.teacher_logprobs_on_student):
+            if self.teacher_valid_mask[i] and not _math.isfinite(lp):
+                raise ProtocolViolation(
+                    f"PolicyGradientRowV2 {self.row_id}: non-finite teacher logprob at valid slot {i}"
+                )
+        if not (0.0 <= self.teacher_confidence <= 1.0):
+            raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: teacher_confidence out of [0,1]")
+        if not self.action_mask or all(m == 0 for m in self.action_mask):
+            raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: no active action tokens")
+
+    def to_json(self) -> dict[str, JSONValue]:
+        return {
+            "schema": OPD_ADV_SCHEMA_V2,
+            "row_id": self.row_id,
+            "episode_id": self.episode_id,
+            "decision_index": self.decision_index,
+            "task_group_id": self.task_group_id,
+            "prompt_token_ids": list(self.prompt_token_ids),
+            "action_token_ids": list(self.action_token_ids),
+            "old_logprobs": list(self.old_logprobs),
+            "action_mask": list(self.action_mask),
+            "outcome_advantage": self.outcome_advantage,
+            "teacher_logprobs_on_student": list(self.teacher_logprobs_on_student),
+            "teacher_valid_mask": list(self.teacher_valid_mask),
+            "teacher_confidence": self.teacher_confidence,
+            "reference_logprobs": list(self.reference_logprobs),
+            "behavior_policy_hash": self.behavior_policy_hash,
+            "teacher_policy_hash": self.teacher_policy_hash,
+            "reference_policy_hash": self.reference_policy_hash,
+            "teacher_context_ref": self.teacher_context_ref,
+            "actor_seed": self.actor_seed,
+            "env_seed": self.env_seed,
+        }
+
+    @staticmethod
+    def from_json(obj: Mapping[str, Any]) -> "PolicyGradientRowV2":
+        schema = str(obj.get("schema", OPD_ADV_SCHEMA_V2))
+        if schema != OPD_ADV_SCHEMA_V2:
+            raise ProtocolViolation(
+                f"expected schema {OPD_ADV_SCHEMA_V2!r}, got {schema!r} — v1 rows must "
+                "never be reinterpreted as v2 (guide §6.1)"
+            )
+        return PolicyGradientRowV2(
+            row_id=str(obj["row_id"]),
+            episode_id=str(obj["episode_id"]),
+            decision_index=int(obj["decision_index"]),
+            task_group_id=str(obj.get("task_group_id", "")),
+            prompt_token_ids=tuple(int(x) for x in obj["prompt_token_ids"]),
+            action_token_ids=tuple(int(x) for x in obj["action_token_ids"]),
+            old_logprobs=tuple(float(x) for x in obj["old_logprobs"]),
+            action_mask=tuple(int(x) for x in obj["action_mask"]),
+            outcome_advantage=float(obj["outcome_advantage"]),
+            teacher_logprobs_on_student=tuple(float(x) for x in obj.get("teacher_logprobs_on_student") or ()),
+            teacher_valid_mask=tuple(int(x) for x in obj.get("teacher_valid_mask") or ()),
+            teacher_confidence=float(obj.get("teacher_confidence", 0.0)),
+            reference_logprobs=tuple(float(x) for x in obj.get("reference_logprobs") or ()),
+            behavior_policy_hash=str(obj.get("behavior_policy_hash", "")),
+            teacher_policy_hash=str(obj.get("teacher_policy_hash", "")),
+            reference_policy_hash=str(obj.get("reference_policy_hash", "")),
+            teacher_context_ref=str(obj.get("teacher_context_ref", "")),
+            actor_seed=int(obj.get("actor_seed", 0)),
+            env_seed=int(obj.get("env_seed", 0)),
+        )

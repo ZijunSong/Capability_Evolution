@@ -241,8 +241,9 @@ def run_eval(
             max_per_domain=max_per_domain,
             workers=workers,
             require_gpu=True,
+            worker_identity_out=_worker_identity,
         )
-        pol_policy_digest = policy_identity_digest(cfg)
+        pol_policy_digest = _worker_identity.get("policy_id", "") or policy_identity_digest(cfg)
     else:
         pol = policy if policy is not None else build_policy(cfg, provider_override=provider_override)
         pol_policy_digest = pol.policy_artifact.policy_id
@@ -254,6 +255,12 @@ def run_eval(
             seed=run_seed,
             max_per_domain=max_per_domain,
         )
+    # guide §7.5: the parallel path's real worker policy hash wins over the
+    # base-config derivation — otherwise a trained-adapter arm is recorded
+    # under its BASE identity and eval files collide across arms (臂①与臂③
+    # 覆盖事故的根因).  run_panel_mp verifies worker uniformity before
+    # returning; the dict it fills carries the agreed identity.
+    _worker_identity: dict[str, str] = {}
     payload: dict[str, Any] = {
         "ok": True,
         "command": "eval",
@@ -271,8 +278,17 @@ def run_eval(
         assert runs_root is not None
         out_dir = runs_root / cfg.campaign_id / "eval"
         out_dir.mkdir(parents=True, exist_ok=True)
-        tag = f"{split}_{harness}_{bank.bank_digest[:8]}_{run_seed}"
+        # output identity carries the REAL policy hash: same split/seed under a
+        # different adapter (base vs trained arm) must never share a filename.
+        tag = f"{split}_{harness}_{bank.bank_digest[:8]}_{run_seed}_{str(pol_policy_digest)[:16]}"
         out_path = out_dir / f"eval_{tag}.json"
+        if out_path.exists():
+            # exclusive-create semantics: an existing file means this exact
+            # identity already ran — refuse instead of overwriting (guide §7.5)
+            raise ProtocolViolation(
+                f"eval output already exists for this identity: {out_path} — "
+                "new attempt must use a fresh run/out dir (assert_fresh_eval_dir)"
+            )
         out_path.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False), "utf-8")
         payload["result_path"] = str(out_path)
     return payload

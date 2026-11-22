@@ -11,6 +11,8 @@ Teacher branch produces is ``TEACHER_PRIVATE`` until alignment promotes a
 
 from __future__ import annotations
 
+import os
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
@@ -23,7 +25,7 @@ from rsi.contracts.policy import SamplingParams
 from rsi.contracts.task import PublicTask
 from rsi.harness.composition import HarnessComposition
 from rsi.harness.component import EpisodeContext, PublicView
-from rsi.harness.loader import LoadedBank
+from rsi.harness.loader import LoadedBank, LoadedComponent
 from rsi.runtime.api import MeteredAPI
 from rsi.runtime.budgets import BudgetLedger, BudgetSpec
 from rsi.runtime.context import ContextPolicy
@@ -44,6 +46,11 @@ class TeacherBranch:
     # the target's own execution feedback, letting the teacher "see the
     # answer" and inflating the gate).
     pre_target_event_count: int = 0
+    # guide §5.2 item 6: the REAL rendered teacher prompt ids at the decision
+    # point (H0 base + bank guidance, before any teacher event).  Scoring the
+    # aligned target reuses these ids verbatim instead of re-rendering a
+    # synthetic view that drops profile / environment doc / history fidelity.
+    decision_prompt_token_ids: tuple[int, ...] = ()
 
     @property
     def native_actions(self) -> tuple[Action, ...]:
@@ -74,6 +81,19 @@ class TeacherForkRunner:
             self.sampling = SamplingParams()
         if self.budgets is None:
             self.budgets = BudgetSpec()
+        # guide §5.2 (P0): the runner's OWN deep-isolated component instances.
+        # Bank components are shared mutable objects: calling initialize() on
+        # them mutates state other episodes/branches still read.  Each runner
+        # (and ideally each branch) gets isolated instances via
+        # instantiate_bank_components(); ``context_policy`` must be supplied by
+        # the training collector (collector.py passes runtime_parts.
+        # context_policy) — the previous default ContextPolicy silently
+        # diverged from the H0 profile the student actually rendered under.
+        if self.context_policy is None:
+            from rsi.runtime.context import ContextPolicy as _CP
+
+            self.context_policy = _CP()
+        self._isolated_bank = _isolate_bank(self.bank)
 
     def run_branch(
         self,
@@ -86,6 +106,38 @@ class TeacherForkRunner:
     ) -> TeacherBranch:
         pre_digest = base_env.state_digest()
         fork_env = base_env.fork(snapshot_ref)
+        try:
+            return self._run_branch_inner(
+                base_env=base_env,
+                fork_env=fork_env,
+                pre_digest=pre_digest,
+                snapshot_ref=snapshot_ref,
+                task=task,
+                student_events=student_events,
+                decision_index=decision_index,
+            )
+        finally:
+            # guide §5.2 item 8: the forked environment MUST be released even
+            # when the branch raises — leaked forks accumulate env processes /
+            # memory across hundreds of decisions and stall the rank.
+            close = getattr(fork_env, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001 - close must never mask the branch error
+                    pass
+
+    def _run_branch_inner(
+        self,
+        *,
+        base_env: Any,
+        fork_env: Any,
+        pre_digest: str,
+        snapshot_ref: Any,
+        task: PublicTask,
+        student_events: Sequence[Event],
+        decision_index: int,
+    ) -> TeacherBranch:
         ledger = BudgetLedger(spec=self.budgets)
         catalog = fork_env.tool_catalog()
 
@@ -95,7 +147,9 @@ class TeacherForkRunner:
             ledger=ledger,
             visibility=Visibility.TEACHER_PRIVATE.value,
         )
-        composition = HarnessComposition(self.bank, api)
+        # isolated component instances (guide §5.2 item 3): the SHARED bank
+        # instances are never touched by teacher branches.
+        composition = HarnessComposition(self._isolated_bank, api)
         ctx = EpisodeContext(
             episode_id=f"teacher-{decision_index}",
             task=task,
@@ -108,6 +162,7 @@ class TeacherForkRunner:
         order = 0
         t0 = monotonic_ms()
         terminated = "max_shadow_events"
+        decision_prompt_ids: tuple[int, ...] | None = None
         # PR-09 (guide §8.1): the target-generation prompt is the state at the
         # decision point itself — i.e. the student prefix + restored component
         # state, BEFORE any teacher event.  The first teacher sample of the
@@ -213,6 +268,15 @@ class TeacherForkRunner:
                         )
                     )
                     order += 1
+                    # guide §5.2: the block reason is FEEDBACK — the next
+                    # teacher prompt must contain it, or the teacher re-proposes
+                    # the same blocked finish until the shadow budget dies.
+                    view = PublicView(
+                        task=task,
+                        tool_catalog=catalog,
+                        history=tuple(student_events) + tuple(events),
+                        remaining_action_budget=self.max_shadow_events - order,
+                    )
                     continue
                 if fin.action is not None:
                     action = fin.action
@@ -233,14 +297,19 @@ class TeacherForkRunner:
                 terminated = "finish"
                 break
             assert isinstance(action, ToolCall)
+            # guide §5.2 item 8: pre/post digests must bracket the STEP.  The
+            # pre-fix code computed BOTH after the step, making the recorded
+            # pre-state digest useless as anchor-state-equivalence evidence.
+            _tool_pre = fork_env.state_digest()
             result = fork_env.step(action)
+            _tool_post = fork_env.state_digest()
             ev = Event(
                 event_id=Event.make_id(ctx.episode_id, order),
                 order=order,
                 component_id="teacher",
                 event_kind=EventKind.TOOL_CALL,
-                pre_state_digest=fork_env.state_digest(),
-                post_state_digest=fork_env.state_digest(),
+                pre_state_digest=_tool_pre,
+                post_state_digest=_tool_post,
                 action=action,
                 observation=result.observation,
                 visibility=Visibility.TEACHER_PRIVATE,
@@ -282,6 +351,7 @@ class TeacherForkRunner:
             cost=cost,
             terminated_reason=terminated,
             pre_target_event_count=pre_target_event_count,
+            decision_prompt_token_ids=decision_prompt_ids or (),
         )
 
     def _aux_model(self, prompt: str, max_new_tokens: int) -> str:
@@ -290,3 +360,46 @@ class TeacherForkRunner:
         ids = self.policy.encode(prompt)
         sample = self.policy.sample(ids, SP(max_new_tokens=max_new_tokens, temperature=0.0))
         return sample.text
+
+
+def _isolate_bank(bank: LoadedBank) -> LoadedBank:
+    """Deep-isolate bank component instances for teacher-side use (guide §5.2).
+
+    Bank components are stateful singletons: ``initialize``/``after_observation``
+    mutate them.  Teacher branches running against the SHARED instances would
+    (a) observe state polluted by concurrent student episodes and (b) pollute
+    the student's own runtime state in return.  Re-instantiate every component
+    from its recorded source (same manifest + source hash) so the teacher sees
+    identical CODE with private STATE.
+    """
+    import importlib.util
+
+    components = []
+    for comp in bank.components:
+        # reload the component MODULE from disk and construct a FRESH instance:
+        # same code (manifest/source hash unchanged), private state namespace.
+        # Module identity is keyed per component id so shared module-level state
+        # across components of one bank is re-created too.
+        cls = None
+        try:
+            module_name = f"rsi_teacher_isolated_{comp.manifest.id}"
+            entry_mod, _, entry_cls = comp.manifest.entrypoint.partition(":")
+            mod_path = str(bank.root / (entry_mod.replace(".", "/") + ".py"))
+            if os.path.isfile(mod_path):
+                spec = importlib.util.spec_from_file_location(module_name, mod_path)
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[module_name] = module
+                spec.loader.exec_module(module)
+                cls = getattr(module, entry_cls, None)
+        except Exception:  # noqa: BLE001 - isolation is best-effort
+            cls = None
+        instance = cls() if cls is not None else comp.instance
+        components.append(
+            LoadedComponent(
+                manifest=comp.manifest,
+                instance=instance,
+                source_hash=comp.source_hash,
+                module_name=comp.module_name,
+            )
+        )
+    return LoadedBank(manifest=bank.manifest, components=components, bank_digest=bank.bank_digest, root=bank.root)

@@ -95,7 +95,10 @@ def test_two_rank_gloo_sync():
 
 
 def test_zero_row_batch_no_deadlock_single_process():
-    """world_size=1 zero-fill is a no-op and empty batches step safely."""
+    """world_size=1 zero-fill is a no-op; a globally empty batch SKIPS the
+    optimizer (guide §12: updated semantics — the old assertion expected
+    ``n_optimizer_steps == 1`` for zero-signal batches, which let stale AdamW
+    moments decay weights on batches that carry no gradient)."""
     from rsi.training.backend import GlobalNormalizers
     from rsi.training.distributed import DistInfo, all_reduce_grads
     from rsi.training.hf_reference import HFReferenceBackend
@@ -105,6 +108,7 @@ def test_zero_row_batch_no_deadlock_single_process():
     backend = HFReferenceBackend(model=model, lr=1e-2)
     info = DistInfo(rank=0, world_size=1, local_rank=0, device="cpu")
     backend.grad_sync_hook = lambda: all_reduce_grads(model, info)
+    n_before = backend.step_count
     report = joint_update(
         backend,
         rl_rows=[],
@@ -112,4 +116,8 @@ def test_zero_row_batch_no_deadlock_single_process():
         spec=MethodSpec.resolve("harness_opd_rl"),
         normalizers=GlobalNormalizers(global_action_tokens=1, global_opd_weight=0.0),
     )
-    assert report.n_optimizer_steps == 1  # empty batch still takes a safe step
+    assert report.n_optimizer_steps == 0
+    # tokens>0 with all-zero advantages → zero_net_signal (stale momentum would
+    # otherwise decay weights on this no-gradient batch)
+    assert report.skip_reason == "zero_net_signal"
+    assert backend.step_count == n_before  # optimizer never called

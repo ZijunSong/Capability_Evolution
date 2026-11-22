@@ -18,7 +18,8 @@ from rsi.contracts.task import PublicTask
 from rsi.contracts.trace import EpisodeTrace
 from rsi.harness.loader import LoadedBank
 from rsi.opd.pipeline import DecisionAlignmentRecord, collect_opd_rows
-from rsi.opd.records import OPDRow, RLRow, build_rl_row
+from rsi.opd.records import OPDRow, PolicyGradientRowV2, RLRow, build_rl_row
+from rsi.contracts.common import digest_of
 from rsi.opd.recipes import Recipe
 from rsi.runtime.budgets import BudgetSpec
 from rsi.runtime.loop import MinimalLoop
@@ -30,6 +31,7 @@ class RolloutBatch:
     rewards: tuple[float, ...]
     rl_rows: tuple[RLRow, ...]
     opd_rows: tuple[OPDRow, ...]
+    v2_rows: tuple[PolicyGradientRowV2, ...] = ()
     score_records: tuple[ScoreRecord, ...]
     cost: CostRecord
     wall_ms: float = 0.0
@@ -145,6 +147,7 @@ def collect_rollouts(
     context_policy: Any | None = None,
     reward_fn=None,
     collect_opd: bool = True,
+    score_student_actions: bool = False,
     recipes: Sequence[Recipe] = (),
     uncertain_realizability: str = "skip",
     max_targets_per_decision: int = 1,
@@ -165,6 +168,7 @@ def collect_rollouts(
     score_records: list[ScoreRecord] = []
     rl_rows: list[RLRow] = []
     opd_rows: list[OPDRow] = []
+    v2_rows: list[PolicyGradientRowV2] = []
     alignment_records: list[DecisionAlignmentRecord] = []
     cost = CostRecord()
     t0 = time.perf_counter()
@@ -179,6 +183,7 @@ def collect_rollouts(
             max_shadow_events=max_shadow_events,
             sampling=sampling,
             budgets=budgets,
+            context_policy=context_policy,
         )
         if collect_opd
         else None
@@ -223,6 +228,56 @@ def collect_rollouts(
         # RL rows: the Student's real sampled actions with outcome advantage.
         for decision in trace.decisions:
             rl_rows.append(build_rl_row(decision, advantage=reward, reward_ref=record.task_id))
+        # guide §5.1: the OPD-as-advantage channel scores the student's OWN
+        # sampled tokens under the bank-conditioned teacher prefix (no target
+        # anchor needed).  Populated when ``score_student_actions`` is set;
+        # legacy collect_opd_rows stays independent (§3: do not mix the two
+        # channels into one loss by default).
+        if score_student_actions:
+            from rsi.opd.student_scoring import score_student_decision
+
+            for decision in trace.decisions:
+                score = score_student_decision(
+                    decision=decision,
+                    teacher_policy=teacher_policy,
+                    reference_policy=None,  # A^ref is a declared ablation, not default
+                    teacher_policy_hash=getattr(teacher_policy, "policy_artifact", None)
+                    and teacher_policy.policy_artifact.policy_id
+                    or "",
+                    bank_hash=teacher_bank.bank_digest,
+                )
+                if score.reject_reason and score.reject_reason.startswith("teacher_scoring_failed"):
+                    continue  # masked row: never fabricate teacher scores
+                student_lp = list(decision.old_logprobs)
+                if len(student_lp) != len(decision.sampled_action_token_ids):
+                    continue  # length contract violation — skip, never truncate
+                valid = score.teacher_valid_mask or tuple(0 for _ in student_lp)
+                # clamp confidence: valid-token coverage of this action
+                n_valid = sum(valid)
+                confidence = (n_valid / len(valid)) if valid else 0.0
+                v2_rows.append(
+                    PolicyGradientRowV2(
+                        row_id=digest_of({"d": decision.record_id(), "kind": "pgv2"}),
+                        episode_id=decision.episode_id,
+                        decision_index=decision.decision_index,
+                        task_group_id=task.group_id,
+                        prompt_token_ids=tuple(decision.student_prompt_token_ids),
+                        action_token_ids=tuple(decision.sampled_action_token_ids),
+                        old_logprobs=tuple(float(x) for x in student_lp),
+                        action_mask=tuple(decision.action_mask),
+                        outcome_advantage=0.0,  # filled by the RLOO/centering pass below
+                        teacher_logprobs_on_student=tuple(score.teacher_logprobs),
+                        teacher_valid_mask=tuple(valid),
+                        teacher_confidence=float(confidence),
+                        reference_logprobs=tuple(score.reference_logprobs),
+                        behavior_policy_hash=decision.policy_digest,
+                        teacher_policy_hash=score.teacher_policy_hash,
+                        reference_policy_hash="",
+                        teacher_context_ref=score.prefix_hash,
+                        actor_seed=int(decision.actor_sampling_seed or 0),
+                        env_seed=int(seed + i),
+                    )
+                )
         # OPD rows: Teacher branches aligned to Student-native supervision.
         if collect_opd and teacher_runner is not None:
             records, _stats = collect_opd_rows(
@@ -237,6 +292,11 @@ def collect_rollouts(
                 max_targets_per_decision=max_targets_per_decision,
                 max_shadow_events=max_shadow_events,
                 teacher_runner=teacher_runner,
+                # guide §2 P0 (collector.py): the teacher branch must render
+                # under the SAME context policy the student rendered under —
+                # the pre-fix default ContextPolicy silently diverged from the
+                # H0 profile and invalidated same-state supervision.
+                context_policy=context_policy,
             )
             alignment_records.extend(records)
             opd_rows.extend(r.opd_row for r in records if r.opd_row is not None)
@@ -268,6 +328,7 @@ def collect_rollouts(
         rewards=tuple(rewards),
         rl_rows=tuple(rl_rows),
         opd_rows=tuple(opd_rows),
+        v2_rows=tuple(v2_rows),
         score_records=tuple(score_records),
         cost=cost,
         wall_ms=wall_ms,

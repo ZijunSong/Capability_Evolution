@@ -342,6 +342,7 @@ def run_panel_mp(
     workers: int | None = None,
     gpu_ids: Sequence[int] | None = None,
     require_gpu: bool = False,
+    worker_identity_out: dict[str, str] | None = None,
 ) -> EvalRunResult:
     """Parallel :func:`run_panel` across pinned GPU workers.
 
@@ -396,6 +397,13 @@ def run_panel_mp(
         if chunks[w]
     ]
 
+    # guide §7.5: the parent must NOT trust ``policy_identity_digest(cfg)`` (the
+    # base-config derivation) for parallel evals — workers build the policy
+    # themselves (possibly with a trained adapter via RSI_POLICY_ADAPTER), so
+    # each worker reports the ACTUAL loaded policy hash and the parent verifies
+    # all workers agree; disagreement is an identity violation, not a warning.
+    # Task-error records carry policy_digest="" and are excluded from the
+    # check but still keep their own identity slot empty (fail-loud per task).
     ctx = mp.get_context("spawn")
     try:
         # ProcessPoolExecutor (unlike mp.Pool.map) raises BrokenProcessPool when
@@ -407,6 +415,21 @@ def run_panel_mp(
             results = list(ex.map(_panel_worker, payloads))
     except Exception as e:  # noqa: BLE001 - surface worker crashes loudly
         raise InfraError(f"panel worker failed: {e!r}") from e
+
+    _worker_ids = {
+        w: next((it["policy_digest"] for it in batch if it.get("policy_digest")), "")
+        for w, batch in enumerate(results)
+    }
+    _present = {pid for pid in _worker_ids.values() if pid}
+    if len(_present) > 1:
+        from rsi.contracts.errors import ProtocolViolation as _PV
+
+        raise _PV(
+            f"parallel panel workers report DIFFERENT policy identities: {_present} — "
+            "worker rebuilds must be identical (same config/adapter); refusing to merge"
+        )
+    if worker_identity_out is not None and _present:
+        worker_identity_out["policy_id"] = next(iter(_present))
 
     records: list[ScoreRecord] = []
     costs = CostLedger()

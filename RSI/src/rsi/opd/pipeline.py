@@ -23,6 +23,27 @@ from rsi.opd.scoring import TargetScore, score_aligned_target
 from rsi.opd.teacher import TeacherBranch, TeacherForkRunner
 
 
+def classify_teacher_failure(exc: BaseException) -> str:
+    """Coarse bucket for teacher-fork exceptions (guide §2 P1 telemetry).
+
+    ``systemic`` buckets (import/serve/env-adapter failure) are the ones the
+    training loop must stop on; per-decision buckets (budget, snapshot) are
+    expected operational noise.
+    """
+    _text = repr(exc).lower()
+    if any(k in _text for k in ("import", "modulenotfound", "attributeerror")):
+        return "systemic_component_code"
+    if "budget" in _text:
+        return "budget_exceeded"
+    if "snapshot" in _text:
+        return "snapshot_unresolvable"
+    if any(k in _text for k in ("cuda", "out of memory", "oom")):
+        return "systemic_gpu"
+    if any(k in _text for k in ("connection", "serve", "infra")):
+        return "systemic_serve"
+    return "unclassified"
+
+
 @dataclass
 class DecisionAlignmentRecord:
     decision: DecisionRecord
@@ -48,6 +69,9 @@ class OPDCollectionStats:
     task_clusters: set[str] = field(default_factory=set)
     supported_clusters: set[str] = field(default_factory=set)
     extra_cost_ms: float = 0.0
+    # guide §10: teacher-signal health — where the signal is being lost.
+    teacher_fork_failures: int = 0
+    reject_reasons: dict[str, int] = field(default_factory=dict)
 
     def coverage(self) -> dict[str, float]:
         return {
@@ -73,6 +97,8 @@ class OPDCollectionStats:
             "task_clusters": len(self.task_clusters),
             "supported_task_clusters": len(self.supported_clusters),
             "extra_cost_ms": self.extra_cost_ms,
+            "teacher_fork_failures": self.teacher_fork_failures,
+            "reject_reasons": dict(self.reject_reasons),
             "coverage": self.coverage(),
         }
 
@@ -139,13 +165,24 @@ def collect_opd_rows(
     max_shadow_events: int = 8,
     teacher_runner: TeacherForkRunner | None = None,
     sample_decisions: Sequence[int] | None = None,
+    context_policy: Any | None = None,
 ) -> tuple[list[DecisionAlignmentRecord], OPDCollectionStats]:
-    """Align Teacher branches for the decisions of one Student trace."""
+    """Align Teacher branches for the decisions of one Student trace.
+
+    ``context_policy`` (guide §2 P0, collector.py) must be the STUDENT's real
+    runtime context policy: a teacher branch rendering under a DEFAULT
+    ContextPolicy silently diverges from the confirmed-H0 profile the student
+    actually saw, so every gap it produces is measured against the wrong
+    prefix.  Caller omission is a hard error, not a silent default.
+    """
     runner = teacher_runner or TeacherForkRunner(
         env_factory=type(env),
         policy=policy,
         bank=bank,
         max_shadow_events=max_shadow_events,
+        context_policy=context_policy,
+        sampling=getattr(teacher_runner, "sampling", None) if teacher_runner else None,
+        budgets=getattr(teacher_runner, "budgets", None) if teacher_runner else None,
     )
     stats = OPDCollectionStats()
     out: list[DecisionAlignmentRecord] = []
@@ -197,8 +234,16 @@ def collect_opd_rows(
                 student_events=student_prefix_events,
                 decision_index=i,
             )
-        except Exception:  # noqa: BLE001 - fork failures are recorded, not fatal
+        except Exception as fork_exc:  # noqa: BLE001 - recorded per decision...
+            # guide §2 P1: "teacher fork failed" used to be a catch-all that
+            # let a SYSTEMICALLY dead teacher (import broken, env adapter
+            # crash, model serve down) keep silently burning full training
+            # steps with zero OPD.  Classify + count; the training entry
+            # reads teacher_systemic_failure_rate and stops when the guide's
+            # §11.4 threshold (stop_on_systemic_failure) is exceeded.
             stats.skips += 1
+            stats.teacher_fork_failures += 1
+            _reason = classify_teacher_failure(fork_exc)
             out.append(
                 DecisionAlignmentRecord(
                     decision=decision,
@@ -206,7 +251,7 @@ def collect_opd_rows(
                     target_kind="none",
                     opd_row=None,
                     teacher_branch_ok=False,
-                    reject_reason="teacher_fork_failed",
+                    reject_reason=f"teacher_fork_failed:{_reason}",
                 )
             )
             continue
@@ -260,6 +305,9 @@ def collect_opd_rows(
             student_prompt_text="",  # exact ids from the record are used below
             alignment=alignment,
             student_prompt_token_ids=decision.student_prompt_token_ids,
+            # guide §5.2 item 6: score under the branch's REAL decision-time
+            # prompt (H0 base + bank guidance) instead of the synthetic view.
+            teacher_decision_prompt_token_ids=branch.decision_prompt_token_ids or None,
         )
         if score is None:
             stats.skips += 1

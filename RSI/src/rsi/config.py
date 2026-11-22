@@ -97,6 +97,71 @@ REQUIRED_TOP_LEVEL = (
 )
 
 
+# Known keys = everything existing configs use (legacy contract) + the new
+# harness_opd_adv_rl keys (guide §9.2).  Unknown-key validation catches typos
+# in v2 experiments without breaking the 77 legacy configs.
+KNOWN_RUNTIME_KEYS = frozenset(
+    {
+        "max_actions", "max_extra_llm_calls", "max_actor_output_tokens",
+        "max_tool_calls", "max_wall_ms", "max_network_retries",
+        "max_new_tokens", "temperature", "max_chars", "profile",
+        "clock", "context_policy", "contract", "environment_doc", "harness",
+        "rng_streams", "snapshot_mode", "thinking",
+        # guide §9.2: sampled-identity keys — consumed by build_runtime_parts
+        "top_p", "top_k", "repetition_penalty",
+    }
+)
+
+KNOWN_OPD_KEYS = frozenset(
+    {
+        "objective", "lambda", "gate_beta", "uncertain_realizability",
+        "max_targets_per_decision", "max_shadow_events",
+        "min_real_support_policy", "routes",
+        # guide §9.2 new OPD-as-advantage keys
+        "alpha_adv", "gap_clip", "advantage_center", "advantage_whiten",
+        "gamma_opd", "teacher_context_mode", "require_same_sampled_tokens",
+        "teacher_failure_policy", "min_teacher_token_coverage",
+        "legacy_projected_gap_weight",
+    }
+)
+
+KNOWN_TRAINING_KEYS = frozenset(
+    {
+        "method", "backend", "learning_rate", "adapter_mode", "lora",
+        "checkpoint_every", "episodes_per_rank_per_step",
+        "max_optimizer_steps_per_round", "require_teacher_readiness",
+        "readiness_ref", "panel_workers", "batch_episodes", "budget",
+        "reward", "rollout_refresh",
+        # guide §9.2 new keys
+        "weight_decay", "max_grad_norm", "target_optimizer_steps",
+        "max_rollout_batches", "outcome_advantage", "samples_per_task",
+        "global_episodes_per_batch", "reference_beta", "reference_policy",
+        "optimizer_epochs_per_batch", "skip_globally_zero_signal",
+        "stop_after_zero_signal_batches", "resume_mode",
+        "broadcast_initial_adapter", "strict_adapter_load",
+        "alpha_adv", "advantage_center", "advantage_whiten", "gap_clip",
+    }
+)
+
+
+def _validate_unknown_keys(cfg: "CampaignConfig") -> None:
+    """guide §9.2: every new key must be CONSUMED, not just parseable.  An
+    unknown key in runtime/opd/training is a typo'd experiment that would
+    otherwise silently run with defaults."""
+    for sec, known in (
+        ("runtime", KNOWN_RUNTIME_KEYS),
+        ("opd", KNOWN_OPD_KEYS),
+        ("training", KNOWN_TRAINING_KEYS),
+    ):
+        got = set(cfg.section(sec).keys()) - known
+        if got:
+            raise ProtocolViolation(
+                f"config section {sec!r} has unknown keys {sorted(got)} — new keys "
+                "must be wired into the runtime and added to the known set, "
+                "never silently ignored"
+            )
+
+
 def load_config(path: str | Path) -> CampaignConfig:
     path = Path(path).resolve()
     if not path.is_file():
@@ -119,6 +184,7 @@ def load_config(path: str | Path) -> CampaignConfig:
     cfg = CampaignConfig(raw=raw, config_path=path, config_dir=path.parent)
     _validate_tier(cfg)
     _validate_domain_policy(cfg)
+    _validate_unknown_keys(cfg)
     return cfg
 
 

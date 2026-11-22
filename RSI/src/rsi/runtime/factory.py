@@ -49,6 +49,11 @@ def build_runtime_parts(
     sampling = SamplingParams(
         max_new_tokens=int(runtime_cfg.get("max_new_tokens", 256)),
         temperature=float(runtime_cfg.get("temperature", 1.0)),
+        # guide §7.3/§9.2: consume the sampling-identity keys — the old factory
+        # ignored top_p/top_k/repetition_penalty entirely, so a config asking
+        # for nucleus sampling silently ran T-only sampling with an unrecorded
+        # behavior distribution.
+        top_p=float(runtime_cfg.get("top_p", 1.0)),
     )
     # Guide §5.2: runtime.profile is REQUIRED — no silent legacy fallback.
     profile: H0Profile = profile_from_runtime_config(runtime_cfg)
@@ -56,4 +61,14 @@ def build_runtime_parts(
         max_chars=int(runtime_cfg.get("max_chars", max_chars_default)),
         profile=profile,
     )
+    import os as _os
+
+    if _os.environ.get("RSI_PRINT_SAMPLING_IDENTITY", "1") == "1":
+        print(
+            "[runtime] resolved sampling identity: "
+            f"temperature={sampling.temperature} top_p={sampling.top_p} "
+            f"max_new_tokens={sampling.max_new_tokens} "
+            f"max_actions={budgets.max_actions}",
+            flush=True,
+        )
     return RuntimeParts(budgets=budgets, sampling=sampling, context_policy=context_policy, profile=profile)

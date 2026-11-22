@@ -43,9 +43,18 @@ class GlobalNormalizers:
     global_action_tokens: int
     global_opd_weight: float
     world_size: int = 1
+    # guide §7.2: all-reduced Σ|advantage|·mask — the GLOBAL pre-step signal
+    # so every rank makes the same update/skip decision.  0 when the caller
+    # didn't compute it (single-process path back-fills from local rows).
+    global_abs_advantage_sum: float = 0.0
 
     @staticmethod
     def from_rows(rl_rows: Sequence[RLRow], opd_rows: Sequence[OPDRow], world_size: int = 1) -> "GlobalNormalizers":
+        """Raw totals — zero STAYS zero so the rank-uniform no-signal gate can
+        distinguish an empty global batch from a 1-token one (the old
+        ``max(1, ...)`` here erased that distinction and made an empty rank
+        disagree with its peers on whether the batch carries signal; the +1
+        guard moved to the loss-side consumers where a denominator is needed)."""
         action_tokens = sum(sum(r.action_mask) for r in rl_rows)
         opd_weight = 0.0
         for row in opd_rows:
@@ -54,7 +63,7 @@ class GlobalNormalizers:
             else:
                 opd_weight += sum(row.target_mask)
         return GlobalNormalizers(
-            global_action_tokens=max(1, int(action_tokens)),
+            global_action_tokens=int(action_tokens),
             global_opd_weight=float(opd_weight),
             world_size=world_size,
         )

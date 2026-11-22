@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 from typing import Any
 
 from rsi.config import CampaignConfig
@@ -155,30 +157,21 @@ def _maybe_load_trained_adapter(policy: Any, cfg: Any) -> Any:
     lora_cfg = LoRAConfig(rank=rank, alpha=alpha, target_suffixes=targets)
     replaced = apply_lora(policy.model, lora_cfg)
     state = torch.load(path, map_location="cpu", weights_only=False)
-    # Only load keys that match THIS model's wrapped modules — the exported
-    # adapter may cover more layers than this toy/partial model wraps (e.g.
-    # a real 9B export loaded onto a subset). Report unmatched keys loudly
-    # instead of failing: the eval contract requires the wrapped set to be a
-    # superset-consistent subset, strictness is enforced by the digest check
-    # below on the loaded keys only.
-    matched = {}
-    for name, module in policy.model.named_modules():
-        if name in replaced:
-            key_a, key_b = f"{name}.lora_A", f"{name}.lora_B"
-            if key_a in state and key_b in state:
-                matched[f"{key_a}|{key_b}"] = (
-                    tuple(state[key_a].shape),
-                    tuple(state[key_b].shape),
-                )
-    load_lora_state_dict(policy.model, {k: v for k, v in state.items()})
+    # Guide §7.5: formal adapter loads are STRICT — every wrapped module must
+    # have both keys, no unknown keys, exact shapes.  The old subset load
+    # silently produced "trained" models with fresh random A matrices in the
+    # missing layers ("有 key 加载"不等于完整正确加载).
+    strict_load = os.environ.get("RSI_POLICY_ADAPTER_STRICT", "1") != "0"
+    load_lora_state_dict(policy.model, state, strict=strict_load)
+    matched = sum(1 for k in state if k.endswith(".lora_A"))
     policy.model.to(next((p.device for p in policy.model.parameters()), "cuda"))
     print(
         f"[policy-adapter] loaded trained adapter {path} "
-        f"(rank={rank}, alpha={alpha}, wrapped={len(replaced)}, matched={len(matched)}, "
-        f"keys={len(state)})",
+        f"(rank={rank}, alpha={alpha}, wrapped={len(replaced)}, matched={matched}, "
+        f"keys={len(state)}, strict={strict_load})",
         flush=True,
     )
-    if not matched:
+    if matched == 0:
         raise ProtocolViolation(
             f"no adapter keys matched the wrapped modules ({len(replaced)} wrapped, "
             f"{len(state)} exported keys) — LoRA geometry mismatch; "
@@ -186,25 +179,21 @@ def _maybe_load_trained_adapter(policy: Any, cfg: Any) -> Any:
         )
     # refresh the policy artifact identity so eval provenance records the adapter
     try:
-        import hashlib
+        from rsi.training.lora import adapter_digest as _content_digest
 
         pa = policy.policy_artifact
         policy.policy_artifact = type(pa)(
             policy_id=hashlib.sha256(
-                (str(pa.policy_id) + "trained-adapter").encode()
+                (str(pa.policy_id) + "|" + _content_digest(state)).encode()
             ).hexdigest(),
             base_model_id=f"{pa.base_model_id}+adapter",
             kind="trained",
             adapter_path=str(path),
-            adapter_digest=str(len(state)),
+            # full content digest — the old key-count digest gave DIFFERENT
+            # adapters the same identity (guide §2 providers/factory P0)
+            adapter_digest=_content_digest(state),
             parent_policy_id=str(pa.policy_id),
         )
     except Exception as _e:  # noqa: BLE001
         print(f"[policy-adapter] artifact refresh skipped: {_e!r}", flush=True)
     return policy
-    if provider == "api":
-        raise ProtocolViolation(
-            "provider=api is for proposer/assisted mode generation; task rollouts "
-            "use a trainable open-weight policy (hf_path) in the main configuration"
-        )
-    raise ProtocolViolation(f"unknown policy provider {provider!r}")

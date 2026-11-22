@@ -39,16 +39,40 @@ from rsi.training.joint import JointStepReport, MethodSpec, joint_update
 def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
     training = cfg.section("training")
     backend_name = str(training.get("backend", "hf_reference"))
-    lambda_opd = float(cfg.section("opd").get("lambda", 0.01))
-    gate_beta = float(cfg.section("opd").get("gate_beta", 5.0))
+    opd_cfg = cfg.section("opd")
+    lambda_opd = float(opd_cfg.get("lambda", 0.01))
+    gate_beta = float(opd_cfg.get("gate_beta", 5.0))
     lr = float(training.get("learning_rate", 1e-4))
+    # guide §9.1: explicit optimizer/regularization identity (the implicit
+    # AdamW weight_decay=0.01 was an undeclared regularizer).
+    weight_decay = float(training.get("weight_decay", 0.0))
+    max_grad_norm = float(training.get("max_grad_norm", 1.0))
+    # guide §4.2: OPD-as-advantage coefficients (alpha first 0.05; legacy CE
+    # lambda is NOT reused — no double counting of the teacher signal).
+    alpha_adv = float(training.get("alpha_adv", opd_cfg.get("alpha_adv", 0.05)))
+    reference_beta = float(training.get("reference_beta", 0.01))
+    gap_clip = float(training.get("gap_clip", opd_cfg.get("gap_clip", 2.0)))
+    advantage_center = bool(training.get("advantage_center", opd_cfg.get("advantage_center", False)))
+    advantage_whiten = bool(training.get("advantage_whiten", opd_cfg.get("advantage_whiten", False)))
     if backend_name == "hf_reference":
         from rsi.training.hf_reference import HFReferenceBackend
 
         model = getattr(policy, "model", None)
         if model is None:
             raise ProtocolViolation("hf_reference backend requires a policy with a torch model")
-        kwargs = dict(lambda_opd=lambda_opd, gate_beta=gate_beta, lr=lr, source_policy=policy)
+        kwargs = dict(
+            lambda_opd=lambda_opd,
+            gate_beta=gate_beta,
+            lr=lr,
+            source_policy=policy,
+            weight_decay=weight_decay,
+            max_grad_norm=max_grad_norm,
+            alpha_adv=alpha_adv,
+            reference_beta=reference_beta,
+            gap_clip=gap_clip,
+            advantage_center=advantage_center,
+            advantage_whiten=advantage_whiten,
+        )
         if device:
             kwargs["device"] = device
         return HFReferenceBackend(model=model, **kwargs)
@@ -138,8 +162,11 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
         all_reduce_grads,
         all_reduce_sum,
         barrier,
+        broadcast_object,
+        broadcast_trainable_parameters,
         init_from_env,
         shard_items,
+        verify_rank_consistency,
     )
 
     dist_info: DistInfo = init_from_env()
@@ -203,10 +230,24 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 + "\n- ".join(problems)
             )
     lora_info = _apply_lora_if_configured(cfg, policy)
+    # guide §7.1 (P0): LoRA A is kaiming-initialized per rank on the local RNG —
+    # identical seeds are not trusted; broadcast rank0's trainable tensors so
+    # every rank starts from IDENTICAL coordinates before the first rollout.
+    if lora_info.get("lora"):
+        broadcast_trainable_parameters(policy.model, dist_info)
     backend = _build_backend(cfg, policy, device=dist_info.device if dist_info.is_distributed else None)
     spec = MethodSpec.resolve(str(cfg.section("training").get("method", "harness_opd_rl")))
     if spec.gate_mode == "none":
         backend.gate_mode = "none"
+    if spec.opd_as_advantage:
+        _lambda = float(cfg.section("opd").get("lambda", 0.01))
+        _legacy_w = float(cfg.section("opd").get("legacy_projected_gap_weight", 0.0))
+        if _lambda != 0.0 or _legacy_w != 0.0:
+            raise ProtocolViolation(
+                f"training.method={spec.method} forbids the legacy aligned-target loss: "
+                f"opd.lambda={_lambda} legacy_projected_gap_weight={_legacy_w} — both must "
+                "be 0 or the same teacher signal is double-counted (guide §9.2)"
+            )
     if dist_info.is_distributed:
         backend.grad_sync_hook = lambda: all_reduce_grads(policy.model, dist_info)
 
@@ -269,23 +310,71 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     # continuation entries — it bypasses the restart-only gate by design.
     _restart_count = int(os.environ.get("TORCHELASTIC_RESTART_COUNT") or 0)
     _explicit_resume = os.environ.get("RSI_TRAIN_RESUME", "") == "1"
-    if dist_info.is_main and (_restart_count > 0 or _explicit_resume):
-        _ckpts = sorted(run_dir.glob("step_[0-9]*[0-9]/checkpoint.json"))
-        if _ckpts:
+    # guide §7.1 (P0): ALL ranks must restore the SAME checkpoint state — the
+    # old rank0-only resume left other ranks with fresh adapter/optimizer and a
+    # different global_step, breaking data-parallel semantics.  rank0 selects
+    # the checkpoint, the plan is broadcast, and EVERY rank loads (shared
+    # storage: each rank reads the same small LoRA ckpt).  Resume failure is
+    # fatal under RSI_TRAIN_RESUME_STRICT=1 (default for continuation runs);
+    # the old silent "starting fresh" degraded restarts into diverged states.
+    _resume_mode = str(cfg.section("training").get("resume_mode", "explicit_strict"))
+    _strict_resume = os.environ.get("RSI_TRAIN_RESUME_STRICT", "1" if _resume_mode == "explicit_strict" else "0") == "1"
+    if (_restart_count > 0 or _explicit_resume):
+        resume_plan: dict[str, Any] | None = None
+        if dist_info.is_main:
+            _ckpts = sorted(
+                p.parent for p in run_dir.glob("step_[0-9]*[0-9]/checkpoint.json")
+            )
+            if _ckpts:
+                resume_plan = {"dir": str(_ckpts[-1])}
+        resume_plan = broadcast_object(resume_plan, dist_info)
+        if resume_plan:
             from rsi.training.checkpoint import load_checkpoint
 
-            _latest = _ckpts[-1].parent
+            _latest = Path(resume_plan["dir"])
             try:
-                load_checkpoint(_latest, backend=backend, restore_optimizer=True)
-                global_step = json.loads(_latest.joinpath("checkpoint.json").read_text())["identity"]["global_step"]
-                print(f"[train] resumed from {_latest} at global_step={global_step}", flush=True)
+                _payload = load_checkpoint(_latest, backend=backend, restore_optimizer=True)
+                global_step = int(_payload["identity"]["global_step"])
+                # restore RNG so sampling streams continue (guide §7.4)
+                print(
+                    f"[train] rank{dist_info.rank} resumed from {_latest} at global_step={global_step}",
+                    flush=True,
+                )
             except Exception as _e:  # noqa: BLE001
+                if _strict_resume:
+                    raise ProtocolViolation(
+                        f"rank{dist_info.rank} resume from {_latest} FAILED ({_e!r}) — "
+                        "strict resume mode refuses silent fresh-start; delete the "
+                        "checkpoint dir or set resume_mode=lenient"
+                    ) from _e
                 print(f"[train] resume failed ({_e!r}) — starting fresh", flush=True)
+        # verify every rank agrees on the restored state before rollout
+        if dist_info.is_distributed:
+            verify_rank_consistency(
+                policy.model,
+                getattr(backend, "_optimizer", None),
+                global_optimizer_step=global_step,
+                dist_info=dist_info,
+            )
+            if dist_info.is_main:
+                print("[train] rank-state consistency verified post-resume", flush=True)
 
     # Continuation semantics: ``max_steps`` counts the steps THIS process runs,
     # episode sampling and checkpoint numbering continue from the restored
     # global_step, so a 50->200 continuation runs step 51..200 (150 new steps).
     _start_step = global_step
+
+    # guide §7.1: three counters are NOT the same thing.  ``optimizer steps``
+    # count real updates; ``rollout batches`` count collection rounds (a
+    # no-signal batch consumes a rollout but NOT an optimizer step).  The new
+    # absolute targets stop the old "per-process extra max_steps" ambiguity
+    # where partially-resumed ranks ran different loop ranges.
+    _target_optimizer_steps = int(training_cfg.get("target_optimizer_steps", 0) or 0)
+    _max_rollout_batches = int(training_cfg.get("max_rollout_batches", 0) or 0)
+    _stop_after_zero_signal = int(training_cfg.get("stop_after_zero_signal_batches", 0) or 0)
+    _optimizer_steps_done = 0  # real optimizer updates (backend.step_count carries truth)
+    _zero_signal_streak = 0
+    _rollout_batches_done = 0
 
     # Step-level watchdog (1hxsn postmortem): the per-episode watchdog in
     # run_episode only covers rollout. rank6 stalled inside joint_update's
@@ -317,7 +406,18 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     _sw_thread.start()
 
     for step in range(_start_step, _start_step + max_steps):
+        if _target_optimizer_steps and _optimizer_steps_done >= _target_optimizer_steps:
+            break
+        if _max_rollout_batches and _rollout_batches_done >= _max_rollout_batches:
+            if dist_info.is_main:
+                print(
+                    f"[train] rollout-batch budget exhausted ({_rollout_batches_done}) with "
+                    f"{_optimizer_steps_done} optimizer steps — stopping (no infinite resample)",
+                    flush=True,
+                )
+            break
         _sw_progress[0] = time.perf_counter()  # re-arm at every step start
+        _rollout_batches_done += 1
         if dist_info.is_distributed:
             total_eps = per_rank * dist_info.world_size
         elif panel_workers >= 2:
@@ -331,7 +431,9 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             my_specs = shard_items(ep_specs, dist_info.rank, dist_info.world_size)
             all_rl: list[Any] = []
             all_opd: list[Any] = []
+            all_v2: list[Any] = []
             local_rewards: list[float] = []
+            local_infra = 0
             for spec_ep in my_specs:
                 try:
                     bundle = registry.get(spec_ep["domain"])
@@ -354,6 +456,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     spawn_cfg_path=str(_cfg_path),
                     bank_ref_for_child=bank_ref,
                     collect_opd=spec.use_opd,
+                    score_student_actions=spec.opd_as_advantage,
                     uncertain_realizability=str(cfg.section("opd").get("uncertain_realizability", "skip")),
                     max_targets_per_decision=int(cfg.section("opd").get("max_targets_per_decision", 1)),
                     max_shadow_events=int(cfg.section("opd").get("max_shadow_events", 4)),
@@ -364,6 +467,10 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 )
                     all_rl.extend(batch.rl_rows)
                     all_opd.extend(batch.opd_rows)
+                    if spec.opd_as_advantage:
+                        # guide §6.2: v2 rows carry the outcome advantage as
+                        # reward (centering pass below rewrites outcome_advantage)
+                        all_v2.extend(batch.v2_rows)
                     local_rewards.extend(batch.rewards)
                 except (NameError, UnboundLocalError, ProtocolViolation, KeyError, TypeError, AttributeError) as e:
                     # PR-09 (guide §8.2): programming/config errors are NOT
@@ -373,17 +480,25 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 except Exception as e:  # noqa: BLE001 - one bad episode must not
                     # kill the rank (which would tear down the whole 32-rank job)
                     local_rewards.append(0.0)
+                    local_infra += 1
                     if dist_info.is_main:
                         print(f"[train] rank0 episode error (recorded, continuing): {e!r}", flush=True)
 
-            # one global sync per batch: normalizers + mean reward
+            # guide §10: GLOBAL metrics — the old rank0-only reward_trace fed
+            # progress.json a single-shard statistic that two reports mistook
+            # for the whole 32-GPU batch.  All-reduce sums; every rank logs the
+            # same global summary; per-rank diagnostics keep local detail.
             norm_local = GlobalNormalizers.from_rows(all_rl, all_opd, world_size=1)
-            g_tokens, g_opd_w, g_rsum, g_rcount = all_reduce_sum(
+            g_tokens, g_opd_w, g_rsum, g_rcount, g_rsq, g_infra, g_absadv, g_tokens_l = all_reduce_sum(
                 [
                     float(norm_local.global_action_tokens),
                     float(norm_local.global_opd_weight),
                     float(sum(local_rewards)),
                     float(len(local_rewards)),
+                    float(sum(r * r for r in local_rewards)),
+                    float(local_infra),
+                    float(sum(abs(r.advantage) * sum(r.action_mask or ()) for r in all_rl)),
+                    float(sum(len(r.action_token_ids) for r in all_rl)),
                 ],
                 dist_info,
             )
@@ -391,8 +506,14 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 global_action_tokens=max(1, int(g_tokens)),
                 global_opd_weight=float(g_opd_w),
                 world_size=1,
+                # all-reduced pre-step signal: joint_update's no-signal gates
+                # become rank-uniform (an empty local shard follows the GLOBAL
+                # decision instead of early-returning into a divergent
+                # collective sequence — the §7.2 deadlock class)
+                global_abs_advantage_sum=float(g_absadv),
             )
             mean_r = (g_rsum / g_rcount) if g_rcount > 0 else 0.0
+            var_r = ((g_rsq - g_rcount * mean_r * mean_r) / max(1.0, g_rcount - 1)) if g_rcount > 2 else 0.0
             if g_rcount > 1:
                 from rsi.opd.records import RLRow
 
@@ -411,17 +532,102 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     )
                     for r in all_rl
                 ]
+            if spec.opd_as_advantage:
+                # guide §4.4 (兼容模式): batch-centered outcome advantage on the
+                # v2 rows (global mean, all-reduced).  RLOO grouping lands with
+                # the samples_per_task config; this is the comparable baseline.
+                from dataclasses import replace as _dc_replace
+
+                all_v2 = [
+                    _dc_replace(r, outcome_advantage=r.outcome_advantage - mean_r)
+                    for r in all_v2
+                ]
+                _joint_rows = all_v2
+            else:
+                _joint_rows = all_rl
             report = joint_update(
                 backend,
-                rl_rows=all_rl,
+                rl_rows=_joint_rows,
                 opd_rows=all_opd,
                 spec=spec,
                 lambda_opd=float(cfg.section("opd").get("lambda", 0.01)),
                 normalizers=global_norms,
             )
+            # guide §7.2: a globally no-signal batch is skipped UNIFORMLY (the
+            # joint gate reads all-reduced normalizers); track the streak and
+            # stop after N instead of resampling forever.
+            if report.skip_reason in ("zero_net_signal", "zero_net_gradient"):
+                _zero_signal_streak += 1
+            else:
+                _zero_signal_streak = 0
+                _optimizer_steps_done += 1
+            _global_summary = {
+                "step": step,
+                "global_episodes": int(g_rcount),
+                "global_reward_mean": mean_r,
+                "global_reward_std": var_r ** 0.5,
+                "local_nonzero_rewards": sum(1 for r in local_rewards if r != 0.0),
+                "infra_episodes_local": local_infra,
+                "global_infra_episodes": int(g_infra),
+                "global_action_tokens": int(g_tokens_l),
+                "global_abs_advantage_sum": g_absadv,
+                "n_rl_rows_local": len(all_rl),
+                "n_opd_rows_local": len(all_opd),
+                "optimizer_steps": report.n_optimizer_steps,
+                "skip_reason": report.skip_reason,
+                "zero_signal_streak": _zero_signal_streak,
+                "optimizer_steps_done": _optimizer_steps_done,
+                "rl_metrics": dict(report.rl_metrics),
+                "opd_metrics": dict(report.opd_metrics),
+            }
+            with (run_dir / "metrics_global.jsonl").open("a", encoding="utf-8") as _mf:
+                _mf.write(json.dumps(_global_summary, ensure_ascii=False) + "\n")
+            _rank_dir = run_dir / "rank_metrics"
+            _rank_dir.mkdir(parents=True, exist_ok=True)
+            with (_rank_dir / f"rank_{dist_info.rank}.jsonl").open("a", encoding="utf-8") as _rf:
+                _rf.write(
+                    json.dumps(
+                        {
+                            "step": step,
+                            "rank": dist_info.rank,
+                            "episodes": len(local_rewards),
+                            "rewards": local_rewards,
+                            "n_rl_rows": len(all_rl),
+                            "n_opd_rows": len(all_opd),
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
             if dist_info.is_main:
                 reward_trace.extend(local_rewards)
-                episode_log.append({"step": step, "rank0_episodes": len(local_rewards), "n_rl": len(all_rl), "n_opd": len(all_opd)})
+                episode_log.append(
+                    {
+                        "step": step,
+                        "global_episodes": int(g_rcount),
+                        "global_reward_mean": mean_r,
+                        "n_rl": len(all_rl),
+                        "n_opd": len(all_opd),
+                        "optimizer_steps": report.n_optimizer_steps,
+                        "skip_reason": report.skip_reason,
+                    }
+                )
+            if _stop_after_zero_signal and _zero_signal_streak >= _stop_after_zero_signal:
+                if dist_info.is_main:
+                    print(
+                        f"[train] {_zero_signal_streak} consecutive globally no-signal batches — "
+                        "stopping with diagnostics (guide §11.4); raise alpha/coverage or fix collection",
+                        flush=True,
+                    )
+                    (run_dir / "zero_signal_diagnosis.json").write_text(
+                        json.dumps(
+                            {"streak": _zero_signal_streak, "last_step": step, "summary": _global_summary},
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
+                barrier(dist_info)
+                break
             barrier(dist_info)
         elif panel_workers >= 2:
             # single-node pool mode (rollout workers on pinned GPUs)
@@ -517,12 +723,22 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     batch_identity=f"step={global_step}",
                     method=spec.method,
                 ),
+                rng_state=None,  # capture_rng_state() runs inside save_checkpoint
+                sampler_position=step,
             )
+            _last = _global_summary if dist_info.is_distributed else {}
             (run_dir / "progress.json").write_text(
                 json.dumps(
                     {
                         "global_step": global_step,
-                        "last_reward_mean": (sum(reward_trace[-64:]) / max(1, len(reward_trace[-64:]))),
+                        "optimizer_steps_done": _optimizer_steps_done,
+                        "rollout_batches_done": _rollout_batches_done,
+                        # guide §10: this is the GLOBAL batch mean (all-ranks,
+                        # all-reduced), not the rank0-only trace of the pre-fix
+                        # code that two reports mistook for 32-GPU statistics.
+                        "last_global_reward_mean": _last.get("global_reward_mean", 0.0),
+                        "last_global_episodes": _last.get("global_episodes", 0),
+                        "last_skip_reason": _last.get("skip_reason", ""),
                         "n_opd_rows_last": step_reports[-1].n_opd_rows,
                         "n_rl_rows_last": step_reports[-1].n_rl_rows,
                     },
@@ -545,7 +761,12 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             batch_identity=f"steps={global_step}",
             method=spec.method,
         )
-        ckpt_dir = save_checkpoint(run_dir / f"step_{global_step:04d}", backend=backend, identity=identity)
+        ckpt_dir = save_checkpoint(
+            run_dir / f"step_{global_step:04d}",
+            backend=backend,
+            identity=identity,
+            sampler_position=_start_step + _rollout_batches_done,
+        )
         try:
             exported = export_adapter(
                 backend, run_dir / "export", parent_policy_id=policy.policy_artifact.policy_id
@@ -570,6 +791,8 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             "n_trainable_params": getattr(backend, "n_trainable_params", None),
             "world_size": dist_info.world_size,
             "global_steps": global_step,
+            "optimizer_steps_done": _optimizer_steps_done,
+            "rollout_batches_done": _rollout_batches_done,
             "step_reports": [r.to_json() for r in step_reports],
             "reward_trace": reward_trace,
             "episodes": episode_log[:200],

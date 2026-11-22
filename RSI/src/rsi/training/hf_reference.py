@@ -21,7 +21,8 @@ from typing import Any, Mapping, Sequence
 
 import torch
 
-from rsi.contracts.errors import NotImplementedCapability
+from rsi.contracts.errors import NotImplementedCapability, ProtocolViolation
+from rsi.opd.advantage import ZERO_SIGNAL_EPS, build_advantage, cispo_adv_loss, extreme_log_ratio_fraction
 from rsi.opd.losses import (
     DEFAULT_CLIP_HIGH,
     DEFAULT_CLIP_LOW,
@@ -29,7 +30,7 @@ from rsi.opd.losses import (
     cispo_token_loss,
     gated_projected_gap_loss,
 )
-from rsi.opd.records import OPDRow, RLRow
+from rsi.opd.records import OPDRow, PolicyGradientRowV2, RLRow
 from rsi.training.backend import GlobalNormalizers
 
 
@@ -43,8 +44,19 @@ class HFReferenceBackend:
     clip_high: float = DEFAULT_CLIP_HIGH
     lr: float = 1e-4
     max_grad_norm: float = 1.0
+    # guide §9.1: explicit weight_decay (AdamW default 0.01 was an UNDECLARED
+    # regularizer in every previous run).
+    weight_decay: float = 0.0
     name: str = "hf_reference"
     consumes_opd: bool = True
+    # guide §6.3: capability flag for the OPD-as-advantage channel.
+    consumes_token_advantage: bool = True
+    # harness_opd_adv_rl hyper-parameters (§9.1 conservative starts)
+    alpha_adv: float = 0.05
+    reference_beta: float = 0.01
+    gap_clip: float = 2.0
+    advantage_center: bool = False
+    advantage_whiten: bool = False
     device: str = "cpu"
     # PR-09 (guide §8.4): the ORIGINAL policy/tokenizer identity.  export_policy()
     # previously constructed HFPolicy(self.model) without a tokenizer, which
@@ -71,7 +83,9 @@ class HFReferenceBackend:
         trainable = [p for p in self.model.parameters() if p.requires_grad] or list(
             self.model.parameters()
         )
-        self._optimizer = torch.optim.AdamW(trainable, lr=self.lr)
+        # guide §7.2/§9.1: weight_decay is EXPLICIT (0.0 default), never the
+        # implicit AdamW 0.01 that silently shaped earlier runs.
+        self._optimizer = torch.optim.AdamW(trainable, lr=self.lr, weight_decay=float(self.weight_decay))
         self.n_trainable_params = sum(p.numel() for p in trainable)
 
     # -- logprob helper ----------------------------------------------------
@@ -139,6 +153,84 @@ class HFReferenceBackend:
             "ratio_clip_fraction": clip_hits / max(1, tokens),
         }
 
+    def backward_token_adv(self, rows: Sequence[PolicyGradientRowV2], normalizers: GlobalNormalizers) -> dict[str, float]:
+        """Signed-advantage CISPO backward (guide §4.3, one loss, one step).
+
+        Per-row backward keeps one activation graph resident (r3 OOM
+        postmortem); gradients are additive so the total matches the batched
+        loss.  The advantage vector is built under no_grad; only ``new_lp``
+        carries gradient (§12.1 stop-gradient contract).
+        """
+        if not rows:
+            return {"token_adv_loss": 0.0, "n_token_adv_rows": 0.0}
+        Z = float(normalizers.global_action_tokens)
+        loss_sum = 0.0
+        n_tokens = 0
+        pos_adv = 0.0
+        neg_adv = 0.0
+        clip_frac_sum = 0.0
+        extreme_frac_sum = 0.0
+        for row in rows:
+            row.validate()
+            new_lp = self._token_logprobs(row.prompt_token_ids, row.action_token_ids)
+            old_lp = torch.tensor(row.old_logprobs, dtype=torch.float32, device=self.device)
+            mask = torch.tensor(row.action_mask, dtype=torch.float32, device=self.device)
+            teacher_lp = torch.tensor(
+                row.teacher_logprobs_on_student or row.old_logprobs,
+                dtype=torch.float32, device=self.device,
+            ).unsqueeze(0)
+            teacher_mask = torch.tensor(
+                row.teacher_valid_mask or tuple(0 for _ in row.action_token_ids),
+                dtype=torch.float32, device=self.device,
+            ).unsqueeze(0)
+            conf = torch.tensor([[float(row.teacher_confidence)]], device=self.device)
+            outcome = torch.tensor([[float(row.outcome_advantage)]], device=self.device)
+            ref_lp = (
+                torch.tensor(row.reference_logprobs, dtype=torch.float32, device=self.device).unsqueeze(0)
+                if row.reference_logprobs
+                else None
+            )
+            if self.reference_beta and ref_lp is None:
+                raise ProtocolViolation(
+                    f"row {row.row_id}: reference_beta>0 but reference logprobs missing — "
+                    "block the batch (guide §6.1), never fabricate scores"
+                )
+            total_adv, learning_adv, raw_gap = build_advantage(
+                old_lp.unsqueeze(0),
+                teacher_lp,
+                teacher_mask,
+                conf,
+                outcome,
+                ref_lp,
+                alpha=self.alpha_adv,
+                beta=self.reference_beta,
+                gap_clip=self.gap_clip,
+                center=self.advantage_center,
+                whiten=self.advantage_whiten,
+            )
+            loss_tok = cispo_adv_loss(new_lp.unsqueeze(0), old_lp.unsqueeze(0), total_adv, mask.unsqueeze(0), Z)
+            loss_tok.backward()
+            loss_sum += float(loss_tok.detach().item())
+            n_tokens += int(mask.sum().item())
+            with torch.no_grad():
+                vals = learning_adv[0]
+                pos_adv += float(vals[vals > 0].sum().item())
+                neg_adv += float(vals[vals < 0].sum().item())
+                ratio = (new_lp.detach() - old_lp).exp()
+                clip_frac_sum += float(
+                    ((ratio < self.clip_low) | (ratio > self.clip_high)).float().mean().item()
+                )
+                extreme_frac_sum += extreme_log_ratio_fraction(new_lp.unsqueeze(0), old_lp.unsqueeze(0))
+        return {
+            "token_adv_loss": loss_sum,
+            "n_token_adv_rows": float(len(rows)),
+            "n_token_adv_tokens": float(n_tokens),
+            "adv_positive_sum": pos_adv,
+            "adv_negative_sum": neg_adv,
+            "ratio_clip_fraction_mean": clip_frac_sum / max(1, len(rows)),
+            "extreme_log_ratio_fraction": extreme_frac_sum / max(1, len(rows)),
+        }
+
     def backward_opd(
         self, rows: Sequence[OPDRow], normalizers: GlobalNormalizers, *, lambda_opd: float | None = None
     ) -> dict[str, float]:
@@ -198,12 +290,22 @@ class HFReferenceBackend:
                 total += float(p.grad.detach().float().norm(2).item() ** 2)
         return total ** 0.5
 
-    def optimizer_step(self) -> dict[str, float]:
+    def optimizer_step(self, *, skip_if_zero_grad: bool = True) -> dict[str, float]:
         if self.grad_sync_hook is not None:
             self.grad_sync_hook()  # e.g. all_reduce(SUM) across ranks
-        norm = torch.nn.utils.clip_grad_norm_(
-            [p for p in self.model.parameters() if p.requires_grad], self.max_grad_norm
-        )
+        trainable = [p for p in self.model.parameters() if p.requires_grad]
+        # guide §7.2: after a uniform SUM sync the gradient can still be
+        # EXACTLY zero (signals cancel); stepping then only applies stale
+        # momentum/decay.  Skip is recorded, not hidden.
+        if skip_if_zero_grad:
+            has_grad = False
+            for p in trainable:
+                if p.grad is not None and float(p.grad.abs().sum().item()) > ZERO_SIGNAL_EPS:
+                    has_grad = True
+                    break
+            if not has_grad:
+                return {"grad_norm": 0.0, "optimizer_steps": float(self.step_count), "skipped_zero_grad": 1.0}
+        norm = torch.nn.utils.clip_grad_norm_(trainable, self.max_grad_norm)
         self._optimizer.step()
         self.step_count += 1
         return {"grad_norm": float(norm), "optimizer_steps": float(self.step_count)}

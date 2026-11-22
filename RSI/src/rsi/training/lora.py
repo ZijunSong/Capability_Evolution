@@ -15,7 +15,7 @@ from typing import Any, Mapping
 import torch
 import torch.nn as nn
 
-from rsi.contracts.common import digest_of
+from rsi.contracts.errors import ProtocolViolation
 
 
 @dataclass
@@ -115,27 +115,78 @@ def lora_state_dict(model: Any) -> dict[str, Any]:
     return out
 
 
-def load_lora_state_dict(model: Any, state: Mapping[str, Any]) -> None:
-    for name, module in model.named_modules():
-        if isinstance(module, LoRALinear):
-            key_a, key_b = f"{name}.lora_A", f"{name}.lora_B"
-            if key_a in state:
-                with __import__("torch").no_grad():
-                    module.lora_A.copy_(state[key_a])
-            if key_b in state:
-                with __import__("torch").no_grad():
-                    module.lora_B.copy_(state[key_b])
+def load_lora_state_dict(model: Any, state: Mapping[str, Any], *, strict: bool = False) -> None:
+    """Load LoRA A/B tensors into wrapped modules.
+
+    ``strict=True`` (guide §7.5: formal training/eval loads) requires EVERY
+    wrapped module to have both keys AND every state key to match a wrapped
+    module with the exact shape/rank — partial-key loading silently produced
+    "trained" models with freshly-random A matrices in the missing layers.
+    ``strict=False`` keeps the legacy subset behavior for toy diagnostics.
+    """
+    import torch
+
+    wrapped: dict[str, LoRALinear] = {
+        name: module for name, module in model.named_modules() if isinstance(module, LoRALinear)
+    }
+    if strict:
+        missing = [
+            f"{name}.lora_A/lora_B"
+            for name in wrapped
+            if f"{name}.lora_A" not in state or f"{name}.lora_B" not in state
+        ]
+        if missing:
+            raise ProtocolViolation(
+                f"strict adapter load: {len(missing)}/{len(wrapped)} wrapped modules have no "
+                f"state keys (first: {missing[0]}) — refusing partial load"
+            )
+        unknown = [k for k in state if not any(k == f"{n}.lora_A" or k == f"{n}.lora_B" for n in wrapped)]
+        if unknown:
+            raise ProtocolViolation(
+                f"strict adapter load: {len(unknown)} state keys match no wrapped module "
+                f"(first: {unknown[0]}) — geometry mismatch"
+            )
+    for name, module in wrapped.items():
+        key_a, key_b = f"{name}.lora_A", f"{name}.lora_B"
+        if key_a in state:
+            if state[key_a].shape != module.lora_A.shape:
+                raise ProtocolViolation(
+                    f"adapter shape mismatch {key_a}: state {tuple(state[key_a].shape)} "
+                    f"vs module {tuple(module.lora_A.shape)}"
+                )
+            with torch.no_grad():
+                module.lora_A.copy_(state[key_a])
+        if key_b in state:
+            if state[key_b].shape != module.lora_B.shape:
+                raise ProtocolViolation(
+                    f"adapter shape mismatch {key_b}: state {tuple(state[key_b].shape)} "
+                    f"vs module {tuple(module.lora_B.shape)}"
+                )
+            with torch.no_grad():
+                module.lora_B.copy_(state[key_b])
 
 
 def adapter_digest(state: Mapping[str, Any]) -> str:
-    import torch
+    """Content digest over FULL tensor payloads (dtype/shape/bytes per key).
 
-    payload = {
-        k: [round(float(x), 6) for x in v.flatten().tolist()[:64]]  # shape-stable digest head
-        for k, v in sorted(state.items())
-        if hasattr(v, "flatten")
-    }
-    return digest_of(payload)
+    The old first-64-element head made two adapters that agree on a prefix and
+    diverge later claim the same identity; the key count made every adapter
+    with equal geometry identical (guide §7.4 / §2 providers/factory P0).
+    """
+    import hashlib
+
+    h = hashlib.sha256()
+    for key in sorted(state.keys()):
+        v = state[key]
+        try:
+            raw = v.detach().cpu().numpy().tobytes()
+        except Exception:  # noqa: BLE001 - non-tensor payload falls back to repr
+            raw = repr(v).encode()
+        h.update(key.encode())
+        h.update(str(tuple(v.shape)).encode())
+        h.update(str(v.dtype).encode())
+        h.update(raw)
+    return h.hexdigest()
 
 
 def merge_lora_(model: Any) -> None:
