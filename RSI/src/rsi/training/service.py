@@ -533,15 +533,27 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     for r in all_rl
                 ]
             if spec.opd_as_advantage:
-                # guide §4.4 (兼容模式): batch-centered outcome advantage on the
-                # v2 rows (global mean, all-reduced).  RLOO grouping lands with
-                # the samples_per_task config; this is the comparable baseline.
+                # guide §4.4: outcome-advantage mode — "official" centers the
+                # batch (global mean, all-reduced); "zero" is the T2 arm
+                # (OPD-advantage-only, outcome coefficient = 0); "rloo" needs
+                # samples_per_task groups (landed separately).
                 from dataclasses import replace as _dc_replace
 
-                all_v2 = [
-                    _dc_replace(r, outcome_advantage=r.outcome_advantage - mean_r)
-                    for r in all_v2
-                ]
+                _outcome_mode = str(cfg.section("training").get("outcome_advantage", "official"))
+                if _outcome_mode == "zero":
+                    all_v2 = [_dc_replace(r, outcome_advantage=0.0) for r in all_v2]
+                elif _outcome_mode == "official":
+                    all_v2 = [
+                        _dc_replace(r, outcome_advantage=r.outcome_advantage - mean_r)
+                        for r in all_v2
+                    ]
+                elif _outcome_mode == "rloo":
+                    raise ProtocolViolation(
+                        "outcome_advantage=rloo requires samples_per_task grouping — "
+                        "not yet wired; use official or zero for this run"
+                    )
+                else:
+                    raise ProtocolViolation(f"unknown outcome_advantage mode {_outcome_mode!r}")
                 _joint_rows = all_v2
             else:
                 _joint_rows = all_rl
