@@ -12,6 +12,34 @@ export PYTHONUNBUFFERED=1
 cd "$RSI_ROOT"
 export RSI_WEBSHOP_FULL_ALLOW=1
 
+# ---------------------------------------------------------------- dep preflight
+# The 3050749 image's default python may lack torch/transformers on a fresh
+# import chain — the working train entries always run this preflight first.
+python - <<'PY'
+import importlib, subprocess, sys
+need = []
+for mod, pkg in (("yaml", "pyyaml"), ("numpy", "numpy"), ("torch", "torch"),
+                 ("transformers", "transformers")):
+    try:
+        importlib.import_module(mod)
+    except ImportError:
+        need.append(pkg)
+if need:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
+        "-i", "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple", *need])
+for pkg, mod in (("flash-linear-attention", "flash_linear_attention"), ("causal-conv1d", "causal_conv1d")):
+    try:
+        importlib.import_module(mod)
+    except ImportError:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+            "-i", "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple", pkg])
+        print(("installed" if r.returncode == 0 else "MISSING (fallback kernel):"), pkg)
+import torch, transformers
+print("torch", torch.__version__, "cuda", torch.cuda.is_available(),
+      "devices", torch.cuda.device_count() if torch.cuda.is_available() else 0)
+print("transformers", transformers.__version__)
+PY
+
 if [ ! -f "$MODEL_LOCAL/config.json" ]; then
   rm -rf "$MODEL_LOCAL"; mkdir -p "$MODEL_LOCAL"
   cp -r "$MODEL_SRC/." "$MODEL_LOCAL/"
