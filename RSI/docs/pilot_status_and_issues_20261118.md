@@ -87,7 +87,12 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
   - **臂③ trained student** = HarnessOPD 训练后 adapter（`RSI_POLICY_ADAPTER` env 钩子 @最新 commit 加载 export/adapter.pt LoRA r32，**harness 保持 H0**——隔离"训练内化"变量）
 - **新代码**：`build_policy` 加 `_maybe_load_trained_adapter`（toy 模型冒烟过：160 keys 匹配子集加载 + lora_A 非零 + artifact 升级为 trained/adapter_digest）
 - **既有基线对照**（历史 H0 final_test）：webshop mean=0.0309 (25/500 nonzero)、alfworld mean=0.0000 (0/134)
-- WebShop 臂①②③ 已一 job 提交（fhujt）；ALFWorld 三臂待 r6 50-step SUCCEED 后同款提交（臂③ adapter 用 50-step export；200-step 若续训后再补）
+- **🏆 WebShop 三臂 SUCCEED**（fhujt @10:27，详见 `docs/eval_3arm_final_test_webshop_20261122.csv`）：
+  - **臂① H0：0.2006**（147/500）
+  - **臂② H0+bank：0.5101**（362/500）→ **进化 harness 增益 +30.95pp（+154%）**
+  - **臂③ trained student：0.0000**（0/500）→ **训练退化**：n_dec 塌缩到 1-3 步 early-finish（训练 reward 全 0 的 pilot 中模型学到提前结束）；steps 证据显示首步 search 合理但随即 finish
+- **已知口径问题（记录在案）**：① eval 产物文件名 `split_harness_bankdigest_seed` 与 policy 无关 → arm1 与 arm3（同为 minimal）同名互覆，arm1 原始 json 丢失（值已于 09:16 抢读存档）；② parallel 路径 policy_digest 从 cfg 计算不反映 adapter（后续修：文件名加 policy digest 后缀）
+- ALFWorld 三臂待 r6 50-step SUCCEED 后同款提交（臂③ adapter 用 50-step export）
 
 ### 🏆🏆 WebShop 200-step 训练 SUCCEED（最终 formal artifact）
 - **train_result.json**（07:37 覆盖为 200 步版）：ok=True、**global_steps=200**、world_size=32、method=harness_opd_rl、**adapter_digest=10a48c38fbc3...ddca**、checkpoint=step_0200、export 落盘

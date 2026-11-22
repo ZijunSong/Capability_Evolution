@@ -1,0 +1,6 @@
+arm,domain,split,n_tasks,mean_score,nonzero,seed,policy_or_bank,note
+arm1_h0_minimal (pre-evolution harness),webshop,final_test (official 500-goal),500,0.2006,147/500,17,H0 base policy 63eea503 + empty bank,arm1 json later overwritten by arm3 (same filename); value read at 09:16 before overwrite
+arm2_h0_bank (post-evolution harness),webshop,final_test (official 500-goal),500,0.5101,362/500,17,H0 + champion bank a691cf12 (bd397b10 5 components),eval_final_test_bank_a691cf12_17.json
+arm3_trained_student (HarnessOPD 200-step),webshop,final_test (official 500-goal),500,0.0000,0/500,17,H0 + trained adapter 10a48c38 (RSI_POLICY_ADAPTER),n_dec collapsed to 1-3 early-finish; policy_digest field shows base cfg digest (parallel path) — adapter loaded via env hook
+delta_arm2_vs_arm1,webshop,final_test,-,0.5101-0.2006=+0.3095,-,17,-,post-evolution harness gain (+154%)
+delta_arm3_vs_arm1,webshop,final_test,-,0.0000-0.2006=-0.2006,-,17,-,trained student REGRESSION: early-finish behavior (training reward all-zero pilot)
