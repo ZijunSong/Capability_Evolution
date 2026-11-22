@@ -72,13 +72,19 @@ AppWorld 教师路线按 guide §4.5 #6 诚实结案：`CANDIDATES_REPEATEDLY_IN
 
 ---
 
-## 6. 当前状态（2026-11-22 07:57 更新）
+## 6. 当前状态（2026-11-22 12:04 更新）
 
 | Pilot | Job | 状态 |
 |---|---|---|
-| **WebShop 200-step** | t-20261121220737-xth9h | 🏆 **SUCCEED @07:37**（formal artifact 见下） |
-| **WebShop 三臂 final_test 评测** | **t-20261122075609-fhujt** | enqueued（pri8，07:56 提，官方 500-goal panel，seed 17） |
-| ALFWorld r6续训 | t-20261122072444-abhcf | enqueued（pri8，07:24 提，resume 自 step_0035 跑 36..50，worker-kill watchdog） |
+| **WebShop 200-step** | t-20261121220737-xth9h | 🏆 **SUCCEED @07:37** |
+| **WebShop 三臂 final_test** | t-20261122075609-fhujt | 🏆 **SUCCEED @10:27**（0.2006/0.5101/0.0000，见 CSV） |
+| ALFWorld r7续训 | **t-20261122120222-i4r4c** | creating（pri8，12:02 提，resume 自 step_0045 跑 46..50，**PID-select watchdog**） |
+
+### abhcf 失败复盘（11-22 11:57 FAILED）— watchdog PID 选择最后一漏
+- 09:26 watchdog armed 正确 → step46 中某 rank C 层卡死 → 11:57 watchdog 正确触发 → 但 `pkill -f "rsi.cli"` **同样匹配 agent**（agent cmdline 是 `torchrun ... -m rsi.cli train ...`）→ agent 与 worker 一起被杀 → agent SignalException 退出 → 无 restart。
+- **最终修复**：`pgrep -f "rsi.cli"` 逐 PID 检查 `/proc/<pid>/cmdline` 是否含 `torchrun`，仅杀 worker PID（agent 保留 → 走标准 elastic restart）。fallback：无 worker 匹配才杀 agent。
+- **watchdog 杀链三代迭代闭环**：①杀 agent 自杀（jj8zn/abhcf 第一漏）→ ②`pkill -f rsi.cli` 仍误伤（abhcf 第二漏）→ ③**/proc cmdline 过滤精确杀 worker（r7 起）**。
+- 资产无损：step_0045 完好（45/50）→ r7（i4r4c）resume 46..50（仅 5 步冲线）。
 
 ### 📊 三臂 final_test 正式评测（用户指令：自进化前后 Harness + 训练后 student 都要测试集结果）
 - **评测矩阵**（每域 3 臂 × official final_test split，同 seed 17）：
