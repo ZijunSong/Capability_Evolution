@@ -4,7 +4,7 @@ import importlib, importlib.util, subprocess, sys
 MIRROR = "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple"
 TORCH_PIN = "torch==2.10.0"
 TF_PIN = "transformers==5.17.0"
-MIN_GPUS = 8
+MIN_GPUS = int(__import__("os").environ.get("RSI_DEPS_MIN_GPUS", "8"))
 
 def pip(*args, limit=900):
     print("pip", " ".join(args), flush=True)

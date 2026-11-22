@@ -18,6 +18,7 @@ export RSI_WEBSHOP_FULL_ALLOW=1
 # torch==2.10.0/tf5.17/pyserini==2.0.0 re-pin + cleantext/spacy tgz +
 # web_agent_site unpack + symlinks; alfworld e1 chain incl. fla/triton/tilelang
 # pins + textworld/alfworld/fast-downward).  Both are 1-GPU safe.
+export RSI_DEPS_MIN_GPUS=1  # audit runs on a single GPU
 bash "$RSI_ROOT/scripts/_deps_webshop_chain.sh"
 bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh"
 
