@@ -12,7 +12,7 @@ policy:
   adapter_mode: cumulative
   cross_round_optimizer: reset
 runtime:
-  contract: configs/h0_contract.json
+  contract: /mnt/songzijun/Capability_Evolution/RSI/configs/h0_contract.json
   clock: real_monotonic
   harness: minimal
   context_policy: deterministic_window_v1
@@ -31,10 +31,10 @@ runtime:
   - auxiliary
   - proposer
   profile: react_zero_shot_v1
-  environment_doc: configs/env_docs/webshop_v1.md
+  environment_doc: /mnt/songzijun/Capability_Evolution/RSI/configs/env_docs/webshop_v1.md
   top_p: 1.0
 suite:
-  registry: configs/environments.yaml
+  registry: /mnt/songzijun/Capability_Evolution/RSI/configs/environments.yaml
   evolution_domains:
   - webshop
   opd_domains:
@@ -44,7 +44,7 @@ suite:
   sealed_eval_domains: []
   domains:
   - webshop
-  split_manifest: data/splits/e1_webshop_v2_confirm.json
+  split_manifest: /mnt/songzijun/Capability_Evolution/RSI/data/splits/e1_webshop_v2_confirm.json
   manifest_is_authoritative: true
   evolution_role: work_train
   selection_role: harness_select
@@ -94,7 +94,7 @@ opd:
   objective: sampled_reverse_kl_adv_v1
   lambda: 0.0
   gate_beta: 5.0
-  min_real_support_policy: configs/probe_policy.json
+  min_real_support_policy: /mnt/songzijun/Capability_Evolution/RSI/configs/probe_policy.json
   alpha_adv: 0.05
   gap_clip: 2.0
   advantage_center: false
@@ -112,7 +112,7 @@ training:
   max_optimizer_steps_per_round: 2
   rollout_refresh: each_batch
   batch_episodes: 2
-  budget: configs/train_budget.json
+  budget: /mnt/songzijun/Capability_Evolution/RSI/configs/train_budget.json
   learning_rate: 1.0e-05
   require_teacher_readiness: true
   readiness_ref: runs/webshop_confirm_r1/teacher_readiness.json

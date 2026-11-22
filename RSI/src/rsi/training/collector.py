@@ -31,11 +31,11 @@ class RolloutBatch:
     rewards: tuple[float, ...]
     rl_rows: tuple[RLRow, ...]
     opd_rows: tuple[OPDRow, ...]
-    v2_rows: tuple[PolicyGradientRowV2, ...] = ()
     score_records: tuple[ScoreRecord, ...]
     cost: CostRecord
     wall_ms: float = 0.0
     alignment_records: tuple[DecisionAlignmentRecord, ...] = ()
+    v2_rows: tuple[PolicyGradientRowV2, ...] = ()
 
     @property
     def n_episodes(self) -> int:
