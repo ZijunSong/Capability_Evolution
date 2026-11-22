@@ -17,6 +17,9 @@ export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 cd "$RSI_ROOT"
 export RSI_WEBSHOP_FULL_ALLOW=1
+# webshop's WebAgentTextEnv import chain touches openai, which refuses to
+# even IMPORT without a non-empty key (trainverify proven placeholder).
+export OPENAI_API_KEY="${OPENAI_API_KEY:-***********-***-*******-******}"
 
 # ------------------------------------------------------- domain dep chain
 # r2 lesson: the image python lacks the domain engines — reuse the PROVEN

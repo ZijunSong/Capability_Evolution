@@ -196,8 +196,10 @@ def save_checkpoint(
     _reloaded = json.loads((tmp_dir / "checkpoint.json").read_text("utf-8"))
     if _reloaded.get("model_digest") != state_digest:
         raise ProtocolViolation("checkpoint self-verification failed before publish")
-    # atomic publish: rename the fully-written temp dir into place, then marker
-    if directory.exists() and any(directory.iterdir()):
+    # atomic publish: rename the fully-written temp dir into place, then marker.
+    # os.replace fails on any existing target dir (even empty) — remove it
+    # unconditionally first (the tmp dir already holds a verified copy).
+    if directory.exists():
         shutil.rmtree(directory)
     os.replace(tmp_dir, directory)
     (directory / COMPLETE_MARKER).write_text("ok", "utf-8")
