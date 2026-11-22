@@ -1,0 +1,30 @@
+{
+  "bank_id": "alfworld_bank_adv_v1",
+  "components": [
+    {
+      "id": "predecision_guidance",
+      "entrypoint": "components.predecision_guidance:PreDecisionGuidance",
+      "files": [
+        "components/predecision_guidance.py"
+      ],
+      "hook_order": 100,
+      "kind": "other",
+      "version": "1",
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "provenance": {
+        "converted_from": "e1_alfworld_9b_r5 champion (622625de) per guide \u00a75.4-1"
+      },
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {}
+    }
+  ],
+  "extra": {
+    "hypothesis": "Convert veto/finish-gate rules into pre-decision text guidance so the teacher's next-token distribution actually moves (audit r6 showed the veto-only bank scores like the base policy).",
+    "guidance_adapter_version": "predecision_guidance_v1",
+    "source_champion": "622625ded400b439f9088e7fdc2676c767dcbe17d1fa422bc8a79ba5a2c3334b",
+    "audit_ref": "runs/teacher_audit_2domain_20261122/audit_summary.json#alfworld"
+  }
+}

@@ -48,10 +48,13 @@ OUT_ROOT.mkdir(parents=True, exist_ok=True)
 
 JOBS = [
     ("webshop", "configs/runtime_webshop_v2_confirm.yaml",
-     "runs/e1_webshop_9b_trace_r11/evolve/champion.json"),
+     __import__("os").environ.get("AUDIT_BANK_WS",
+         "runs/e1_webshop_9b_trace_r11/evolve/champion.json")),
     ("alfworld", "configs/runtime_alfworld_v2_confirm.yaml",
-     # readiness-bound champion (digest c31e0e88 == alfworld_confirm_r1 readiness)
-     "runs/e1_alfworld_9b_r5/evolve/champion.json"),
+     # §5.4-1 bank override: AUDIT_BANK_ALF lets us score the pre-decision
+     # guidance bank vs the original veto-only champion.
+     __import__("os").environ.get("AUDIT_BANK_ALF",
+         "runs/e1_alfworld_9b_r5/evolve/champion.json")),
 ]
 
 results = {}
@@ -62,8 +65,15 @@ if SKIP_FILE.is_file():
         _done = json.loads(SKIP_FILE.read_text())
     except Exception:
         _done = {}
+_WS_OVERRIDE = bool(__import__("os").environ.get("AUDIT_BANK_WS"))
+_ALF_OVERRIDE = bool(__import__("os").environ.get("AUDIT_BANK_ALF"))
+_SKIP_DOMAINS = set((__import__("os").environ.get("AUDIT_SKIP_DOMAINS") or "").split(",")) - {""}
 for domain, base_cfg, bank_ref in JOBS:
-    if _done.get(domain, {}).get("n_scored", 0) > 0:
+    if domain in _SKIP_DOMAINS:
+        print(f"[skip-env] {domain} excluded by AUDIT_SKIP_DOMAINS")
+        continue
+    _bank_override = _ALF_OVERRIDE if domain == "alfworld" else _WS_OVERRIDE
+    if _done.get(domain, {}).get("n_scored", 0) > 0 and not _bank_override:
         print(f"[skip] {domain} already audited ({_done[domain]['n_scored']} scored)")
         results[domain] = _done[domain]
         continue
@@ -79,7 +89,7 @@ for domain, base_cfg, bank_ref in JOBS:
         domain=domain,
         cfg=cfg,
         bank_ref=bank_ref,
-        out_path=OUT_ROOT / f"teacher_signal_audit_{domain}.json",
+        out_path=OUT_ROOT / f"teacher_signal_audit_{domain}{'_guid' if ((domain == 'alfworld' and _ALF_OVERRIDE) or (domain == 'webshop' and _WS_OVERRIDE)) else ''}.json",
         n_tasks=64,
         max_decisions_per_episode=8,
         max_control_decisions=24,
@@ -97,6 +107,8 @@ for domain, base_cfg, bank_ref in JOBS:
           flush=True)
 
 import json
-(OUT_ROOT / "audit_summary.json").write_text(json.dumps(results, indent=2), "utf-8")
+_merged = dict(_done)
+_merged.update({k: v for k, v in results.items() if v})
+(OUT_ROOT / "audit_summary.json").write_text(json.dumps(_merged, indent=2), "utf-8")
 print("AUDIT DONE ->", OUT_ROOT / "audit_summary.json")
 PYEOF
