@@ -22,6 +22,13 @@ export RSI_DEPS_MIN_GPUS=1  # audit runs on a single GPU
 bash "$RSI_ROOT/scripts/_deps_webshop_chain.sh"
 bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh"
 
+# -------------------------------------------------------- model pre-copy
+if [ ! -f "$MODEL_LOCAL/config.json" ]; then
+  rm -rf "$MODEL_LOCAL"; mkdir -p "$MODEL_LOCAL"
+  cp -r "$MODEL_SRC/." "$MODEL_LOCAL/"
+fi
+du -sh "$MODEL_LOCAL"
+
 python3 -c "import torch; assert torch.cuda.is_available(), 'audit needs a GPU'; print('audit GPU:', torch.cuda.get_device_name(0))"
 
 python3 - << 'PYEOF'
