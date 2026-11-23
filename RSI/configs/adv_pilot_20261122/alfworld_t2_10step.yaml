@@ -130,6 +130,7 @@ training:
   strict_adapter_load: true
   alpha_adv: 0.05
   outcome_advantage: zero
+  reference_beta: 0.0
 promotion:
   policy: configs/promotion_policy.json
   allow_partial_internalization: true

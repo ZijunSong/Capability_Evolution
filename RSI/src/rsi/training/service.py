@@ -50,7 +50,11 @@ def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
     # guide §4.2: OPD-as-advantage coefficients (alpha first 0.05; legacy CE
     # lambda is NOT reused — no double counting of the teacher signal).
     alpha_adv = float(training.get("alpha_adv", opd_cfg.get("alpha_adv", 0.05)))
-    reference_beta = float(training.get("reference_beta", 0.01))
+    # guide §11.2: the first-pass arms run WITHOUT the reference term —
+    # reference_beta defaults to 0.0 and the collector doesn't score a
+    # reference policy.  A declared beta>0 run must score reference logprobs
+    # (opt-in), otherwise build_advantage blocks the batch.
+    reference_beta = float(training.get("reference_beta", 0.0))
     gap_clip = float(training.get("gap_clip", opd_cfg.get("gap_clip", 2.0)))
     advantage_center = bool(training.get("advantage_center", opd_cfg.get("advantage_center", False)))
     advantage_whiten = bool(training.get("advantage_whiten", opd_cfg.get("advantage_whiten", False)))
