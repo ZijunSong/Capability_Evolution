@@ -303,3 +303,53 @@ def test_rloo_group_advantage():
     rewards2 = [1.0, 0.0, 0.0, 0.0]
     advs2 = [r - (sum(x for j, x in enumerate(rewards2) if j != i) / (K - 1)) for i, r in enumerate(rewards2)]
     assert advs2[0] > 0 and all(a < 0 for a in advs2[1:])
+
+
+def test_teacher_branch_captures_decision_prompt():
+    """Round-3 postmortem guard: TeacherBranch.decision_prompt_token_ids must
+    be populated — an empty value silently degrades every scored decision to
+    the student prefix (three bank audits burned on this)."""
+    from rsi.harness.loader import load_bank_ref
+    from rsi.opd.teacher import TeacherForkRunner
+    from rsi.runtime.factory import build_runtime_parts
+    from rsi.contracts.task import PublicTask
+    from rsi.providers.base import SampleResult
+
+    bank = load_bank_ref("banks/alfworld_bank_adv_v1")
+    parts = build_runtime_parts({"max_actions": 4, "max_new_tokens": 48, "profile": "react_zero_shot_v1"})
+
+    class _Stub:
+        policy_artifact = type("PA", (), {"policy_id": "stub"})()
+
+        def encode(self, text):
+            return [256] + [ord(c) % 258 for c in text[:20]]
+
+        def sample(self, ids, params):
+            return SampleResult(text='{"action": "finish", "answer": "x"}', token_ids=(68, 69),
+                                logprobs=(-1.0, -1.1), finish_reason="stop")
+
+    from rsi.environments.registry import global_registry
+
+    bundle = global_registry().get("toy_file")
+    env = bundle.adapter_factory()
+    task = PublicTask(
+        task_id="toy1", domain="toy_file", instruction="open", group_id="g",
+        metadata={"files": {"a.txt": "1 + 1 = ?"}},
+    )
+    env.reset(task, 0)
+    runner = TeacherForkRunner(
+        env_factory=bundle.adapter_factory, policy=_Stub(), bank=bank,
+        sampling=parts.sampling, budgets=parts.budgets,
+        context_policy=parts.context_policy, max_shadow_events=2,
+    )
+    branch = runner.run_branch(
+        base_env=env,
+        snapshot_ref=env.snapshot(),
+        task=task,
+        student_events=(),
+        decision_index=0,
+    )
+    assert branch.decision_prompt_token_ids, (
+        "TeacherBranch.decision_prompt_token_ids is EMPTY — scoring will "
+        "silently fall back to the student prefix (round-3 bug reappearing)"
+    )
