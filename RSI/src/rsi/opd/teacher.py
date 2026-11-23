@@ -188,6 +188,13 @@ class TeacherForkRunner:
             view = composition.apply_before_model(view)
             prompt = self.context_policy.render(view)
             prompt_ids = self.policy.encode(prompt)
+            if decision_prompt_ids is None:
+                # guide §5.2 item 6: the FIRST decision prompt (bank guidance
+                # applied) is the target-causal scoring prefix — persist the
+                # ids so scoring reuses them verbatim (the pre-fix code never
+                # captured these, so every scored decision silently fell back
+                # to the student prefix and the guidance bank showed no gap).
+                decision_prompt_ids = tuple(prompt_ids)
             try:
                 sample = self.policy.sample(prompt_ids, self.sampling)
             except InfraError:
