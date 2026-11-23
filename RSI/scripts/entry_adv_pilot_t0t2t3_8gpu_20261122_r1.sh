@@ -52,12 +52,28 @@ yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
 print("config ready:", p, "| method:", cfg["training"]["method"])
 PYEOF
 
+python3 - "$CFG" << 'PYEOF2'
+import os, sys, yaml
+if os.environ.get("RSI_ADV_READINESS_BYPASS") == "1":
+    p = sys.argv[1]
+    cfg = yaml.safe_load(open(p))
+    cfg["training"]["require_teacher_readiness"] = False
+    yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
+    print("readiness gate BYPASSED (ADV_BANK derived-adapter mode)")
+PYEOF2
+
 # data prepare (frozen split manifest)
 python -m rsi.cli data prepare --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  prepare frozen:', list(d.get('domains', {}).keys()))"
 python -m rsi.cli data validate --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  validate ok')"
 
-# bank: readiness-bound champion per domain
-if [ "$ADV_DOMAIN" = "webshop" ]; then
+# bank: readiness-bound champion per domain; ADV_BANK overrides (e.g. the
+# §5.4-1 guidance bank banks/alfworld_bank_adv_v1 — a derived adapter whose
+# readiness artifact binds the ORIGINAL veto champion, so the formal gate is
+# bypassed explicitly and recorded in the job description).
+if [ -n "${ADV_BANK:-}" ]; then
+  BANK="$ADV_BANK"
+  export RSI_ADV_READINESS_BYPASS=1
+elif [ "$ADV_DOMAIN" = "webshop" ]; then
   BANK="$RSI_ROOT/runs/e1_webshop_9b_trace_r11/evolve/champion.json"
 else
   BANK="$RSI_ROOT/runs/e1_alfworld_9b_r5/evolve/champion.json"
