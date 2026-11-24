@@ -265,7 +265,15 @@ def collect_rollouts(
                         action_token_ids=tuple(decision.sampled_action_token_ids),
                         old_logprobs=tuple(float(x) for x in student_lp),
                         action_mask=tuple(decision.action_mask),
-                        outcome_advantage=0.0,  # filled by the RLOO/centering pass below
+                        # episode outcome; the service.py centering pass rewrites it
+                        # to reward - batch_mean under outcome_advantage=official.
+                        # The old 0.0 default was NEVER overwritten (the promised
+                        # "RLOO/centering pass below" did not exist in this file):
+                        # every v2 row entered backward with outcome = 0 - mean_r < 0,
+                        # a one-sided down-push on every sampled token — the real
+                        # root cause of the step-4 collapse that opd_normalize=
+                        # action_mean alone could not fix.
+                        outcome_advantage=reward,
                         teacher_logprobs_on_student=tuple(score.teacher_logprobs),
                         teacher_valid_mask=tuple(valid),
                         teacher_confidence=float(confidence),

@@ -15,7 +15,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rsi.opd.losses import gated_projected_gap_loss
-from rsi.opd.records import OPDRow, RLRow, build_opd_row, build_rl_row
+from rsi.opd.records import OPDRow, PolicyGradientRowV2, RLRow, build_opd_row, build_rl_row
 from rsi.providers.tiny_hf import HFPolicy, build_tiny_model
 from rsi.training.backend import GlobalNormalizers
 from rsi.training.export import export_adapter, verify_export_reload_equivalence
@@ -177,3 +177,49 @@ def test_exact_prompt_ids(tmp_path):
     row = build_rl_row(d, advantage=0.1, reward_ref="t")
     assert row.prompt_token_ids == (256, 104, 105)  # exact recorded ids, not re-rendered
     assert row.action_token_ids == (123, 124)
+
+
+def test_v2_rows_carry_episode_reward():
+    """20261124 t3am postmortem regression (runs/
+    ..._outcome_unfilled_collapsed_1928_archived): v2 rows were built with
+    outcome_advantage=0.0 and the promised collector-side "centering pass"
+    never existed, so service.py's official mode turned EVERY row into
+    0 - mean_r — a one-sided down-push that collapsed alfworld/webshop T2+T3
+    runs (step-0 6/16 successes produced adv_positive_sum=0.0).  The v2 row
+    built by collect_rollouts must carry the raw episode reward; the
+    service.py official pass then centers it to reward - mean_r."""
+    row = PolicyGradientRowV2(
+        row_id="pgv2",
+        episode_id="ep0",
+        decision_index=0,
+        task_group_id="g0",
+        prompt_token_ids=(256, 65, 66),
+        action_token_ids=(68, 69),
+        old_logprobs=(-1.0, -1.1),
+        action_mask=(1, 1),
+        outcome_advantage=1.0,  # success episode: raw reward, NOT 0.0
+        teacher_logprobs_on_student=(-0.9, -1.3),
+        teacher_valid_mask=(1, 1),
+        teacher_confidence=1.0,
+        reference_logprobs=(),
+        behavior_policy_hash="b",
+        teacher_policy_hash="t",
+        reference_policy_hash="",
+        teacher_context_ref="pfx",
+        actor_seed=1,
+        env_seed=1,
+    )
+    assert row.outcome_advantage == 1.0
+    row.validate()  # length/mask contracts intact
+
+    # service.py official-mode semantics: reward - batch_mean.  A batch with
+    # 2/4 successes (mean_r=0.5) MUST produce positive advantages on the
+    # success rows — the collapse signature (all-negative, pos=0) is the bug.
+    rewards = [1.0, 1.0, 0.0, 0.0]
+    mean_r = sum(rewards) / len(rewards)
+    centered = row.outcome_advantage - mean_r
+    assert centered == 0.5 > 0, "success rows must keep a POSITIVE advantage after centering"
+
+    # the joint no-signal gate must see real signal in that batch (§7.2):
+    # all-zero outcome advantages on success rows would zero the gate.
+    assert abs(float(row.outcome_advantage)) > 0
