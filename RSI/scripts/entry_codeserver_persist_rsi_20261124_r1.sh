@@ -42,10 +42,21 @@ echo "[persist] debug agent started"
 # foreground supervisor: code-server must NEVER be the single point of pod
 # death (kivyu/r3 both silently exited after minutes).  Restart it forever —
 # the pod lives as long as THIS loop runs.
+# JuiceFS hardening: user-data on LOCAL disk; JuiceFS workspace file-watches
+# storm node's fs watcher on big trees (19GB model dir lives under RSI_ROOT) —
+# exclude heavy paths from watching.
+export XDG_DATA_HOME=/root/cs-data
+export XDG_CONFIG_HOME=/root/cs-config
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 while true; do
-  "$CS_BIN" --bind-addr 0.0.0.0:8080 "$RSI_ROOT" --auth password \
+  "$CS_BIN" \
+    --bind-addr 0.0.0.0:8080 "$RSI_ROOT" \
+    --auth password \
+    --disable-telemetry \
+    --disable-update-check \
     >> "$RSI_ROOT/runs/codeserver.log" 2>&1
-  echo "[persist] code-server exited rc=$? — restarting in 5s $(date)" \
+  _rc=$?
+  echo "[persist] code-server exited rc=$_rc — restarting in 5s $(date)" \
     >> "$RSI_ROOT/runs/codeserver.log"
   sleep 5
 done

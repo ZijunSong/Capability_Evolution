@@ -30,11 +30,31 @@ def log(msg: str) -> None:
 def main() -> None:
     CMD_DIR.mkdir(parents=True, exist_ok=True)
     log("agent started")
+    # resume any in-flight command from a previous (killed) pod attempt
+    _inflight = CMD_DIR / "inflight.json"
+    if _inflight.is_file():
+        try:
+            _prev = json.loads(_inflight.read_text())
+            log(f"resuming in-flight command: {_prev.get('name', '')}")
+            _inflight.rename(CMD_DIR / f"resume_{time.strftime('%H%M%S')}.json")
+            _inflight.with_suffix(".json.requeued").write_text(json.dumps(_prev))
+            # re-drop as the next command (agent will pick it up below)
+            import shutil as _sh
+            _sh.copy(_inflight.with_suffix(".json.requeued"), CMD_FILE)
+            _inflight.with_suffix(".json.requeued").unlink(missing_ok=True)
+        except Exception as e:  # noqa: BLE001
+            log(f"inflight resume failed: {e!r}")
+            _inflight.unlink(missing_ok=True)
     while True:
         try:
             if CMD_FILE.is_file():
                 cmd = json.loads(CMD_FILE.read_text())
                 CMD_FILE.unlink()  # consume
+                # durability: record the in-flight command so a pod restart
+                # (preemption/eviction kills background processes) re-runs it —
+                # commands must be idempotent (deps installs, trainings with
+                # resume, diagnostics are all safe to re-execute).
+                (CMD_DIR / "inflight.json").write_text(json.dumps(cmd))
                 ts = time.strftime("%H%M%S")
                 out = CMD_DIR / f"{ts}_{cmd.get('name', 'run')}.log"
                 STATUS.write_text(json.dumps({"state": "running", "name": cmd.get("name", ""), "ts": ts}))
