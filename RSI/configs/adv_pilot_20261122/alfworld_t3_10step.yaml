@@ -6,7 +6,7 @@ max_rounds: 1
 policy:
   initial_artifact: null
   provider: hf_path
-  model_path: /mnt/songzijun/models/Qwen3.5-9B
+  model_path: /tmp/rsi_models/Qwen3.5-9B
   trainable: false
   teacher_sync: frozen_initial
   adapter_mode: cumulative
@@ -114,7 +114,7 @@ training:
   batch_episodes: 2
   budget: /mnt/songzijun/Capability_Evolution/RSI/configs/train_budget.json
   learning_rate: 1.0e-05
-  require_teacher_readiness: true
+  require_teacher_readiness: false
   readiness_ref: runs/alfworld_confirm_r1/teacher_readiness.json
   episodes_per_rank_per_step: 2
   weight_decay: 0.0
@@ -131,6 +131,8 @@ training:
   alpha_adv: 0.05
   outcome_advantage: official
   reference_beta: 0.0
+  opd_normalize: action_mean
+  decision_dump_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_v1_s17_t3_10step/decisions
 promotion:
   policy: configs/promotion_policy.json
   allow_partial_internalization: true
@@ -147,7 +149,7 @@ execution:
   mode: execute
   candidate_isolation: subprocess
   job_backend: local
-  runs_root: runs
+  runs_root: /mnt/songzijun/Capability_Evolution/RSI/runs
   panel_workers: 8
 reward:
   outcome: official

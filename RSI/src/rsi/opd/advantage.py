@@ -46,6 +46,7 @@ def build_advantage(
     gap_clip: float = DEFAULT_GAP_CLIP,
     center: bool = False,
     whiten: bool = False,
+    opd_normalize: str = "token_sum",
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Per-token total advantage from signed gaps.
 
@@ -71,7 +72,24 @@ def build_advantage(
     # invalid teacher slots take the old value so gap=0 there (NaN * 0 unsafe)
     safe_teacher = torch.where(valid, teacher_lp.float(), old_lp.float())
     raw_gap = safe_teacher - old_lp.float()
-    opd = raw_gap.clamp(-float(gap_clip), float(gap_clip)) * valid.float() * confidence.float()
+    opd_raw = raw_gap.clamp(-float(gap_clip), float(gap_clip)) * valid.float() * confidence.float()
+    opd = opd_raw
+    if opd_normalize == "action_mean":
+        # collapse postmortem: token_sum lets a 100-token action accumulate
+        # alpha*(-clip)*T ≈ -10, swamping the ±0.25 outcome term and pushing
+        # EVERY sampled token down (webshop/alfworld T2+T3 all collapsed at
+        # step 4).  action_mean replaces the per-token OPD vector by
+        # alpha*mean(valid gap) spread uniformly over the action's tokens, so
+        # the per-ACTION OPD total is alpha*mean(gap) — comparable to the
+        # outcome term regardless of action length (guide §4.3 per-decision
+        # normalization ablation, promoted after the T2/T3 collapse).
+        n_tok = valid.float().sum(dim=1, keepdim=True).clamp_min(1.0)
+        opd_scalar = opd_raw.sum(dim=1, keepdim=True) / n_tok  # = mean(valid clamped gap)
+        # spread the MEAN over the action's tokens so Σ_tokens opd == scalar
+        # (per-action OPD total = alpha*mean(gap), independent of length)
+        opd = (opd_scalar / n_tok).expand(-1, opd_raw.shape[1]) * valid.float()
+    elif opd_normalize != "token_sum":
+        raise ProtocolViolation(f"unknown opd_normalize {opd_normalize!r}")
     if beta:
         if ref_lp is None:
             raise ProtocolViolation("reference_beta > 0 requires reference logprobs on every row")

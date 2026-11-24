@@ -353,3 +353,25 @@ def test_teacher_branch_captures_decision_prompt():
         "TeacherBranch.decision_prompt_token_ids is EMPTY — scoring will "
         "silently fall back to the student prefix (round-3 bug reappearing)"
     )
+
+
+def test_opd_normalize_action_mean_bounds_per_action_total():
+    """Collapse postmortem: under token_sum a 30-token action with max negative
+    gap accumulates alpha*(-2)*30 = -3.0 of OPD advantage, swamping the ±0.25
+    outcome term.  action_mean makes the per-ACTION OPD total alpha*mean(gap),
+    independent of length."""
+    old = torch.tensor([[-1.0] * 30])
+    gap = torch.full((1, 30), -2.0)
+    mask = torch.ones(1, 30)
+    outcome = torch.tensor([[0.25]])
+    tot_sum, _, _ = build_advantage(old, old + gap, mask, torch.ones(1, 1), outcome, None,
+                                    alpha=0.05, beta=0.0, opd_normalize="token_sum")
+    tot_mean, _, _ = build_advantage(old, old + gap, mask, torch.ones(1, 1), outcome, None,
+                                     alpha=0.05, beta=0.0, opd_normalize="action_mean")
+    total_sum = float((tot_sum * mask).sum())
+    total_mean = float((tot_mean * mask).sum())
+    assert abs(total_sum - 4.5) < 1e-5, total_sum       # 30*(0.25-0.1) — outcome swamped by OPD sum
+    assert abs(total_mean - 7.4) < 1e-5, total_mean     # 30*0.25 + 0.05*(-2) — OPD bounded
+    with pytest.raises(ProtocolViolation):
+        build_advantage(old, old + gap, mask, torch.ones(1, 1), outcome, None,
+                        alpha=0.05, beta=0.0, opd_normalize="bogus")

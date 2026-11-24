@@ -57,6 +57,19 @@ class HFReferenceBackend:
     gap_clip: float = 2.0
     advantage_center: bool = False
     advantage_whiten: bool = False
+    # Collapse postmortem (webshop/alfworld T2+T3 all collapsed at step 4):
+    # the OPD term summed over 30-100 action tokens reaches alpha*(-2)*T
+    # ≈ -3..-10, swamping the ±0.25 outcome term — every sampled token's
+    # probability got pushed down → distribution collapse.  "action_mean"
+    # divides the OPD term by the per-row valid-token count, making the OPD
+    # contribution per ACTION comparable to the outcome term regardless of
+    # action length (guide §4.3 "每个 decision 归一" ablation, promoted from
+    # optional to the diagnostic default).
+    opd_normalize: str = "token_sum"  # token_sum | action_mean
+    # per-decision diagnostics dump dir (guide §10 per_decision_jsonl); empty
+    # = off.  Written by backward_token_adv: row id + gap stats + advantage
+    # split — the data the collapse attribution lacked.
+    decision_dump_dir: str = ""
     device: str = "cpu"
     # PR-09 (guide §8.4): the ORIGINAL policy/tokenizer identity.  export_policy()
     # previously constructed HFPolicy(self.model) without a tokenizer, which
@@ -207,6 +220,7 @@ class HFReferenceBackend:
                 gap_clip=self.gap_clip,
                 center=self.advantage_center,
                 whiten=self.advantage_whiten,
+                opd_normalize=self.opd_normalize,
             )
             loss_tok = cispo_adv_loss(new_lp.unsqueeze(0), old_lp.unsqueeze(0), total_adv, mask.unsqueeze(0), Z)
             loss_tok.backward()
@@ -221,6 +235,41 @@ class HFReferenceBackend:
                     ((ratio < self.clip_low) | (ratio > self.clip_high)).float().mean().item()
                 )
                 extreme_frac_sum += extreme_log_ratio_fraction(new_lp.unsqueeze(0), old_lp.unsqueeze(0))
+                # per-decision diagnostics (guide §10; the collapse attribution
+                # had no row-level data).  One JSONL line per decision:
+                # gap stats + advantage split + identity.
+                if self.decision_dump_dir:
+                    try:
+                        import json as _json
+                        import os as _os
+                        import time as _time
+
+                        os.makedirs(self.decision_dump_dir, exist_ok=True)
+                        _p = _os.path.join(
+                            self.decision_dump_dir,
+                            f"decisions_r{_os.environ.get('RANK', '0')}_{_time.strftime('%m%d')}.jsonl",
+                        )
+                        _v = vals[mask[0] > 0]
+                        with open(_p, "a") as _f:
+                            _f.write(_json.dumps({
+                                "row_id": row.row_id,
+                                "episode_id": row.episode_id,
+                                "decision_index": row.decision_index,
+                                "task_group_id": row.task_group_id,
+                                "outcome_advantage": row.outcome_advantage,
+                                "teacher_confidence": row.teacher_confidence,
+                                "n_action_tokens": int(mask.sum().item()),
+                                "gap_mean": float(raw_gap[0][teacher_mask[0] > 0].mean().item()) if teacher_mask[0].any() else 0.0,
+                                "gap_min": float(raw_gap[0][teacher_mask[0] > 0].min().item()) if teacher_mask[0].any() else 0.0,
+                                "gap_max": float(raw_gap[0][teacher_mask[0] > 0].max().item()) if teacher_mask[0].any() else 0.0,
+                                "learning_adv_mean": float(_v.mean().item()) if _v.numel() else 0.0,
+                                "learning_adv_min": float(_v.min().item()) if _v.numel() else 0.0,
+                                "learning_adv_max": float(_v.max().item()) if _v.numel() else 0.0,
+                                "opd_normalize": self.opd_normalize,
+                                "alpha_adv": self.alpha_adv,
+                            }) + "\n")
+                    except Exception:  # noqa: BLE001 - diagnostics never kill training
+                        pass
         return {
             "token_adv_loss": loss_sum,
             "n_token_adv_rows": float(len(rows)),

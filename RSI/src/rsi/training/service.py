@@ -58,6 +58,9 @@ def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
     gap_clip = float(training.get("gap_clip", opd_cfg.get("gap_clip", 2.0)))
     advantage_center = bool(training.get("advantage_center", opd_cfg.get("advantage_center", False)))
     advantage_whiten = bool(training.get("advantage_whiten", opd_cfg.get("advantage_whiten", False)))
+    # collapse postmortem knob (T2/T3 all collapsed at step 4 under token_sum)
+    opd_normalize = str(training.get("opd_normalize", opd_cfg.get("opd_normalize", "token_sum")))
+    decision_dump_dir = str(training.get("decision_dump_dir", ""))
     if backend_name == "hf_reference":
         from rsi.training.hf_reference import HFReferenceBackend
 
@@ -76,6 +79,8 @@ def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
             gap_clip=gap_clip,
             advantage_center=advantage_center,
             advantage_whiten=advantage_whiten,
+            opd_normalize=opd_normalize,
+            decision_dump_dir=decision_dump_dir,
         )
         if device:
             kwargs["device"] = device

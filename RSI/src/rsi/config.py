@@ -121,7 +121,7 @@ KNOWN_OPD_KEYS = frozenset(
         "alpha_adv", "gap_clip", "advantage_center", "advantage_whiten",
         "gamma_opd", "teacher_context_mode", "require_same_sampled_tokens",
         "teacher_failure_policy", "min_teacher_token_coverage",
-        "legacy_projected_gap_weight",
+        "legacy_projected_gap_weight", "opd_normalize",
     }
 )
 
@@ -140,6 +140,7 @@ KNOWN_TRAINING_KEYS = frozenset(
         "stop_after_zero_signal_batches", "resume_mode",
         "broadcast_initial_adapter", "strict_adapter_load",
         "alpha_adv", "advantage_center", "advantage_whiten", "gap_clip",
+        "opd_normalize", "decision_dump_dir",
     }
 )
 
