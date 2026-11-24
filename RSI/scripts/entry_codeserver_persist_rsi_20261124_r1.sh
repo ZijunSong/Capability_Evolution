@@ -39,4 +39,13 @@ nohup python3 "$RSI_ROOT/scripts/persist_agent.py" \
 echo "[persist] debug agent started"
 
 # ---- foreground: code-server = pod main process ----
-exec "$CS_BIN" --bind-addr 0.0.0.0:8080 "$RSI_ROOT" --auth password
+# foreground supervisor: code-server must NEVER be the single point of pod
+# death (kivyu/r3 both silently exited after minutes).  Restart it forever —
+# the pod lives as long as THIS loop runs.
+while true; do
+  "$CS_BIN" --bind-addr 0.0.0.0:8080 "$RSI_ROOT" --auth password \
+    >> "$RSI_ROOT/runs/codeserver.log" 2>&1
+  echo "[persist] code-server exited rc=$? — restarting in 5s $(date)" \
+    >> "$RSI_ROOT/runs/codeserver.log"
+  sleep 5
+done
