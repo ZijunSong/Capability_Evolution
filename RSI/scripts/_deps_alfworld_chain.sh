@@ -2,6 +2,10 @@ echo "== dep preflight (proven e1 chain) =="
 python - <<'PY'
 import importlib.util, subprocess, sys
 MIRROR = "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple"
+# 3vrhr postmortem: spacy requires newer packaging semantics (_adapt_possessive);
+# the image's packaging is too old and spacy import dies without this upgrade.
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-i", MIRROR,
+                "--upgrade", "packaging>=23"], timeout=300)
 TORCH_PIN = "torch==2.10.0"
 TF_PIN = "transformers==5.17.0"
 MIN_GPUS = int(__import__("os").environ.get("RSI_DEPS_MIN_GPUS", "8"))
