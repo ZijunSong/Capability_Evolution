@@ -54,7 +54,9 @@ PYEOF
 
 python3 - "$CFG" << 'PYEOF2'
 import os, sys, yaml
-if os.environ.get("RSI_ADV_READINESS_BYPASS") == "1":
+# ADV_BANK (derived-adapter banks like the §5.4-1 guidance bank) bypasses the
+# readiness gate: the artifact binds the ORIGINAL veto champion digest.
+if os.environ.get("ADV_BANK"):
     p = sys.argv[1]
     cfg = yaml.safe_load(open(p))
     cfg["training"]["require_teacher_readiness"] = False
