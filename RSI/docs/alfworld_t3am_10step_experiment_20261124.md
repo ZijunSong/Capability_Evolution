@@ -80,6 +80,7 @@
 | r2（10:10） | `opd_normalize=token_sum` 长动作把 OPD 项放大到 ±10，压过 outcome | 改 `action_mean`（这只是缓解，未根治） |
 | r3（19:01，4tdfb） | **本次**：v2 行 outcome 恒 0，official centering 造出全负优势，奖励 0.375→0 塌死 | collector 直接填 `outcome_advantage=reward`（20261124 修复），加回归测试 |
 | r4 | 待跑：修复后的 t3am 10 步烟测版 | 观察签名：step 0 应有 adv_positive_sum>0，且 reward_trace 不应单调塌到 0 |
+| ✅ r4（20:11-21:23，4tdfb 同节点 slave93） | **烟测通过**：10/10 opt step、`ok=True`、checkpoint step_0010、adapter digest `e772358f...`。全程无 skip、无零信号自杀 | 三条验收标准全过：①step 0 起 6/8 rank 出现正优势（max 700，修复前恒 0）；②奖励波动不塌零（rank 成功数 6→4→1→3→2→5→0→3→3→2，mean_r 0.375→0.125 区间波动，step 6 单步零后即回升）；③正负优势两侧并存（如 step 8 pos=2181 / neg=-6394）。**产物：`runs/harnessopd_adv_alfworld_v1_s17_t3_10step/train/step_0010`**，T3am 可进正式排期。注：entry 末尾 "error reading input file" 为 JuiceFS 读脚本瞬时抖动，发生在 train_result 完整落盘后，无害 |
 
 ## 下一次运行的验收标准（烟测口径）
 
