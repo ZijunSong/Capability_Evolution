@@ -31,6 +31,11 @@ if [ "$ADV_DOMAIN" = "webshop" ]; then
 else
   bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh"
 fi
+# iibhi postmortem: tilelang/TVM CUDA module from a STALE per-user JIT cache
+# fails with CUDA_ERROR_INVALID_IMAGE on some nodes (pod /root is fresh but the
+# cache may live on the shared home). Clear it before torchrun so kernels JIT
+# against THIS node's arch.
+rm -rf ~/.cache/tilelang ~/.cache/tvm ~/.tilelang 2>/dev/null || true
 
 echo "== adv-pilot arm=$ADV_ARM domain=$ADV_DOMAIN (10 optimizer steps) =="
 if [ ! -f "$MODEL_LOCAL/config.json" ]; then
