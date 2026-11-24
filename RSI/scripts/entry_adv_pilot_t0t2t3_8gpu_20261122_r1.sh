@@ -78,7 +78,7 @@ elif [ "$ADV_DOMAIN" = "webshop" ]; then
 else
   BANK="$RSI_ROOT/runs/e1_alfworld_9b_r5/evolve/champion.json"
 fi
-test -f "$BANK" || { echo "FATAL: champion bank not found: $BANK" >&2; exit 1; }
+test -e "$BANK" || { echo "FATAL: champion bank not found: $BANK" >&2; exit 1; }
 
 # torchrun single node 8 ranks (unset CloudML-injected rank env, 9ixnl rule)
 unset RANK WORLD_SIZE LOCAL_RANK PET_NODE_RANK PET_MASTER_ADDR PET_MASTER_PORT 2>/dev/null || true
