@@ -6,6 +6,14 @@
 # 进度: tail -f alfworld_t3am.log   或   tail -f runs/harnessopd_adv_alfworld_v1_s17_t3_10step/train/metrics_global.jsonl
 # =====================================================================
 set -uo pipefail
+# container compat: some images ship only python3 — shim `python` onto it
+if ! command -v python >/dev/null 2>&1; then
+  export PATH="$PATH"
+  mkdir -p /tmp/pybin
+  ln -sf "$(command -v python3)" /tmp/pybin/python
+  ln -sf "$(command -v python3)" /tmp/pybin/python3
+  export PATH="/tmp/pybin:$PATH"
+fi
 export ADV_DOMAIN=alfworld
 export ADV_ARM=t3
 export ADV_BANK=banks/alfworld_bank_adv_v1
