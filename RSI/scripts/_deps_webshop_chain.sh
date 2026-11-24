@@ -1,5 +1,5 @@
 echo "== dep preflight (webshop chain, eval-r12-proven) =="
-python - <<'PY'
+python3 - <<'PY'
 import importlib, importlib.util, subprocess, sys
 MIRROR = "https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple"
 # 3vrhr postmortem: spacy requires newer packaging semantics (_adapt_possessive);
@@ -16,13 +16,26 @@ def pip(*args, limit=900):
     return r.returncode
 
 need = []
-for mod, pkg in (("yaml", "pyyaml"), ("numpy", "numpy"), ("torch", TORCH_PIN), ("transformers", TF_PIN)):
+# 18:50 postmortem: latest numpy (2.3+) breaks scipy's bundled array_api_compat
+# (BLAS_SUPPORTS_FPE AttributeError) when spacy/scipy get installed after it.
+# Pin to the torch/scipy-compatible line.
+for mod, pkg in (("yaml", "pyyaml"), ("numpy", "numpy==2.2.6"), ("torch", TORCH_PIN), ("transformers", TF_PIN)):
     try:
         importlib.import_module(mod)
     except ImportError:
         need.append(pkg)
 if need:
     pip(*need)
+
+# force numpy onto the compatible line even when already installed
+import importlib.metadata as _md
+try:
+    _nv = _md.version("numpy")
+    if _nv.startswith("2.3") or _nv.startswith("2.4"):
+        print("downgrading numpy", _nv, "-> 2.2.6", flush=True)
+        pip("numpy==2.2.6")
+except Exception:
+    pass
 
 import torch, transformers
 n = torch.cuda.device_count() if torch.cuda.is_available() else 0
