@@ -1,0 +1,53 @@
+jobName: rsi-eval-baseline-webshop-27b-8gpu-20261127-r1
+description: '场景标签 MemQA-General-V5；项目：Capability Evolution（RSI/HarnessOPD）。实验目的：Qwen3.5-27B 自进化 Harness 基线验证——27B zero（空 bank）vs all（27B e1-era formal champion bank 0f84b107，单组件 goal_constraint_tracker）× 4 seed（17/42/123/2024），frozen final_test 500 题，与 9B ckwo9（zero 0.2282/all 0.4784）完全同口径，补齐 27B pipeline 四格 A/B 两格。bank digest 入口校验；首臂 sanity 门 + nonzero=0 硬门防假绿；per-arm resume 兜底。预估运行：16 小时。停止条件：8 臂收官或失败后停止。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # JuiceFS-hardened wrapper: copy entry to /tmp (cmp + sentinel verified)
+        # then exec the local copy — bash reading a script off JuiceFS can die
+        # mid-read on mount jitter (19:07/23:19 postmortems).
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_baseline_eval_webshop_27B_8gpu_20261127_r1.sh" /tmp/_27b_baseline_entry.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_baseline_eval_webshop_27B_8gpu_20261127_r1.sh" /tmp/_27b_baseline_entry.sh \
+             && bash -n /tmp/_27b_baseline_entry.sh \
+             && grep -qF "27B baseline eval END" /tmp/_27b_baseline_entry.sh; then break; fi
+          sleep 3
+        done
+        exec bash /tmp/_27b_baseline_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 2
+    policySets:
+        - JobFailed
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

@@ -131,6 +131,8 @@ training:
   alpha_adv: 0.05
   outcome_advantage: zero
   reference_beta: 0.0
+  opd_normalize: action_mean
+  decision_dump_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_webshop_v1_s17_t2_10step/decisions
 promotion:
   policy: configs/promotion_policy.json
   allow_partial_internalization: true

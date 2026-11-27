@@ -244,7 +244,7 @@ class HFReferenceBackend:
                         import os as _os
                         import time as _time
 
-                        os.makedirs(self.decision_dump_dir, exist_ok=True)
+                        _os.makedirs(self.decision_dump_dir, exist_ok=True)
                         _p = _os.path.join(
                             self.decision_dump_dir,
                             f"decisions_r{_os.environ.get('RANK', '0')}_{_time.strftime('%m%d')}.jsonl",

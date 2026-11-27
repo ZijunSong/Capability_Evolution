@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Single-host campaign launcher.  Multi-host torchrun launcher uses the same
-# package interfaces (see docs/runbook.md); no legacy scripts are invoked.
+# package interfaces; no legacy scripts are invoked.
 set -euo pipefail
 
 CONFIG="${1:-configs/toy_smoke.yaml}"

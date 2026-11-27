@@ -10,8 +10,8 @@
              --重新演化--> ...
 ```
 
-- **独立**：不导入、不调用、不加载 TRIM/SCAPE/SCOPE/Harness-1（见
-  `docs/legacy_audit.md` 与 `tests/test_standalone_install.py`）。
+- **独立**：不导入、不调用、不加载 TRIM/SCAPE/SCOPE/Harness-1
+  （由 `tests/test_standalone_install.py` 强制）。
 - **真正代码演化**：模型生成组件 Python 代码/提示/记忆策略/控制流，
   materializer 原样落盘执行（`tests/unit/test_bank_and_materialization.py`）。
 - **通用**：核心不含任何检索/SEC/BrowseComp 语义；环境经
@@ -93,10 +93,15 @@ python -m pytest tests/e2e -q     # toy 两轮闭环（synthetic，仅状态机�
 报告合并器拒绝将其合入正式结果（`formal_eligible=false`）。
 
 **测试通过 ≠ benchmark 收益**。性能结论需要真实模型、真实环境与冻结配置，
-见 `docs/runbook.md`。
+见 `docs/` 下两份实验全记录。
 
 ## 文档
 
-- `docs/legacy_audit.md` — 旧代码核查与迁移映射（含不迁移项）
-- `docs/method_migration.md` — HarnessOPD/损失/对齐语义迁移对照
-- `docs/runbook.md` — pilot/formal 运行手册、阻塞项清单
+- `docs/HarnessOPD_RSI_OPD_Advantage_Code_Improvement_Guide_20261122.md` — 方法/代码改进指南（各文档引用的 "guide §x" 出处）
+- `docs/alfworld_experiment_record_20261127.md` — ALFWorld 9B 线实验全记录
+- `docs/webshop_experiment_record_20261127.md` — WebShop 9B 线实验全记录
+- `docs/alfworld_27b_self_evolve_harness_20261127.md` — ALFWorld 27B 线（进行中）
+- `docs/webshop_harness_27b_baseline_eval_20261127.md` — WebShop 27B 线（进行中）
+- `docs/persistence_and_queue_saga_20261124.md` — 平台侧故障记录（JuiceFS/队列，未全解交人工）
+- `docs/gpu_utilization_audit_20261126.md` — GPU 利用率审计
+- `docs/teacher_prefix_scoring_bug_3rounds_20261123.md` — teacher 前缀缺陷三轮复盘

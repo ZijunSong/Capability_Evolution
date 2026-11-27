@@ -4,7 +4,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_adv_pilot_serial_20261124.sh"
 test -f "${ENTRY}"
 cml custom_train submit \
-  --job_name rsi-adv-webshop-t3am-serial3-2gpu-20261124-r1 \
+  --job_name rsi-adv-webshop-t3am-serial3-2gpu-20261124-r2 \
   --description "WebShop T3 main method rerun (4-GPU gang for fragmented-queue admission; global batch 16 = 4 ranks x 4 eps; collapse signature visible by step 4 regardless) with collapse fix: opd_normalize=action_mean (per-action OPD total = alpha*mean(gap), length-independent — token_sum accumulated alpha*(-2)*30=-3.0 vs ±0.25 outcome and collapsed all three arms at step 4) + per-decision gap JSONL dump. 10 optimizer steps, alpha=0.05, gap_clip=2.0, seed 17." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \

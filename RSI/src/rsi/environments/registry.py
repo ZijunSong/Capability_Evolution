@@ -109,7 +109,7 @@ _GLOBAL = EnvironmentRegistry()
 
 def global_registry() -> EnvironmentRegistry:
     # Import side-effect registrations for toy domains (unit-test fixtures only;
-    # toy domains are never experiment targets — see docs/runbook.md).
+    # toy domains are never experiment targets).
     from rsi.environments import toy_registry  # noqa: F401
 
     if "appworld" not in _GLOBAL._bundles:

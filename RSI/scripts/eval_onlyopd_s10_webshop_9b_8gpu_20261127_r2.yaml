@@ -1,0 +1,53 @@
+jobName: rsi-eval-onlyopd-s10-webshop-9b-8gpu-20261127-r2
+description: '场景标签 MemQA-General-V5；项目：Capability Evolution（RSI/HarnessOPD）。实验目的：WebShop 双信号消融 Only-OPD 臂的 step_0010 中间 checkpoint（看门狗 20 步止损，衰减中段 mean_r≈0.13）合并 adapter 后 zero × 3 seed（17/42/123）eval 曲线点，与主实验 r9（0.6325）及 baseline zero 3-seed（0.2266）同口径对比。合并走 r9 同款三重校验门+argmax tripwire；eval 硬门 nonzero=0 fatal（防假绿）。预估运行：4 小时。停止条件：3 seed 收官或失败后停止。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # JuiceFS-hardened wrapper: copy entry to /tmp (cmp + sentinel verified)
+        # then exec the local copy — bash reading a script off JuiceFS can die
+        # mid-read on mount jitter (19:07/23:19 postmortems).
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_trained_eval_webshop_9B_8gpu_20261127_onlyopd_s10_r1.sh" /tmp/_trained_entry.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_trained_eval_webshop_9B_8gpu_20261127_onlyopd_s10_r1.sh" /tmp/_trained_entry.sh \
+             && bash -n /tmp/_trained_entry.sh \
+             && grep -qF "trained eval END" /tmp/_trained_entry.sh; then break; fi
+          sleep 3
+        done
+        exec bash /tmp/_trained_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 2
+    policySets:
+        - JobFailed
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

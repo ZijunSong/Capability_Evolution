@@ -4,7 +4,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_codeserver_persist_rsi_20261124_r1.sh"
 test -f "${ENTRY}"
 cml custom_train submit \
-  --job_name rsi-codeserver-persist-8gpu-20261124-r3 \
+  --job_name rsi-codeserver-persist-8gpu-20261124-r5 \
   --description "RSI persistent debugging instance (code-server foreground + model warm background): repeatedly-debug-training-loops without requeueing every change. 1x8 GUARANTEED_PUBLIC, preemptible with retry 10 + NodeFailure/JobPreempted policies. PASSWORD=rsi-debug-2026, port 8080. Workdir /mnt/songzijun/Capability_Evolution/RSI." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \

@@ -216,7 +216,7 @@ class WebShopAdapter:
                 "flavor=all (full 1.18M-product corpus) needs a large-memory node: the "
                 "official load_products json.load peaks >16GB and dev-container memcg "
                 "oom-kills it — run on CloudML with RSI_WEBSHOP_FULL_ALLOW=1 "
-                "(see docs/runbook.md)"
+                "(see docs/webshop_experiment_record_20261127.md)"
             )
         try:
             import spacy
@@ -259,6 +259,22 @@ class WebShopAdapter:
         )
 
     def _build_env(self) -> Any:
+        # webshop_t2am round-10 (23:00) postmortem: 16/16 episodes died at this
+        # import — pyserini's anserini fatjar needs the Java vector API and the
+        # JVM boots WITHOUT it by default ("Module jdk.incubator.vector not
+        # found"), the exception was swallowed by the training loop's
+        # infra-episode catch and every batch read as a zero signal. pyjnius
+        # reads jnius_config options at JVM start, so the option must be
+        # registered BEFORE this import (idempotent: add_options appends and
+        # the JVM only starts once per process).
+        try:
+            import jnius_config
+
+            _need = "--add-modules=jdk.incubator.vector"
+            if _need not in jnius_config.get_options():
+                jnius_config.add_options(_need)
+        except ImportError:
+            pass  # jnius_config missing → pyserini import below fails loudly anyway
         try:
             from web_agent_site.envs.web_agent_text_env import WebAgentTextEnv
         except Exception as e:  # noqa: BLE001

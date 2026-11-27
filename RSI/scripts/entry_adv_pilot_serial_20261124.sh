@@ -32,7 +32,7 @@ cfg["execution"]["runs_root"] = "/mnt/songzijun/Capability_Evolution/RSI/runs"
 yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
 print("config ready:", p, "| opd_normalize:", cfg["training"].get("opd_normalize"))
 PYEOF
-python -m rsi.cli data prepare --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  prepare frozen')"
+python3 -m rsi.cli data prepare --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  prepare frozen')"
 if [ "$ADV_DOMAIN" = "webshop" ]; then
   BANK="$RSI_ROOT/runs/e1_webshop_9b_trace_r11/evolve/champion.json"
 else
@@ -41,4 +41,4 @@ fi
 test -e "$BANK" || { echo "FATAL: bank missing: $BANK" >&2; exit 1; }
 unset RANK WORLD_SIZE LOCAL_RANK 2>/dev/null || true
 echo "== serial 3-step collapse diagnosis ($ADV_DOMAIN) =="
-python -m rsi.cli train --config "$CFG" --bank "$BANK" 2>&1 | tail -60
+python3 -m rsi.cli train --config "$CFG" --bank "$BANK" 2>&1 | tail -60

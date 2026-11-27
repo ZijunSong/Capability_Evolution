@@ -1,0 +1,65 @@
+jobName: rsi-selfevolve-alf-27b-harness-smoke-2gpu-20261127-r1
+description: '场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。实验目的：27B ALFWorld 自进化 Harness 链烟测——确认面板 4 组（H0 vs 27B 冠军 bank 83ae9fdf）+ 双 teacher 信号审计各 8 任务（veto 原版 vs §5.4-1 转换版 bank 4e0ebdf9），验证 27B 模型加载、bank hooks、audit 打分链路全通。预估运行：3 小时。预期产出：confirm 报告 + 两份 audit JSON + conversion verdict。停止条件：链路 rc=0 完成；或任一 stage FATAL 即失败退出。烟测通过后按 pri5 重提 8 卡正式。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # 27B self-evolve harness SMOKE. JuiceFS-hardened shell: copy entry +
+        # dep chain to /tmp (cmp byte-verified, 5 retries, end-of-chain
+        # sentinels) and exec the LOCAL copy.
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_selfevolve_harness_alfworld_27B_8gpu_20261127_r1.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_selfevolve_harness_alfworld_27B_8gpu_20261127_r1.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "SELF-EVOLVE HARNESS CHAIN COMPLETE" /tmp/_entry.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh; then break; fi
+          sleep 3
+        done
+        export RSI_SMOKE=1
+        export RSI_DEPS_MIN_GPUS=2
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 2
+      elastic: false
+      preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 5
+    policySets:
+        - JobFailed
+diagOptions:
+    - name: HangDetection
+      enable: false
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

@@ -21,8 +21,9 @@ harness measurement-chain fixes (see commit 8790243):
 | webshop | 9B (afe1d r10) | 0.450 (bojde r9) | **0.563** | 0.306 |
 | webshop | 27B (cdyeb r11) | 0.589 (spzne r5) | **0.547** | 0.514 |
 
-Full per-candidate score tables: `docs/e1_alfworld_evolution_results_9b_27b.csv`,
-`docs/e1_webshop_rerun_results_9b.csv`, `docs/e1_webshop_rerun_results_27b.csv`.
+Full per-candidate score tables: the E1-era CSVs were removed in the
+2026-11-27 docs cleanup; recover them from git history
+(`git log --diff-filter=D -- 'docs/e1_*.csv'`).
 
 ## Files
 

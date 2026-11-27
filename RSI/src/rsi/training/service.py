@@ -392,8 +392,13 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     _target_optimizer_steps = int(training_cfg.get("target_optimizer_steps", 0) or 0)
     _max_rollout_batches = int(training_cfg.get("max_rollout_batches", 0) or 0)
     _stop_after_zero_signal = int(training_cfg.get("stop_after_zero_signal_batches", 0) or 0)
+    # fnw20 postmortem: independent outcome-channel watchdog (default 5 — the
+    # zero_net_signal gate above cannot see a collapsed outcome when the gap
+    # channel still emits ~1e-4 coefficients).  0 disables.
+    _stop_after_zero_reward = int(training_cfg.get("stop_after_zero_reward_batches", 5) or 0)
     _optimizer_steps_done = 0  # real optimizer updates (backend.step_count carries truth)
     _zero_signal_streak = 0
+    _zero_reward_streak = 0
     _rollout_batches_done = 0
 
     # Step-level watchdog (1hxsn postmortem): the per-episode watchdog in
@@ -654,6 +659,40 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     (run_dir / "zero_signal_diagnosis.json").write_text(
                         json.dumps(
                             {"streak": _zero_signal_streak, "last_step": step, "summary": _global_summary},
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
+                barrier(dist_info)
+                break
+            # fnw20 postmortem (20261125): the joint zero_net_signal gate only
+            # sees the joint_update skip_reason.  A policy collapse that zeroes
+            # the OUTCOME channel (every episode scores 0.0) can leave the OPD
+            # gap channel alive at ~1e-4, so the batch keeps "signal" and the
+            # gate never fires — 30 consecutive zero-reward batches burned 3h
+            # of GPU before an unrelated NCCL death.  Watchdog 2 watches the
+            # OUTCOME channel directly: N consecutive batches with globally
+            # positive episode count but zero mean reward = dead policy, stop.
+            if _stop_after_zero_reward and mean_r <= 0.0 and int(g_rcount) > 0:
+                _zero_reward_streak += 1
+            else:
+                _zero_reward_streak = 0
+            if _stop_after_zero_reward and _zero_reward_streak >= _stop_after_zero_reward:
+                if dist_info.is_main:
+                    print(
+                        f"[train] {_zero_reward_streak} consecutive zero-mean-reward batches "
+                        f"(episodes={int(g_rcount)}) — outcome channel dead (policy collapse or "
+                        "scorer break); stopping (fnw20 postmortem)",
+                        flush=True,
+                    )
+                    (run_dir / "zero_reward_diagnosis.json").write_text(
+                        json.dumps(
+                            {
+                                "streak": _zero_reward_streak,
+                                "last_step": step,
+                                "summary": _global_summary,
+                                "watchdog": "zero_reward_mean",
+                            },
                             indent=2,
                         ),
                         encoding="utf-8",

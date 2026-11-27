@@ -1,0 +1,33 @@
+{
+  "bank_id": "alfworld_bank_adv_v1_27b",
+  "components": [
+    {
+      "id": "predecision_guidance",
+      "entrypoint": "components.predecision_guidance:PreDecisionGuidance",
+      "files": [
+        "components/predecision_guidance.py"
+      ],
+      "hook_order": 100,
+      "kind": "other",
+      "version": "1",
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "provenance": {
+        "converted_from": "e1_alfworld_27b_r5 champion (83ae9fdf) per guide §5.4-1"
+      },
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {}
+    }
+  ],
+  "extra": {
+    "hypothesis": "Convert the 27B champion's derivable finish-gate rules (success-keyword heuristic + post-veto caution) into pre-decision text guidance so the teacher's next-token distribution actually moves (9B audit r6 showed the veto-only champion bank scores like the base policy).",
+    "guidance_adapter_version": "predecision_guidance_v1_27b",
+    "source_champion": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+    "source_champion_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+    "source_run": "runs/e1_alfworld_27b_r5/evolve/champion.json",
+    "runtime_gate": "champion CompletionGate.before_finish kept verbatim (heuristic + aux call + attempts cap); conversion adds before_model pre-decision guidance only",
+    "audit_ref": "runs/teacher_audit_2domain_20261122/audit_summary.json#alfworld (9B precedent: veto-only gap dead, converted bank gap alive)"
+  }
+}

@@ -227,6 +227,14 @@ def run_eval(
         from rsi.evaluation.parallel import run_panel_mp
         from rsi.providers.factory import policy_identity_digest
 
+        # tkacf postmortem (20261126): _worker_identity was referenced at the
+        # run_panel_mp call (and read back for pol_policy_digest) BEFORE its
+        # definition at the payload block below — every parallel-path eval
+        # died with UnboundLocalError, while the job-level try/except turned
+        # 8 failed arms into a green `succeed` with an empty summary.
+        # Initialize before first use so the parallel path can fill it.
+        _worker_identity: dict[str, str] = {}
+
         bank_ref_for_worker = bank_ref if harness == "bank" else None
         if provider_override:
             raise ProtocolViolation(
@@ -260,7 +268,8 @@ def run_eval(
     # under its BASE identity and eval files collide across arms (臂①与臂③
     # 覆盖事故的根因).  run_panel_mp verifies worker uniformity before
     # returning; the dict it fills carries the agreed identity.
-    _worker_identity: dict[str, str] = {}
+    # (tkacf postmortem: initialization moved above the parallel branch —
+    # the definition here alone left the first use UnboundLocal.)
     payload: dict[str, Any] = {
         "ok": True,
         "command": "eval",

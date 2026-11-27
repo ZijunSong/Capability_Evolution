@@ -1,0 +1,78 @@
+jobName: rsi-webshop-t3am-1ep-onlyopd-8gpu-20261126-r2
+description: '场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI/HarnessOPD）。实验目的：WebShop T3am 1-epoch 消融 Only-OPD 臂——training.outcome_advantage=zero 置零 outcome，仅 teacher gap 训练 1 epoch（142 opt 步，lr 1e-5，seed 17，bank 默认 champion a691cf12），与 fnw20 主实验及 Only-RL 臂对比两通道贡献。已知风险：OPD-only 曾于 T2 筛选塌零，看门狗触发即实证先记录。预估运行：10 小时。预期产出：step_0142 ckpt + adapter + metrics + decision dump。停止条件：跑满 142 步自动停；或看门狗止损；或确认失败停止。r1 死于 JRE tgz 符号链接坑，已重打+加固（本地实证）。配置过 load_config（digest c02936ed）。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # WebShop T3am 1-epoch ablation ONLY-OPD (outcome_advantage=zero, gap-only).
+        # JuiceFS-hardened shell: bash reading THIS script incrementally off JuiceFS
+        # can die with "error reading input file" — so the pod command is a TINY
+        # heredoc that copies the real entry to /tmp (cmp byte-verified, 5 retries,
+        # end-of-chain sentinels) and execs the LOCAL copy.
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_20261125_r3.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_webshop_chain.sh" /tmp/_deps_ws.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_20261125_r3.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "adv-pilot END" /tmp/_entry.sh \
+             && grep -qF "SPLIT_OK + deps ready" /tmp/_deps_ws.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh; then break; fi
+          sleep 3
+        done
+        mkdir -p /tmp/rsi_adv_pilot_scripts
+        cp -f /tmp/_deps_ws.sh /tmp/rsi_adv_pilot_scripts/_deps_webshop_chain.sh
+        cp -f /tmp/_deps_alf.sh /tmp/rsi_adv_pilot_scripts/_deps_alfworld_chain.sh
+        export ADV_DOMAIN=webshop
+        export ADV_ARM=t3
+        export CFG_NAME=$RSI/configs/adv_pilot_20261122/webshop_t3am_1ep_onlyopd.yaml
+        # fresh run: NO RSI_TRAIN_RESUME (elastic restarts still auto-resume via
+        # TORCHELASTIC_RESTART_COUNT gate in service.py — r12b same semantics).
+        # NO ADV_BANK: entry default = e1_webshop_9b_trace_r11 champion.json,
+        # identical to the fnw20 main run (digest a691cf12).
+        export TORCHRUN_MASTER_PORT=29782
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+      elastic: false
+      preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 5
+    policySets:
+        - JobFailed
+diagOptions:
+    - name: HangDetection
+      enable: false
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

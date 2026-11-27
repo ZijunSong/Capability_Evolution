@@ -1,0 +1,79 @@
+jobName: rsi-alfworld-t3am-50step-8gpu-20261125-r5
+description: 'ALFWorld T3am formal 50-step training (r5 = r4 + devbox-verified: 4gpu smoke rc=0 pos/neg adv, staging sentinel 3-scenario pass, resume step-continuity pass, decision-dump os bug fixed r1g; see docs/alfworld_t3am_50step_formal_20261124.md). Auto-resubmit fallback if persistent container 4tdfb is killed by the platform (low GPU util at night). Entry: proven adv-pilot entry + cuda-bindings==13.3.1-last fix; torchrun --max-restarts=3 + RSI_TRAIN_RESUME continuation from latest checkpoint.'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # ALFWorld T3am 50-step formal (watchdog auto-submit variant).
+        # JuiceFS-hardened shell: bash reading THIS script incrementally off JuiceFS
+        # can die with "error reading input file" (19:07/23:19 postmortems) — so the
+        # pod command is a TINY heredoc that copies the real entry to /tmp (cmp
+        # byte-verified, 3 retries) and execs the LOCAL copy.
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        # 12:46 mfxne postmortem: cmp FALSE-PASSES when the JuiceFS read stalls
+        # mid-file (source and copy truncate identically). Sentinel-check each
+        # staged copy for its end-of-chain marker — truncation never has it.
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_20261122_r1.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_webshop_chain.sh" /tmp/_deps_ws.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_20261122_r1.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "adv-pilot END" /tmp/_entry.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh \
+             && grep -qF "SPLIT_OK + deps ready" /tmp/_deps_ws.sh; then break; fi
+          sleep 3
+        done
+        mkdir -p /tmp/rsi_adv_pilot_scripts
+        cp -f /tmp/_deps_alf.sh /tmp/rsi_adv_pilot_scripts/_deps_alfworld_chain.sh
+        cp -f /tmp/_deps_ws.sh /tmp/rsi_adv_pilot_scripts/_deps_webshop_chain.sh
+        export ADV_DOMAIN=alfworld
+        export ADV_ARM=t3
+        export ADV_BANK=banks/alfworld_bank_adv_v1
+        export CFG_NAME=$RSI/configs/adv_pilot_20261122/alfworld_t3am_50step.yaml
+        export RSI_TRAIN_RESUME=1
+        export TORCHRUN_MASTER_PORT=29778
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 8
+preemptible: false
+framework: pytorch
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+      elastic: false
+      preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 5
+    policySets:
+        - JobFailed
+diagOptions:
+    - name: HangDetection
+      enable: false
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

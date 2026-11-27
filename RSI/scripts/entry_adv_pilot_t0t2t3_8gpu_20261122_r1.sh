@@ -24,6 +24,12 @@ trap 'step "EXIT rc=$? line=$LINENO (adv-pilot $ADV_DOMAIN/$ADV_ARM)"' EXIT
 
 step "START adv-pilot domain=$ADV_DOMAIN arm=$ADV_ARM"
 step "host=$(hostname) uid=$(id -u)"
+# r2 fix (20261124, t-20261124142234-4tdfb): that container had NO bare
+# `python` on PATH (dep chain died at line 1 with "python: command not
+# found"). All invocations now use python3; fail loud here if even python3
+# is absent so the next gap is diagnosable in one glance.
+command -v python3 >/dev/null || { step "FATAL: python3 not on PATH"; exit 1; }
+info "python3=$(command -v python3) | torchrun=$(command -v torchrun || echo MISSING)"
 step "GPU topology:"
 nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader || echo "nvidia-smi FAILED"
 
@@ -38,10 +44,45 @@ export OPENAI_API_KEY="${OPENAI_API_KEY:-***********-***-*******-******}"
 # re-pin + cleantext/spacy tgz + web_agent_site unpack + symlinks + JVM;
 # alfworld: fla/triton/tilelang pins + textworld/alfworld/fast-downward).
 step "STAGE 1/6: domain dep chain ($ADV_DOMAIN)"
+# 19:07 attempt-1 postmortem (webshop_t2am): bash reading this entry or the
+# dep chain incrementally off JuiceFS can die mid-script with
+# "error reading input file" (JuiceFS client stall). Copy to /tmp and exec
+# there — the standard mitigation for this container family.
+_RSI_SCRIPTS_LOCAL=/tmp/rsi_adv_pilot_scripts
+mkdir -p "$_RSI_SCRIPTS_LOCAL"
+# 19:55 postmortem: cp -f off JuiceFS returned 0 with a TRUNCATED copy (the
+# 18:59 run died on bash syntax at the /tmp copy's line 68 while the JuiceFS
+# source was intact). cp's exit code is not trustworthy on this FS — verify
+# byte-for-byte with cmp and retry; bash -n each staged copy before use.
+for _s in _deps_webshop_chain.sh _deps_alfworld_chain.sh; do
+  _ok=0
+  # 12:46 mfxne attempt-4 postmortem: cmp can FALSE-PASS when the JuiceFS read
+  # stalls mid-file — source and copy truncate at the SAME point, cmp sees
+  # identical bytes, and bash -n tolerates a heredoc that happens to close
+  # just before the truncation. attempt-4 died exactly there (fla installed,
+  # then bash echo'd the truncated remainder as errors). Sentinel check: the
+  # staged copy must contain its chain's END-OF-CHAIN marker — a truncated
+  # copy never does.
+  case "$_s" in
+    *_alfworld*) _sentinel="ALFWORLD_DEPS_OK" ;;
+    *)           _sentinel="SPLIT_OK + deps ready" ;;
+  esac
+  for _try in 1 2 3 4 5; do
+    cp -f "$RSI_ROOT/scripts/$_s" "$_RSI_SCRIPTS_LOCAL/$_s" 2>/dev/null
+    if cmp -s "$RSI_ROOT/scripts/$_s" "$_RSI_SCRIPTS_LOCAL/$_s" \
+       && bash -n "$_RSI_SCRIPTS_LOCAL/$_s" \
+       && grep -qF "$_sentinel" "$_RSI_SCRIPTS_LOCAL/$_s"; then
+      _ok=1; break
+    fi
+    info "staging $_s try $_try: copy mismatch/invalid/truncated — retrying"
+    sleep 3
+  done
+  [ "$_ok" = "1" ] || { step "FATAL: staged $_s corrupted after 5 tries (JuiceFS read stall)"; exit 1; }
+done
 if [ "$ADV_DOMAIN" = "webshop" ]; then
-  bash "$RSI_ROOT/scripts/_deps_webshop_chain.sh" || { step "FATAL: webshop dep chain failed"; exit 1; }
+  bash "$_RSI_SCRIPTS_LOCAL/_deps_webshop_chain.sh" || { step "FATAL: webshop dep chain failed"; exit 1; }
 else
-  bash "$RSI_ROOT/scripts/_deps_alfworld_chain.sh" || { step "FATAL: alfworld dep chain failed"; exit 1; }
+  bash "$_RSI_SCRIPTS_LOCAL/_deps_alfworld_chain.sh" || { step "FATAL: alfworld dep chain failed"; exit 1; }
 fi
 step "STAGE 1/6 DONE: deps ready"
 python3 -c "import torch; print('    torch', torch.__version__, '| cuda', torch.cuda.is_available(), '| devices', torch.cuda.device_count())"
@@ -61,7 +102,9 @@ else
 fi
 step "STAGE 2/6 DONE"
 
-CFG="$RSI_ROOT/configs/adv_pilot_20261122/${ADV_DOMAIN}_${ADV_ARM}_10step.yaml"
+# 20261124: formal 50-step runs reuse this entry via CFG_NAME (default keeps
+# the proven 10-step screening path byte-identical).
+CFG="${CFG_NAME:-$RSI_ROOT/configs/adv_pilot_20261122/${ADV_DOMAIN}_${ADV_ARM}_10step.yaml}"
 test -f "$CFG" || { echo "FATAL: config missing: $CFG" >&2; exit 1; }
 
 # rewrite the model path + runs root for THIS node (yaml is JuiceFS-shared)
@@ -96,8 +139,8 @@ if os.environ.get("ADV_BANK"):
 PYEOF2
 
 step "STAGE 4/6: data prepare (frozen split manifest)"
-python -m rsi.cli data prepare --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  prepare frozen:', list(d.get('domains', {}).keys()))"
-python -m rsi.cli data validate --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  validate ok')"
+python3 -m rsi.cli data prepare --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  prepare frozen:', list(d.get('domains', {}).keys()))"
+python3 -m rsi.cli data validate --config "$CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  validate ok')"
 step "STAGE 4/6 DONE"
 
 # bank: readiness-bound champion per domain; ADV_BANK overrides (e.g. the
@@ -118,6 +161,29 @@ info "bank files: $(ls "$BANK" 2>/dev/null | tr '\n' ' ')"
 
 # torchrun single node 8 ranks (unset CloudML-injected rank env, 9ixnl rule)
 unset RANK WORLD_SIZE LOCAL_RANK PET_NODE_RANK PET_MASTER_ADDR PET_MASTER_PORT 2>/dev/null || true
+# JAVA_HOME fallback (round-8, 21:10): the dep chain validates the JVM in its
+# own python process, but exports don't cross back into this shell. Re-resolve
+# here so the torchrun training processes inherit it — webshop rollout calls
+# LuceneSearcher, which needs libjvm.so via pyjnius (JAVA_HOME-based lookup).
+if [ -z "${JAVA_HOME:-}" ]; then
+  for _cand in /usr/lib/jvm/java-21-openjdk-amd64 /usr/lib/jvm/java-17-openjdk-amd64 \
+               /usr/lib/jvm/java-11-openjdk-amd64 \
+               /opt/java-21-openjdk-amd64 /opt/java-17-openjdk-amd64; do
+    [ -f "$_cand/lib/server/libjvm.so" ] && { export JAVA_HOME="$_cand"; break; }
+  done
+  if [ -z "${JAVA_HOME:-}" ]; then
+    _JH="$(python3 - <<'PYJH'
+try:
+    import jdk4py, os
+    print(os.path.join(os.path.dirname(jdk4py.__file__), "java-runtime"))
+except Exception:
+    pass
+PYJH
+)"
+    [ -n "$_JH" ] && export JAVA_HOME="$_JH"
+  fi
+fi
+info "JAVA_HOME=${JAVA_HOME:-UNSET} (LuceneSearcher needs it)"
 step "STAGE 6/6: torchrun 8 ranks (training starts — watch metrics_global.jsonl)"
 
 # live progress tailer: sample the global metrics file every 60s into this log
@@ -144,10 +210,19 @@ except Exception:
 TAILER_PID=$!
 
 unset RANK WORLD_SIZE LOCAL_RANK PET_NODE_RANK PET_MASTER_ADDR PET_MASTER_PORT 2>/dev/null || true
+# 20261124: --max-restarts gives transient crashes (node jitter, JuiceFS stall)
+# an automatic elastic restart; service.py resumes from the latest checkpoint
+# in run_dir (TORCHELASTIC_RESTART_COUNT>0 gate) instead of silently
+# restarting from step 0 and overwriting checkpoints.
+# 23:15 postmortem (round-10): the 16/16 infra-episode root cause was
+# invisible — `| tail -150` kept only the last 150 lines, and NCCL socket
+# noise drowned the `[train] rank0 episode error: ...` diagnostics. Keep the
+# FULL training log on disk and tail a bounded window into this .log.
 torchrun \
   --nnodes=1 --nproc_per_node=8 \
-  --master_addr=127.0.0.1 --master_port=29777 \
-  -m rsi.cli train --config "$CFG" --bank "$BANK" 2>&1 | tail -150
+  --max-restarts="${TORCHRUN_MAX_RESTARTS:-3}" \
+  --master_addr=127.0.0.1 --master_port="${TORCHRUN_MASTER_PORT:-29777}" \
+  -m rsi.cli train --config "$CFG" --bank "$BANK" 2>&1 | tee /tmp/rsi_train_full.log | tail -150
 TRAIN_RC=${PIPESTATUS[0]}
 kill $TAILER_PID 2>/dev/null
 

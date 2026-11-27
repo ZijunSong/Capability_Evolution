@@ -2,7 +2,7 @@
 # Multi-GPU training stage launcher (torch_fsdp2 backend).
 # Requires: torchrun process group; the campaign config must select
 # training.backend=torch_fsdp2.  Rollout and training workers may occupy GPUs
-# in phases via immutable PolicyArtifacts (see docs/runbook.md).
+# in phases via immutable PolicyArtifacts.
 set -u
 
 CONFIG="${1:-configs/pilot_multidomain.yaml}"

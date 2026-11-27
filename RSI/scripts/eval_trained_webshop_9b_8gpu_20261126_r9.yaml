@@ -1,0 +1,44 @@
+jobName: rsi-eval-trained-webshop-9b-8gpu-20261126-r9
+description: 'WebShop TRAINED eval r9 (zuoee postmortem: merge gates all PASSED (80 modules, argmax 100%) but every eval task died in seconds - OPENAI_API_KEY export present in baseline entry was dropped in the trained entry; WebAgentTextEnv import chain requires it. r9 restores the export + new hard gate: any arm with nonzero=0/n>0 is fatal. Merge artifacts reused via DONE sentinel. Per user directive: ZERO only x 3 seeds 17/42/123)'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # JuiceFS-hardened wrapper: copy entry to /tmp (cmp + sentinel verified)
+        # then exec the local copy — bash reading a script off JuiceFS can die
+        # mid-read on mount jitter (19:07/23:19 postmortems).
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_trained_eval_webshop_9B_8gpu_20261126_r1.sh" /tmp/_trained_entry.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_trained_eval_webshop_9B_8gpu_20261126_r1.sh" /tmp/_trained_entry.sh \
+             && bash -n /tmp/_trained_entry.sh \
+             && grep -qF "trained eval END" /tmp/_trained_entry.sh; then break; fi
+          sleep 3
+        done
+        exec bash /tmp/_trained_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 8
+preemptible: false
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+retryConfig:
+    enableRetry: false
+    maxRetryTimes: 1
+    policySets:
+        - JobFailed
