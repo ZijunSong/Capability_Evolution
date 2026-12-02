@@ -166,6 +166,10 @@ if [ -f "$RESULT_JSON" ]; then
 import json, sys
 p = json.load(open(sys.argv[1]))
 assert "stopped_reason" in p, p
+# evaluated >= 1: a "complete" search with ZERO evaluated candidates means the
+# proposer never produced a valid patch (attempt-1 smoke 事故) — that is a
+# broken proposer, not a finished search; idempotency must NOT swallow it.
+assert int(p.get("evaluated_candidates") or 0) >= 1, p.get("evaluated_candidates")
 assert int(p.get("evaluated_candidates") or 0) <= int(sys.argv[2]), p.get("evaluated_candidates")
 PY
   then
@@ -218,6 +222,11 @@ if int(p.get("evaluated_candidates") or 0) > max_evals:
 gens = p.get("generations") or []
 if len(gens) < 1:
     problems.append("no generations recorded")
+if int(p.get("evaluated_candidates") or 0) < 1:
+    problems.append(
+        "zero candidates evaluated — proposer produced no valid patch "
+        "(not a legitimate §3.1 no-champion outcome)"
+    )
 for g in gens:
     sel = g.get("selection") or {}
     print("gen", g.get("generation"), "| champion:", g.get("champion_id"),
