@@ -7,9 +7,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_round_evolve_alfworld_27B_8gpu_20261203_r1.sh"
 MODE="${ROUND_EVOLVE_MODE:-formal}"
+TAG="${ROUND_EVOLVE_TAG:-}"   # e.g. r2 on resubmit after a failed/false-green attempt
 case "$MODE" in
-  formal) JOB_NAME="rsi-rounda-evolve-alfworld-27b-8gpu-20261203-r1";;
-  smoke)  JOB_NAME="rsi-rounda-evolve-smoke-alfworld-27b-8gpu-20261203-r1";;
+  formal) JOB_NAME="rsi-rounda-evolve-alfworld-27b-8gpu-20261203-r1${TAG}";;
+  smoke)  JOB_NAME="rsi-rounda-evolve-smoke-alfworld-27b-8gpu-20261203-r1${TAG}";;
   *) echo "FATAL: ROUND_EVOLVE_MODE must be formal|smoke"; exit 1;;
 esac
 test -f "${ENTRY}"
