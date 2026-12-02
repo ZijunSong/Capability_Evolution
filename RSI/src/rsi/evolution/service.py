@@ -26,6 +26,7 @@ def _build_proposer(cfg: CampaignConfig, policy: Any):
             policy=policy,
             max_new_tokens=int(evo.get("proposer_max_new_tokens", 1024)),
             max_retries=int(evo.get("proposer_max_retries", 2)),
+            use_base_weights=str(evo.get("proposer_policy", "current") or "current") == "base",
         )
     if mode == "assisted":
         api_cfg = cfg.section("providers") or cfg.raw.get("proposer_api") or {}
@@ -40,6 +41,47 @@ def _build_proposer(cfg: CampaignConfig, policy: Any):
         )
         return APIProposer(client=client)
     raise ProtocolViolation(f"unknown proposer_mode {mode!r} (fixture mode is test-only)")
+
+
+def _wire_policy_adapter_env(cfg: Any, policy_adapter: str | None) -> dict[str, Any]:
+    """Resolve the round adapter ref and publish it via ``RSI_POLICY_ADAPTER``.
+
+    The adapter must be visible to EVERY process that builds a policy from
+    this config: the master (proposer) AND run_panel_mp workers — workers
+    call build_policy in their own interpreter, which loads an adapter ONLY
+    from the RSI_POLICY_ADAPTER env.  The previous master-only explicit
+    load_policy_adapter call left workers measuring the BASE model while
+    reporting self-consistent worker identities — an identity lie the
+    parallel worker-consistency check cannot catch (2026-12-03 smoke 事故:
+    evidence-contract rejections against base-model failure fragments).
+    Wire the env BEFORE build_policy so one mechanism serves everyone.
+
+    Returns the provenance dict (empty when no adapter is configured).
+    """
+    ref = policy_adapter or str(cfg.section("evolution").get("policy_adapter", "") or "").strip()
+    if ref:
+        # Round plan §6.5: the SAME adapter ref format feeds both round lines —
+        # training/service.py resolves relative init_adapter refs via
+        # cfg.resolve_path (config-relative); the evolution entry must match,
+        # or a ref like "runs/.../export" double-prefixes into runs/runs/.
+        from pathlib import Path as _Path
+
+        path = _Path(ref)
+        if not path.is_absolute():
+            path = cfg.resolve_path(ref)
+        prev = os.environ.get("RSI_POLICY_ADAPTER")
+        if prev and prev != str(path):
+            raise ProtocolViolation(
+                f"RSI_POLICY_ADAPTER already set to {prev!r}; refusing to "
+                f"silently shadow the config adapter ref {ref!r}"
+            )
+        os.environ["RSI_POLICY_ADAPTER"] = str(path)
+        return {
+            "ref": ref,
+            "resolved_path": str(path),
+            "loaded_via": "RSI_POLICY_ADAPTER env (master proposer + run_panel_mp workers)",
+        }
+    return {}
 
 
 def run_evolve(
@@ -65,22 +107,15 @@ def run_evolve(
     run_dir.mkdir(parents=True, exist_ok=True)
     archive = Archive(run_dir / "evolve" / "archive")
 
+    # One env mechanism wires the adapter to master AND run_panel_mp workers
+    # (helper docstring holds the 2026-12-03 事故 rationale).
+    _adapter_info = _wire_policy_adapter_env(cfg, policy_adapter)
     policy = build_policy(cfg, device=os.environ.get("RSI_PROPOSER_DEVICE") or None)
-    _adapter_ref = policy_adapter or str(evo.get("policy_adapter", "") or "")
-    _adapter_info: dict[str, Any] = {}
-    if _adapter_ref:
-        from rsi.providers.factory import load_policy_adapter
-
-        # Round plan §6.5: the SAME adapter ref format feeds both round lines —
-        # training/service.py resolves relative init_adapter refs via
-        # cfg.resolve_path (config-relative); the evolution entry must match,
-        # or a ref like "runs/.../export" double-prefixes into runs/runs/.
-        from pathlib import Path as _Path
-
-        _ref_path = _Path(_adapter_ref)
-        if not _ref_path.is_absolute():
-            _ref_path = cfg.resolve_path(_adapter_ref)
-        _adapter_info = load_policy_adapter(policy, str(_ref_path), root=None)
+    if _adapter_info:
+        # build_policy consumed the env: _maybe_load_trained_adapter stamped
+        # kind="trained" + content digest into policy.policy_artifact — record
+        # it as proof the MASTER policy actually carries the adapter.
+        _adapter_info["master_policy_artifact"] = str(getattr(policy, "policy_artifact", ""))
     max_per_domain = evo.get("dev_panel_per_domain")
     selection_role = str(cfg.section("suite").get("selection_role", "harness_select"))
     # Panel parallelism: env override > execution.panel_workers > 1.

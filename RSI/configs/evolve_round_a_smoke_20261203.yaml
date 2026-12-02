@@ -55,7 +55,7 @@ suite:
 evolution:
   seed_mode: empty_each_round
   proposer_mode: self
-  proposer_policy: current
+  proposer_policy: base
   proposer_max_new_tokens: 4096
   proposer_max_retries: 2
   algorithm: archive_code_search

@@ -67,6 +67,11 @@ def make_formal(mother: dict) -> dict:
     _set(cfg, ("evolution", "max_unique_full_evaluations"), 2)
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
     _set(cfg, ("evolution", "parent_bank"), "banks/empty")
+    # Proposer edits in BASE-model voice: the M_F adapter is RL-tuned for
+    # ALFWorld actions and its proposer-format output degenerates (2026-12-03
+    # smoke: 3/3 attempts emitted a bare flat-file envelope, failing the
+    # §4.3 evidence contract).  E1's proven proposer was the base 27B.
+    _set(cfg, ("evolution", "proposer_policy"), "base")
     return cfg
 
 
@@ -83,6 +88,7 @@ def make_smoke(mother: dict) -> dict:
     _set(cfg, ("evolution", "max_unique_full_evaluations"), 1)
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
     _set(cfg, ("evolution", "parent_bank"), "banks/empty")
+    _set(cfg, ("evolution", "proposer_policy"), "base")  # same rationale as formal
     # bound smoke wall time: 4 tasks x (rollout + 1 candidate), short episodes
     _set(cfg, ("runtime", "max_actions"), 12)
     _set(cfg, ("runtime", "max_tool_calls"), 8)
@@ -117,6 +123,7 @@ def main() -> int:
             "max_candidate_evaluations": evo["max_candidate_evaluations"],
             "policy_adapter": evo["policy_adapter"],
             "parent_bank": evo["parent_bank"],
+            "proposer_policy": evo.get("proposer_policy", "current"),
             "episode_budget": "parent 48 + 2x48 = 144" if name == "formal" else "parent 4 + 1x4 = 8",
             "out": str(out),
         }

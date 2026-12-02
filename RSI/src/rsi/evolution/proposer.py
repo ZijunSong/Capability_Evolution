@@ -335,6 +335,15 @@ class SelfProposer:
     max_retries: int = 2
     mode: str = "self"
     max_new_tokens: int = 1024
+    # Round-A evolution (2026-12-03): the round parent (M_F) is RL-tuned for
+    # ALFWorld actions and its proposer-format output degenerates — 3/3 smoke
+    # attempts emitted a bare flat-file envelope with no hypothesis/
+    # evidence_refs, failing the guide §4.3 evidence contract.  Editing is a
+    # base-model skill (E1-proven): with ``use_base_weights`` the SAME policy
+    # object generates with the LoRA residual disabled (zero extra memory)
+    # and the state is restored afterwards — the master policy is also the
+    # serial-path panel actor, so restore must happen even on failure.
+    use_base_weights: bool = False
 
     def propose(self, packet: EvolutionPacket, *, retry_notes: Sequence[str] = ()) -> CandidatePatch:
         from rsi.contracts.policy import SamplingParams
@@ -342,16 +351,29 @@ class SelfProposer:
         prompt = render_proposer_prompt(packet, retry_notes=retry_notes)
         prompt_ids = self.policy.encode(prompt)
         last_err: BaseException | None = None
-        for _attempt in range(self.max_retries + 1):
-            sample = self.policy.sample(
-                prompt_ids, SamplingParams(temperature=0.7, max_new_tokens=self.max_new_tokens)
-            )
-            try:
-                return parse_candidate_patch(sample.text, parent_bank_digest=packet.parent_bank_digest)
-            except CandidateInvalid as e:
-                last_err = e
-                continue
-        raise CandidateInvalid(f"self proposer failed after retries: {last_err!r}")
+        prev_states: list[bool] | None = None
+        if self.use_base_weights:
+            from rsi.training.lora import set_lora_residual_enabled
+
+            prev_states = set_lora_residual_enabled(self.policy.model, False)
+        try:
+            for _attempt in range(self.max_retries + 1):
+                sample = self.policy.sample(
+                    prompt_ids, SamplingParams(temperature=0.7, max_new_tokens=self.max_new_tokens)
+                )
+                try:
+                    return parse_candidate_patch(
+                        sample.text, parent_bank_digest=packet.parent_bank_digest
+                    )
+                except CandidateInvalid as e:
+                    last_err = e
+                    continue
+            raise CandidateInvalid(f"self proposer failed after retries: {last_err!r}")
+        finally:
+            if prev_states is not None:
+                from rsi.training.lora import restore_lora_residual_states
+
+                restore_lora_residual_states(self.policy.model, prev_states)
 
 
 @dataclass

@@ -183,6 +183,7 @@ fi
 echo "== round A evolution ($MODE) =="
 export RSI_PANEL_WORKERS=7
 export RSI_PROPOSER_DEVICE=cuda:7
+set +e
 python -m rsi.cli evolve --config $RUNTIME_CFG 2>&1 | tee /tmp/round_a_evolve_${MODE}_stream.log | python -u -c "
 import sys
 for line in sys.stdin:
@@ -191,17 +192,32 @@ for line in sys.stdin:
         sys.stdout.write(line)
         sys.stdout.flush()
 "
+EVOLVE_RC=$?
+set -e
+echo "== evolve pipeline rc=$EVOLVE_RC =="
 
 echo "== post-run checks =="
-python - "$RUN_DIR" "$MODE" "$MAX_EVALS" <<'PY'
+# A COMPLETE search with champion=null is a legitimate §3.1 outcome (no valid
+# candidate survives the evidence contract) and must NOT fail the entry —
+# only an INCOMPLETE result (crash, missing JSON) does.  Completeness decides.
+python - "$RUN_DIR" "$MODE" "$MAX_EVALS" "$EVOLVE_RC" <<'PY'
 import json, os, sys
-run_dir, mode, max_evals = sys.argv[1], sys.argv[2], int(sys.argv[3])
-p = json.load(open(os.path.join(run_dir, "evolve", "evolve_result.json")))
+run_dir, mode, max_evals, evolve_rc = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+path = os.path.join(run_dir, "evolve", "evolve_result.json")
+if not os.path.isfile(path):
+    print(f"FATAL: evolve produced no result JSON (rc={evolve_rc}) — stream log: /tmp/round_a_evolve_{mode}_stream.log")
+    sys.exit(1)
+p = json.load(open(path))
 print("stopped_reason:", p.get("stopped_reason"))
 print("evaluated_candidates:", p.get("evaluated_candidates"), "(cap", max_evals, ")")
-assert int(p.get("evaluated_candidates") or 0) <= max_evals
+problems = []
+if "stopped_reason" not in p:
+    problems.append("missing stopped_reason")
+if int(p.get("evaluated_candidates") or 0) > max_evals:
+    problems.append(f"evaluated {p.get('evaluated_candidates')} exceeds cap {max_evals}")
 gens = p.get("generations") or []
-assert len(gens) >= 1, gens
+if len(gens) < 1:
+    problems.append("no generations recorded")
 for g in gens:
     sel = g.get("selection") or {}
     print("gen", g.get("generation"), "| champion:", g.get("champion_id"),
@@ -209,9 +225,15 @@ for g in gens:
           "| candidates:", g.get("candidate_ids"))
 champ = p.get("champion")
 print("champion:", json.dumps(champ, ensure_ascii=False) if champ else None)
+if champ is None:
+    print("NO_CHAMPION: search completed without a valid candidate — round A evolution layer yields no T_A; decision for next step escalates to the experiment doc.")
 ref = os.path.join(run_dir, "evolve", "champion.json")
 print("champion_ref:", ref if os.path.isfile(ref) else "(none)")
 print("archive_root:", p.get("archive_root"))
+if problems:
+    print("FATAL: incomplete evolve result:", "; ".join(problems))
+    sys.exit(1)
+print("POST-RUN CHECKS OK (complete search, champion=%s)" % ("yes" if champ else "null"))
 PY
 ls -la "$RUN_DIR/evolve/" || true
 step "round A evolution entry COMPLETE (mode=$MODE)"
