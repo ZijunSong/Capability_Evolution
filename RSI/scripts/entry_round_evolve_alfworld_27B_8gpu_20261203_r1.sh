@@ -132,6 +132,9 @@ assert suite["selection_role"] in ("search_dev", "search_dev_smoke"), suite["sel
 assert suite["evolution_role"] == "", "analysis pass must be OFF for the 144-episode budget"
 assert evo["policy_adapter"] == "runs/harnessopd_adv_alfworld_1ep27b_harnessopd_r1/train/export"
 assert evo["parent_bank"] == "banks/empty"
+# attempt-1 事故②: an M_F-voiced proposer degenerates (bare flat-file envelope,
+# §4.3 contract rejection 3/3) — the round A configs MUST propose in base voice.
+assert evo.get("proposer_policy") == "base", evo.get("proposer_policy")
 assert int(evo["max_generations"]) == 1
 assert int(evo["max_candidate_evaluations"]) == int(max_evals), evo["max_candidate_evaluations"]
 assert cfg["seed"] == 42, cfg["seed"]
