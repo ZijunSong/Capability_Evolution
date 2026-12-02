@@ -60,6 +60,21 @@ DATA_ROLES = (
     "confirm_w",
     "final_test",
     "transfer_test",
+    # Round plan 20261202 §2.2: the three FROZEN round panels, carved out of
+    # weight_dev (48/32/96, type-stratified, group-intact — frozen by
+    # rounds/panels.py into runs/round_20261202/panels/).  search_dev screens
+    # the A/B2 evolutions' candidates; decision_dev gates the A decision and
+    # each B round's post-pruning deployment check.  A manifest that declares
+    # them must carve them OUT of weight_dev (strict task/role repetition
+    # rules stay in force) — they are the same tasks re-homed, not a second
+    # copy.
+    "search_dev",
+    "probe_dev",
+    "decision_dev",
+    # Round smoke entrypoint only: the first 4 of the frozen search_dev 48,
+    # in the SMOKE manifest only (never co-declared with search_dev — the
+    # strict no-task-repetition rule would reject that manifest).
+    "search_dev_smoke",
 )
 
 

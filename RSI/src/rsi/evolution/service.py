@@ -42,7 +42,22 @@ def _build_proposer(cfg: CampaignConfig, policy: Any):
     raise ProtocolViolation(f"unknown proposer_mode {mode!r} (fixture mode is test-only)")
 
 
-def run_evolve(cfg: CampaignConfig, *, initial_bank_ref: str | None = None) -> dict[str, Any]:
+def run_evolve(
+    cfg: CampaignConfig,
+    *,
+    initial_bank_ref: str | None = None,
+    policy_adapter: str | None = None,
+    parent_bank: str | None = None,
+) -> dict[str, Any]:
+    """Run one evolution round on an EXPLICIT model+bank pair.
+
+    Round plan §6.5: evolution must explicitly receive the round-start model
+    adapter and the parent bank — the editor model is the round's parent
+    (A: ``M_F``; B2: the B1-accepted adapter), never an implicit default.
+    Resolution order: explicit argument > ``evolution.policy_adapter`` /
+    ``evolution.parent_bank`` config keys > the legacy ``initial_bank_ref``
+    CLI bank > the empty bank.
+    """
     evo = cfg.section("evolution")
     runs_root = cfg.resolve_path(str(cfg.section("execution").get("runs_root", "runs")))
     assert runs_root is not None
@@ -51,6 +66,21 @@ def run_evolve(cfg: CampaignConfig, *, initial_bank_ref: str | None = None) -> d
     archive = Archive(run_dir / "evolve" / "archive")
 
     policy = build_policy(cfg, device=os.environ.get("RSI_PROPOSER_DEVICE") or None)
+    _adapter_ref = policy_adapter or str(evo.get("policy_adapter", "") or "")
+    _adapter_info: dict[str, Any] = {}
+    if _adapter_ref:
+        from rsi.providers.factory import load_policy_adapter
+
+        # Round plan §6.5: the SAME adapter ref format feeds both round lines —
+        # training/service.py resolves relative init_adapter refs via
+        # cfg.resolve_path (config-relative); the evolution entry must match,
+        # or a ref like "runs/.../export" double-prefixes into runs/runs/.
+        from pathlib import Path as _Path
+
+        _ref_path = _Path(_adapter_ref)
+        if not _ref_path.is_absolute():
+            _ref_path = cfg.resolve_path(_adapter_ref)
+        _adapter_info = load_policy_adapter(policy, str(_ref_path), root=None)
     max_per_domain = evo.get("dev_panel_per_domain")
     selection_role = str(cfg.section("suite").get("selection_role", "harness_select"))
     # Panel parallelism: env override > execution.panel_workers > 1.
@@ -241,12 +271,20 @@ def run_evolve(cfg: CampaignConfig, *, initial_bank_ref: str | None = None) -> d
         known_ids.extend(t.task_id for t in provider.public_tasks("harness_select"))
         known_ids.extend(t.task_id for t in provider.public_tasks("work_train"))
 
-    initial_bank = load_bank_ref(initial_bank_ref) if initial_bank_ref else load_empty_bank()
+    _effective_bank_ref = initial_bank_ref or parent_bank or str(evo.get("parent_bank", "") or "") or None
+    initial_bank = load_bank_ref(_effective_bank_ref) if _effective_bank_ref else load_empty_bank()
+    # Round plan 20261202 §3.1: the A-line search is capped at 144 episodes —
+    # the separate analysis pass would re-roll the parent on a second panel
+    # and blow the cap.  An EMPTY suite.evolution_role disables the analysis
+    # runner (the packet still quotes REAL action/observation steps from the
+    # panel's per-task telemetry via _fragments_from_per_task).  Legacy
+    # configs keep their work_train analysis unchanged.
+    _analysis_role = str(cfg.section("suite").get("evolution_role", "work_train") or "").strip()
     search = EvolutionSearch(
         proposer=_build_proposer(cfg, policy),
         archive=archive,
         panel_runner=panel_runner,
-        analysis_runner=analysis_runner,
+        analysis_runner=analysis_runner if _analysis_role else None,
         packet_builder=build_packet,
         budgets=EvolutionBudgets(
             max_generations=int(evo.get("max_generations", 8)),
@@ -258,7 +296,7 @@ def run_evolve(cfg: CampaignConfig, *, initial_bank_ref: str | None = None) -> d
             # default while configs believed they had set 1.
             max_candidate_repairs=int(evo.get("max_candidate_repairs", 2)),
         ),
-        parent_bank_root=initial_bank.root if initial_bank_ref else None,
+        parent_bank_root=initial_bank.root if _effective_bank_ref else None,
         candidates_root=run_dir / "candidates",
         known_task_ids=known_ids,
         seed_mode=str(evo.get("seed_mode", "empty_each_round")),
@@ -267,6 +305,12 @@ def run_evolve(cfg: CampaignConfig, *, initial_bank_ref: str | None = None) -> d
     payload = result.to_json()
     payload["command"] = "evolve"
     payload["config_digest"] = cfg.digest()
+    # Round plan §6.5 provenance: WHICH model and parent bank this evolution
+    # ran on — the round pipeline reads these to lock the round manifest.
+    payload["policy_adapter"] = _adapter_info
+    payload["parent_bank_ref"] = _effective_bank_ref or ""
+    payload["parent_bank_digest"] = initial_bank.bank_digest
+    payload["editor_policy_digest"] = policy.policy_artifact.policy_id
     out = run_dir / "evolve" / "evolve_result.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False), "utf-8")
