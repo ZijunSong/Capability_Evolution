@@ -216,7 +216,15 @@ def judge_fn(candidate: dict, proposal: str, guided: bool) -> bool:
 
 
 def _is_trigger(candidate: dict) -> bool:
-    """Pure trigger check on the candidate's dumped events (no bank needed)."""
+    """Pure trigger check on the candidate's dumped events (no bank needed).
+
+    Same rules as the overlay template's capability_applies: an executed
+    click[buy now] denies trigger; ONLY the official done-page text
+    ("thank you for shopping", the terminal observation of a real purchase)
+    counts as an observation confirmation — generic "purchased"/"buy now"
+    words are false positives on item pages/review text (smoke t-ybpfw
+    misclassified 2/7 records through them).
+    """
     from rsi.contracts.action import action_from_json
 
     for e in candidate.get("events", []):
@@ -227,7 +235,7 @@ def _is_trigger(candidate: dict) -> bool:
         obs = e.get("observation")
         if obs:
             content = str(obs.get("content", "")).lower()
-            if "purchased" in content or "order placed" in content:
+            if "thank you for shopping" in content:
                 return False
     return True
 

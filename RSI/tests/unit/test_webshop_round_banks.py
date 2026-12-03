@@ -161,9 +161,14 @@ def test_overlay_trigger_pred_agrees_between_view_forms() -> None:
     assert mod.capability_applies(v) is False
     assert mod.capability_applies(d) is False, "dict-candidate form must agree (control)"
 
-    # secondary signal: an observation saying the purchase happened
-    obs_mark = _tool_event(1, "click", "buy now", "You have purchased the item.")
+    # secondary signal: ONLY the official done-page text confirms a purchase
+    # (generic "purchased" words are false positives on item/review pages —
+    # smoke t-ybpfw misclassified 2/7 records that way)
+    obs_mark = _tool_event(1, "click", "buy now", "Thank you for shopping with us!")
     assert mod.capability_applies(_view(obs_mark)) is False
+    assert mod.capability_applies(
+        _view(_tool_event(1, "click", "B0XXX", "I purchased this last year and it is great"))
+    ) is True, "review-text 'purchased' must NOT deny the trigger"
 
 
 def test_overlay_before_model_hints_trigger_only_and_never_vetoes() -> None:

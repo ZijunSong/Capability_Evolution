@@ -51,12 +51,16 @@ _FINISH_CLEAR_PENDING_GUIDANCE = (
     "product meets every instruction constraint."
 )
 
-# Observation text markers that confirm a completed purchase (secondary
-# signal; the primary one is an executed click[buy now]).
+# Observation text markers that confirm a completed purchase.  The ONLY
+# unambiguous source is the official done-page text (web_agent_site
+# done_page.html: "Thank you for shopping with us!") — a successful buy ends
+# the episode, so this text can only appear as the TERMINAL observation of a
+# real purchase.  Generic words like "purchased"/"buy now" are FALSE
+# POSITIVES on item pages and review text (smoke t-ybpfw proved it: 2/7
+# decision records were misclassified as controls by an item page containing
+# "Buy Now" button text).
 _PURCHASE_CONFIRMED_MARKERS = (
-    "purchased",
-    "order placed",
-    "buy now",
+    "thank you for shopping",
 )
 
 

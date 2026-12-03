@@ -110,7 +110,20 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 
 ### 迭代 6（2026-12-03 深夜，提交与发车）
 
-- 定向 add（repo 根=父目录，15 个文件）+ 提交；`__pycache__` 先清后加。
-- probe 烟测车提交（训练队列 2334，8 卡，priority 5，ROUND_PROBE_SMOKE=1：2 题、2/2/1 触发/对照/任务）。烟测绿→再发 formal 探针（32 题）→ 探针报告判读 → B1 训练发车。
+- 定向 add（repo 根=父目录，15 个文件）+ 提交 **3696b3f**（28 文件，+3531）；`__pycache__` 先清后加。
+- probe 烟测车首次提交被平台拒："描述信息不能超过 500 字符"——两个 submit 的 --description 压缩到 339/419 字符后重提（a4 线的同款平台坑，再次记入军规）。**烟测车 t-20261203231104-ybpfw 已起跑**（rsi-roundb-probe-smoke-webshop9b-8gpu-20261203-r1，23:11 建车即 running），日志=runs/round_20261203_webshop9b/probe/probe_entry.log。
+- git 并发教训（本仓库 JuiceFS 特性）：任何 git 命令（含只读 status/log）都慢且要 index.lock——提交期间禁止并发 git 调用，两次 128 都是自己的前台 status 抢锁所致，最终单写者后台提交成功。
+
+### 迭代 7（2026-12-04 凌晨，烟测车绿 + 假对照 bug 修复——烟测的价值实证）
+
+**烟测车 t-20261203231104-ybpfw succeed（755 秒）**：三阶段全绿，探针管线端到端贯通（counts good_plain=1/good_guided=2/bad_to_good=1/good_to_bad=1，smoke 规模数字不作判读）。
+
+**但烟测同时暴露了一个真 bug（这正是烟测的意义）**：2 集 smoke 出了 2 个对照候选——buy-now 执行即终局，购买确认态本该近乎不存在。取证：候选 #5 的历史里只有 `click[B004UB6HAC]`（打开商品页），其观测含 "Buy Now" 按钮文本 → 模板的观测标记 `_PURCHASE_CONFIRMED_MARKERS=("purchased","order placed","buy now")` 假阳性，把未购买视图误判成对照。**危害不止探针**：同一模块 `capability_applies` 就是训练 g_i 门——商品页/评论页文本（评论常含 "purchased"）会大面积误判，直接掐死 aux 信号。
+
+修复（官方链路取证：`web_agent_text_env.py:543` buy→`done()`→done_page.html "Thank you for shopping with us!"，done=True 即终局——真实购买观测之后不存在决策点）：
+1. 模板观测标记收窄为唯一无歧义的 done 页文本 `"thank you for shopping"`；主信号=已执行的 `click[buy now]` 不变。overlay digest → **e5caf6bb**（full/residual 不变）。
+2. `webshop_probe_sample_fn._is_trigger` 同步收窄（判分口径一致）。
+3. probe 入口烟测/正式产出根隔离（`probe_smoke/`）——原实现共用根，COLLECT 幂等跳过会让 formal 拿 2 题烟测候选集跑"正式探针"。
+4. 单测断言补"评论文本 purchased 不得否定触发"回归；全套件 248 绿。
 
 （后续迭代按时间追加）

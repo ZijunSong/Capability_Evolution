@@ -14,7 +14,7 @@ JOB_NAME="rsi-roundb-train-webshop9b-8gpu-20261203-r1${TAG}"
 test -f "${ENTRY}"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
-  --description "场景标签: MemQA-General-V5。项目: RSI HarnessOPD round B（WebShop round B — probe + partial internalization, Qwen3.5-9B）。实验目的: B1 部分内化训练——raw base（无 init_adapter）+ harness_plan（残差 rollout bank + overlay guided side, capability=finish_clear_pending），aux_weight=0.01 capability-gated，21 optimizer steps（8 ranks x 2 episodes/step, seed 17 pair-seed-17, lr 1e-5, batch_start 0；42-batch 冻结 schedule 前半段）。预估运行: 8 小时。预期产出: runs/round_b1_webshop9b_20261203_r1/train/{train_result.json,round_manifest.json,metrics_global.jsonl,export/,progress.json}，adapter 供 B2 续训与 decision_dev 验收。停止条件: pytest 门/config 断言/torchrun 非零 rc/健康检查（optimizer_steps_done==21、funnel_n_trigger>0、存在非零 aux 消费更新）任一失败即 FATAL；跑满 21 步或 zero-signal 连续 3 batch 由服务侧自动停止后收车。" \
+  --description "场景标签: MemQA-General-V5。项目: RSI round B WebShop 9B。目的: B1 部分内化——raw base+harness_plan(residual rollout bank+overlay guided, finish_clear_pending)，aux_weight 0.01 capability-gated，21 步(8卡×2局/步, seed17 pair-seed-17, lr 1e-5, 42批调度前段)。预估: 8h。产出: runs/round_b1_webshop9b_20261203_r1/train/ 全套(train_result/round_manifest/metrics/export adapter)。停止: pytest 门/config 断言/torchrun 非零 rc/健康检查(21 步、funnel>0、非零 aux 消费)任一失败即 FATAL。" \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \

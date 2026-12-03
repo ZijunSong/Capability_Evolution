@@ -46,6 +46,12 @@ export WEBSHOP_PROBE_OVERLAY_BANK="$RSI_ROOT/banks/webshop_round_20261203/round_
 export WEBSHOP_PROBE_RESIDUAL_BANK="$RSI_ROOT/banks/webshop_round_20261203/round_b1_residual"
 export WEBSHOP_PROBE_PANEL="$RSI_ROOT/data/splits/frozen_panels/round_webshop_20261203_panels.json"
 export WEBSHOP_PROBE_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/probe"
+# smoke artifacts MUST be isolated from formal ones: COLLECT's idempotency
+# skip keys on prefix_candidates.jsonl existing — a shared root would make
+# the FORMAL run skip collection and probe with the 2-episode smoke pool.
+if [ "${ROUND_PROBE_SMOKE:-0}" = "1" ]; then
+  export WEBSHOP_PROBE_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/probe_smoke"
+fi
 
 MAX_EPISODES="${ROUND_PROBE_MAX_EPISODES:-32}"
 N_TRIGGER=32; N_CONTROL=16; MIN_TASKS=8

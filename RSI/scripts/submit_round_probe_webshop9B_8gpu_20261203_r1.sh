@@ -19,7 +19,7 @@ esac
 test -f "${ENTRY}"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
-  --description "场景标签: MemQA-General-V5。项目: RSI HarnessOPD round B（WebShop round B — probe + partial internalization, Qwen3.5-9B）。实验目的: B1 训练前的 pre-decision 行为探针（plan §4.1）——冻结 round panels（search/probe/decision_dev）后在 probe_dev 面板上收集 decision-prefixes（seed 42, 32 episodes），再跑 plain/guided 首提议探针，产出 good_plain/good_guided/bad_to_good/good_to_bad 四元计数（--n-trigger 32 --n-control 16 --min-tasks 8；smoke 模式 2/2/1），判定 finish_clear_pending 能力是否值得 21 步部分内化训练。预估运行: 3 小时（smoke 模式约 20 分钟）。预期产出: runs/round_20261203_webshop9b/probe/{prefix_candidates.jsonl,probe_report.json,probe_entry.log} 与 data/splits/frozen_panels/round_webshop_20261203_panels.json。停止条件: 三阶段（PANEL/COLLECT/PROBE）任一非零 rc 即 FATAL 退出；探针报告正常落盘且打印 counts 后正常收车。" \
+  --description "场景标签: MemQA-General-V5。项目: RSI round B WebShop 9B。目的: B1 前行为探针(plan §4.1)——冻结面板→probe_dev 采决策前缀(seed42,32题)→plain/guided 首提议四元计数，判 finish_clear_pending 是否值得 21 步内化；smoke=2题。预估: 3h(smoke 20min)。产出: runs/round_20261203_webshop9b/probe/{prefix_candidates.jsonl,probe_report.json}+面板。停止: PANEL/COLLECT/PROBE 任一非零 rc 即 FATAL；报告落盘并打印 counts 后收车。" \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
