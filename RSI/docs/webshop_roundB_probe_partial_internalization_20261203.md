@@ -167,4 +167,24 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - 提交链：be26638（scout 五件套）→ 4a68c85（MERGE 范围修复+迭代 10）→ e759dd3（argparse 修复+迭代 11）。
 - **formal 发车**：64 题 × 8 分片（每分片 8 题，minimal bank，seed 42）。车号 **t-20261204011458-h9fjc**（rsi-roundb-scout-webshop9b-8gpu-20261204-r1，01:14 建）。预期：minimal 66% 未购买收尾先验 → 难集 ~40 题；产出 `webshop_probe_v2_hardset_20261204.json` 后按预登记规则决定 v2 探针车。
 
+### 迭代 13（2026-12-04 凌晨，formal scout 结果与先验剧烈矛盾——weight_dev 无 W1 行为池；口径取证后 v2 池重登记到 harness_select 全量普查）
+
+**formal scout t-20261204011458-h9fjc succeed（931 秒）：64/64 全部购买成功，ended_by_finish=0，budget_ended=0，537 个决策点零 finish 执行**。与先验（minimal 在 final_test 340/500 未购买收尾，seed 17）剧烈矛盾。
+
+**口径取证（排除测量 bug，逐项核实）**：
+1. **runtime 逐节对比**（B1 config vs 评测母本 rsi_webshop_react_9b_v3.yaml）：temperature 1.0/top_p（缺省=1.0）/max_actions 30/profile/context_policy/rng_streams **全 SAME**；两处 DIFF 仅是相对/绝对路径。
+2. **同 bank 同模型**：评测 minimal 臂 bank_digest=1beba6d6…=banks/empty，模型同为 Qwen3.5-9B。
+3. **scout 侧数据形态健康**：64 题决策数 3…29（中位 7，均值 8.39），与评测侧 minimal 未购买局决策分布（均值 8.8）同形——不是预算或循环差异。
+
+**结论：唯一活假设=任务分布**——W1 行为（未购买提前 finish）在 weight_dev 上不存在（64 minimal + 此前 32 residual episodes、合计 827 决策点零 finish），它住在别的池里。
+
+**行为池定位**：E1（runs/e1_webshop_9b_trace_r11 evolve_result.json）fitness 诊断的 failure_categories kind="finish" 各代计数 7,1,2,1,1,1、5 个唯一任务（g00821/g02742/g05013/g05234/g07863）——**全部属于 harness_select role，无一在 weight_dev**。split role 两两不相交已核实（harness_select ∩ final_test/weight_dev/work_train 全 =0），final_test 500 与 weight_dev 2153 也互斥。
+
+**v2 池重登记（先于重跑，四元规则逐字不变）**：
+1. **池迁 harness_select**（2181 题，与 final_test 不相交——参考评测集不碰，训练池洁净）。final_test 的 340 未购买清单只作旁证，不作池。
+2. **scout 升级为全量普查**（非抽样）：192 题固定哈希抽样的统计力不足（若难任务率 ~2%，P(<8 个难任务)≈85%）；全量普查一次给出无偏难任务率 + 完整难任务清单——**v2 探针池和 B1 训练调度重冻结都要用同一份清单**（B1 现 42 批调度源自 weight_dev 工作池，同样采不到触发态，训练信号会枯竭——调度重冻结延后到普查结果出来后按预登记原则公开决定）。
+3. 任务表 `webshop_scout_hsel_all_20261204.json`（digest 3ead8674，2181 题全 role，8 分片 273×5+272×3）；hardset 产物名将带 `_hsel`（weight_dev 的空 hardset 文件原样保留=分布事实的 formal 记录）。
+4. 入口/submit 参数化（ROUND_SCOUT_POOL=wdev|hsel；digest 断言改为"重算=存储"自洽校验，expected size 走 env）。
+5. v2 探针车照旧：难任务集上采 residual 前缀 → 四元计数 + `bad_to_good ≥ good_to_bad+2` 逐字不变。若 harness_select 上 residual 仍几乎不提议 finish → W1 如实否决。
+
 （后续迭代按时间追加）

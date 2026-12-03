@@ -29,14 +29,17 @@ MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-9B
 
 # ------------------------------------------------------- scout env (stage 4)
-export WEBSHOP_SCOUT_CONFIG="$RSI_ROOT/configs/round_20261202/webshop_9b_roundB1.yaml"
-export WEBSHOP_SCOUT_TASKS="$RSI_ROOT/data/splits/frozen_panels/webshop_scout64_20261204.json"
-export WEBSHOP_SCOUT_BANK="$RSI_ROOT/banks/empty"
-export WEBSHOP_SCOUT_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/scout"
-export WEBSHOP_SCOUT_HARDSET="$RSI_ROOT/data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json"
+# Task list / hardset / out-root are POOL-SPECIFIC: the submit wrapper injects
+# them via --env (ROUND_SCOUT_POOL=wdev|hsel); these defaults reproduce the
+# wdev frame and are overridden when the platform env carries explicit values.
+export WEBSHOP_SCOUT_CONFIG="${WEBSHOP_SCOUT_CONFIG:-$RSI_ROOT/configs/round_20261202/webshop_9b_roundB1.yaml}"
+export WEBSHOP_SCOUT_TASKS="${WEBSHOP_SCOUT_TASKS:-$RSI_ROOT/data/splits/frozen_panels/webshop_scout64_20261204.json}"
+export WEBSHOP_SCOUT_BANK="${WEBSHOP_SCOUT_BANK:-$RSI_ROOT/banks/empty}"
+export WEBSHOP_SCOUT_OUT_ROOT="${WEBSHOP_SCOUT_OUT_ROOT:-$RSI_ROOT/runs/round_20261203_webshop9b/scout}"
+export WEBSHOP_SCOUT_HARDSET="${WEBSHOP_SCOUT_HARDSET:-$RSI_ROOT/data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json}"
 if [ "${ROUND_SCOUT_SMOKE:-0}" = "1" ]; then
-  export WEBSHOP_SCOUT_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/scout_smoke"
-  export WEBSHOP_SCOUT_HARDSET="$RSI_ROOT/runs/round_20261203_webshop9b/scout_smoke/probe_v2_hardset_smoke.json"
+  export WEBSHOP_SCOUT_OUT_ROOT="${WEBSHOP_SCOUT_OUT_ROOT}_smoke"
+  export WEBSHOP_SCOUT_HARDSET="$WEBSHOP_SCOUT_OUT_ROOT/probe_v2_hardset_smoke.json"
 fi
 
 SEED=42
@@ -56,15 +59,20 @@ trap 'step "EXIT rc=$? line=$LINENO (round B scout webshop9b smoke=${ROUND_SCOUT
 [ -f "$WEBSHOP_SCOUT_TASKS" ] || { echo "FATAL: frozen scout task list missing: $WEBSHOP_SCOUT_TASKS (run scripts/freeze_webshop_scout_tasks.py first)"; exit 1; }
 [ -f "$WEBSHOP_SCOUT_BANK/manifest.json" ] || { echo "FATAL: minimal bank missing manifest.json: $WEBSHOP_SCOUT_BANK"; exit 1; }
 [ -f "$RSI_ROOT/scripts/collect_round_probe_prefixes.py" ] || { echo "FATAL: scripts/collect_round_probe_prefixes.py missing"; exit 1; }
-# scout task list digest + provenance assert (frozen artifact, not regenerable here)
-python3 - "$WEBSHOP_SCOUT_TASKS" <<'PY'
-import json, sys
-p = json.load(open(sys.argv[1]))
+# scout task list digest + provenance assert (frozen artifact, not regenerable here):
+# recompute the digest from the payload and require internal consistency; the
+# expected size comes from WEBSHOP_SCOUT_EXPECT_N (per-pool, set by submit).
+python3 - "$WEBSHOP_SCOUT_TASKS" "${ROUND_SCOUT_EXPECT_N:-64}" <<'PY'
+import hashlib, json, sys
+path, expect_n = sys.argv[1], int(sys.argv[2])
+p = json.load(open(path))
 assert p.get("schema") == "webshop_scout_tasks_v1", p.get("schema")
-assert p.get("digest", "").startswith("406a182f"), p.get("digest")
-assert p.get("n_tasks") == 64, p.get("n_tasks")
 assert p.get("excluded_panels") == ["probe_dev", "decision_dev", "search_dev"]
-print(f"  scout tasks ok: digest={p['digest'][:16]} n={p['n_tasks']} pool={p['pool_size']}")
+stored = p.pop("digest")
+recomputed = hashlib.sha256(json.dumps(p, sort_keys=True, default=str).encode()).hexdigest()
+assert stored == recomputed, f"scout task list digest mismatch: stored={stored[:16]} recomputed={recomputed[:16]}"
+assert p.get("n_tasks") == expect_n, f"n_tasks {p.get('n_tasks')} != expected {expect_n}"
+print(f"  scout tasks ok: digest={stored[:16]} role={p.get('scout_role')} n={p['n_tasks']} pool={p['pool_size']}")
 PY
 
 echo "== dep preflight (E1-webshop r12-proven block, copied verbatim from entry_round_probe_webshop9B_8gpu_20261203_r1.sh) =="

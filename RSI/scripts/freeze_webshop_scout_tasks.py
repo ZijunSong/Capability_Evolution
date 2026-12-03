@@ -36,6 +36,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     ap.add_argument("--panels", required=True, help="frozen round panels JSON")
+    ap.add_argument("--role", default="weight_dev",
+                    help="split role to scout (weight_dev | harness_select | ...)")
+    ap.add_argument("--hash-salt", default="scout20261204",
+                    help="fixed-hash salt; different pools use distinct salts")
     ap.add_argument("--n-tasks", type=int, default=64)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -45,7 +49,7 @@ def main() -> int:
 
     cfg = load_config(args.config)
     manifest = load_split_manifests(cfg)["webshop"]
-    weight_dev = set(manifest.role_tasks("weight_dev"))
+    weight_dev = set(manifest.role_tasks(args.role))
 
     panels = json.loads(Path(args.panels).read_text(encoding="utf-8"))
     reserved: set[str] = set()
@@ -70,7 +74,7 @@ def main() -> int:
         groups[gid] = sorted(groups[gid])
 
     picked: list[str] = []
-    for gid in sorted(groups, key=lambda g: _fixed_key("scout20261204:" + g)):
+    for gid in sorted(groups, key=lambda g: _fixed_key(args.hash_salt + ":" + g)):
         members = groups[gid]
         if len(picked) + len(members) > args.n_tasks and picked:
             continue
@@ -81,15 +85,17 @@ def main() -> int:
 
     payload = {
         "schema": "webshop_scout_tasks_v1",
-        "purpose": "probe v2 finish-prone scouting (minimal bank), pre-registered iteration 9",
+        "purpose": "probe v2 finish-prone scouting (minimal bank), pre-registered iteration 9/13",
         "source_manifest_digest": manifest.digest(),
+        "scout_role": args.role,
         "excluded_panels": ["probe_dev", "decision_dev", "search_dev"],
         "pool_size": len(pool),
         "task_ids": picked,
         "n_tasks": len(picked),
     }
     payload["digest"] = hashlib.sha256(
-        json.dumps({k: v for k, v in payload.items() if k != "digest"}, sort_keys=True).encode()
+        json.dumps({k: v for k, v in payload.items() if k != "digest"},
+                   sort_keys=True, default=str).encode()
     ).hexdigest()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
