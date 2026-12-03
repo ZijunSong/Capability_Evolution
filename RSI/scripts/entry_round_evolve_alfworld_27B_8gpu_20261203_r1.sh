@@ -18,6 +18,11 @@
 #     failure windows — the condition under which the E1 proposer complied)
 #   - selection panel = harness_select full (662; E1 actual: 8 candidate
 #     evals, 4 generations to plateau, champion in gen 0)
+#   - evidence contract = e1_salvage (timeline evidence 2026-12-03: E1 ran
+#     11-05 BEFORE the PR-04 contract existed (0c6830f, 11-07); its bare
+#     envelopes were coercion-salvaged with empty hypothesis — the contract
+#     rejects what round 1 accepted, so coherent round 2 requires salvage
+#     mode with provenance stamping)
 #
 # Modes (env ROUND_EVOLVE_MODE): formal | smoke
 #   smoke — 4-task search_dev_smoke panel, 1 candidate, short episodes;
@@ -139,6 +144,12 @@ assert evo["parent_bank"] == "banks/empty"
 # attempt-1 事故②: an M_F-voiced proposer degenerates (bare flat-file envelope,
 # §4.3 contract rejection 3/3) — the round A configs MUST propose in base voice.
 assert evo.get("proposer_policy") == "base", evo.get("proposer_policy")
+# r5 timeline evidence (2026-12-03): E1 ran 11-05, the PR-04 evidence contract
+# landed 11-07 — E1's bare envelopes were coercion-salvaged ungated.  The
+# E1-way configs MUST run e1_salvage (funnel salvage + provenance stamp) or a
+# coherent round 2 is impossible: the contract rejects the exact output shape
+# round 1 accepted (12/12 bare envelopes across 5 smoke cars).
+assert evo.get("evidence_contract") == "e1_salvage", evo.get("evidence_contract")
 assert int(evo["max_generations"]) in (1, 8)  # 8 = E1 way (formal); 1 = smoke
 assert int(evo["max_candidate_evaluations"]) == int(max_evals), evo["max_candidate_evaluations"]
 assert cfg["seed"] == 42, cfg["seed"]

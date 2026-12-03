@@ -73,6 +73,7 @@ evolution:
   confirm_required_for_opd: true
   policy_adapter: runs/harnessopd_adv_alfworld_1ep27b_harnessopd_r1/train/export
   parent_bank: banks/empty
+  evidence_contract: e1_salvage
 scoring:
   primary: appworld_strict_success
   auxiliary:

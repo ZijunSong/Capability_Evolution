@@ -12,7 +12,7 @@ recorded and fed back, never silently fabricated away.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -37,6 +37,37 @@ class EvolutionBudgets:
     max_candidate_evaluations: int = 16
     plateau_patience: int = 3
     max_candidate_repairs: int = 2
+
+
+EVIDENCE_CONTRACT_MODES = ("enforce", "e1_salvage")
+
+
+def stamped_e1_salvage_patch(patch: CandidatePatch, problems: Sequence[str]) -> CandidatePatch | None:
+    """E1-faithful salvage (2026-12-03 timeline evidence): E1 ran 11-05 19:53,
+    two days BEFORE the PR-04 evidence contract existed (0c6830f, 11-07
+    17:55) — its proposer's bare flat-file envelopes were coercion-salvaged
+    with an EMPTY hypothesis and evaluated with no prose gate at all.  Round
+    A's 5 smoke cars then showed 12/12 bare envelopes INCLUDING the
+    E1-identical protocol: the contract rejects the exact output shape round
+    1 accepted, so "enforce" cannot be the coherent-round-2 mode.
+
+    Salvage restores round 1's actual mechanism (funnel salvage, empirical
+    panel gate as the only quality filter) and stamps the relaxation on the
+    candidate so the champion bank carries honest provenance into training.
+    NOTHING is fabricated: hypothesis/evidence_refs stay exactly what the
+    model supplied.  Returns a NEW patch (CandidatePatch is frozen) or None
+    when manifest_patch is not a real component entry (no ``id``) — stamping
+    an empty dict would break ComponentManifest.from_json at materialize.
+    """
+    mp = patch.manifest_patch
+    if not (isinstance(mp, Mapping) and mp.get("id")):
+        return None
+    mp = dict(mp)
+    prov = dict(mp.get("provenance") or {})
+    prov.setdefault("evidence_contract", "e1_salvage")
+    prov.setdefault("salvage_problems", [str(p) for p in problems])
+    mp["provenance"] = prov
+    return _dc_replace(patch, manifest_patch=mp)
 
 
 @dataclass
@@ -115,6 +146,7 @@ class EvolutionSearch:
         baseline_scores: Mapping[str, Mapping[str, float]] | None = None,
         seed_mode: str = "empty_each_round",
         analysis_runner: Callable[[LoadedBank], Mapping[str, Any]] | None = None,
+        evidence_contract: str = "enforce",
     ):
         self.proposer = proposer
         self.archive = archive
@@ -132,6 +164,12 @@ class EvolutionSearch:
         self.candidates_root.mkdir(parents=True, exist_ok=True)
         self.known_task_ids = tuple(known_task_ids)
         self.seed_mode = seed_mode
+        if evidence_contract not in EVIDENCE_CONTRACT_MODES:
+            raise ValueError(
+                f"unknown evidence_contract mode {evidence_contract!r} "
+                f"(expected one of {EVIDENCE_CONTRACT_MODES})"
+            )
+        self.evidence_contract = evidence_contract
         self._baseline_scores = {d: dict(t) for d, t in (baseline_scores or {}).items()}
         self._history: list[dict[str, JSONValue]] = []
         self._evaluated = 0
@@ -442,16 +480,41 @@ class EvolutionSearch:
             hq = hypothesis_quality_problems(
                 getattr(patch, "hypothesis", ""), tuple(getattr(patch, "evidence_refs", ()) or ())
             )
-            if hq:
+            if hq and self.evidence_contract == "e1_salvage":
+                # E1-faithful relaxation (2026-12-03 timeline evidence): E1 ran
+                # 11-05, two days BEFORE this contract existed (0c6830f 11-07) —
+                # its proposer's bare flat-file envelopes were coercion-salvaged
+                # with an empty hypothesis and evaluated ungated.  Salvage
+                # restores round 1's actual mechanism: the empirical panel gate
+                # is the only quality filter, exactly as in E1.  Provenance is
+                # stamped on the candidate (nothing fabricated).
+                new_patch = stamped_e1_salvage_patch(patch, hq)
+                stamped = new_patch is not None
+                if stamped:
+                    patch = new_patch
+                self._history.append(
+                    {
+                        "generation": packet.generation,
+                        "event": "evidence_contract_salvaged",
+                        "problems": [str(p) for p in hq],
+                        "provenance_stamped": bool(stamped),
+                    }
+                )
+                print(
+                    f"[proposer] gen{packet.generation} attempt{_repair} evidence-contract "
+                    f"SALVAGED (e1_salvage mode, provenance="
+                    f"{'stamped' if stamped else 'history-only'}): " + "; ".join(hq),
+                    flush=True,
+                )
+            elif hq:
                 last_err = CandidateInvalid("evidence contract violated: " + "; ".join(hq))
-                # 2026-12-03 smoke r2 事故: an abstract restatement does not
-                # move the model — 3/3 attempts kept emitting bare flat-file
-                # envelopes (a DIFFERENT component name each time, so the
-                # generation itself was healthy).  The note must carry the
-                # LITERAL missing pieces: a full-envelope example and real
-                # task ids to copy from THIS packet's failure fragments.
-                # (E1's proposer complied only because its packet was rich;
-                # a thin packet needs the contract spelled out concretely.)
+                # 2026-12-03 smoke r2/r3 事故: abstract restatements and even
+                # literal task_id retry notes did not move the model — 12/12
+                # attempts across 5 cars emitted bare flat-file envelopes, and
+                # the 11-05-vs-11-07 timeline evidence showed E1 never faced
+                # this contract (its envelopes were coerced with empty
+                # hypothesis).  In enforce mode the note still carries the
+                # LITERAL missing pieces for models that CAN comply.
                 frag_ids = [f.task_id for f in packet.failure_fragments[:2] if getattr(f, "task_id", "")]
                 id_hint = ""
                 if frag_ids:

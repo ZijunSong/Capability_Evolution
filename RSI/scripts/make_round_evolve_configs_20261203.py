@@ -9,13 +9,23 @@
    时的实际状态 = 基座权重做提议者；M_F 口径已被三辆 smoke 车证实格式退化）
 
 其余全部与 E1 母配置一致：evolution_role=work_train（analysis pass ON，packet
-带真实失败窗口——E1 提议者合规的条件）、selection_role=harness_select 全面板、
+带真实失败证据）、selection_role=harness_select 全面板、
 max_generations=8、candidates_per_generation=2、max_candidate_evaluations=16、
 max_unique_full_evaluations=24、plateau_patience=3、seed_mode=empty_each_round、
 editable_scope=bank_only、archive_code_search。split_manifest 沿用轮次冻结面板
 （plan §2.2：search_dev/probe_dev/decision_dev 角色保留供下游，harness_select/
 work_train 任务集与 E1 完全一致）。seed 42（plan §2.2 轮次种子，协议不变量不受
 影响）。
+
+**证据契约时间线证据（2026-12-03，r5 双 attempt 0 候选后定性）**：E1 跑完于
+11-05 19:53（runs/e1_alfworld_27b_r5 mtime），PR-04 证据契约落地于 11-07
+17:55（0c6830f）——**E1 从未面对过契约**；coercion 漏斗（11-03 dc4b2c9）把它的
+裸 flat-file 信封打捞成 hypothesis="" 的合法候选直接评测。E1-way smoke r5 的
+两次 attempt 在 analysis ON + few-shot + base 口径下仍 12/12 裸信封被契约拒收
+——契约拒绝的正是第一轮接受过的输出形态。故 E1-way 配置同时设
+``evolution.evidence_contract: e1_salvage``（漏斗打捞 + provenance 盖章
+evidence_contract=e1_salvage/salvage_problems，不捏造任何字段，经验面板门=
+唯一质量过滤，与 E1 完全一致）；默认值 enforce 不变（其他线不受影响）。
 
 E1 实测画像（runs/e1_alfworld_27b_r5）：4 代 plateau 收敛、8 次候选评测、
 champion 首代产出 → 预算 ≈ parent 662 + analysis 664 + ≤16×662（E1 实际
@@ -68,6 +78,10 @@ def make_formal(mother: dict) -> dict:
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
     _set(cfg, ("evolution", "parent_bank"), "banks/empty")  # seed_mode empty_each_round
     _set(cfg, ("evolution", "proposer_policy"), "base")
+    # E1's actual mechanism (timeline evidence: contract landed 11-07, E1 ran
+    # 11-05) — funnel salvage with provenance stamp, panel gate as the only
+    # quality filter.  See the module docstring for the full evidence chain.
+    _set(cfg, ("evolution", "evidence_contract"), "e1_salvage")
     return cfg
 
 
@@ -88,6 +102,7 @@ def make_smoke(mother: dict) -> dict:
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
     _set(cfg, ("evolution", "parent_bank"), "banks/empty")
     _set(cfg, ("evolution", "proposer_policy"), "base")  # same rationale as formal
+    _set(cfg, ("evolution", "evidence_contract"), "e1_salvage")  # same rationale as formal
     # bound smoke wall time: 4 tasks x (parent + analysis + 1 candidate), short episodes
     _set(cfg, ("runtime", "max_actions"), 12)
     _set(cfg, ("runtime", "max_tool_calls"), 8)

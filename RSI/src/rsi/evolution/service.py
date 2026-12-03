@@ -315,6 +315,17 @@ def run_evolve(
     # panel's per-task telemetry via _fragments_from_per_task).  Legacy
     # configs keep their work_train analysis unchanged.
     _analysis_role = str(cfg.section("suite").get("evolution_role", "work_train") or "").strip()
+    # Evidence-contract mode (2026-12-03): "enforce" = PR-04 §4.3 prose gate
+    # rejects the candidate before materialization; "e1_salvage" = E1's
+    # actual 11-05 mechanism (the contract did not exist until 0c6830f on
+    # 11-07 — E1's bare envelopes were coercion-salvaged with an empty
+    # hypothesis and evaluated ungated).  Salvage stamps honest provenance
+    # on the candidate instead of fabricating fields.
+    evidence_contract_mode = str(evo.get("evidence_contract", "enforce") or "enforce").strip()
+    if evidence_contract_mode not in ("enforce", "e1_salvage"):
+        raise ValueError(
+            f"evolution.evidence_contract must be enforce|e1_salvage, got {evidence_contract_mode!r}"
+        )
     search = EvolutionSearch(
         proposer=_build_proposer(cfg, policy),
         archive=archive,
@@ -335,6 +346,7 @@ def run_evolve(
         candidates_root=run_dir / "candidates",
         known_task_ids=known_ids,
         seed_mode=str(evo.get("seed_mode", "empty_each_round")),
+        evidence_contract=evidence_contract_mode,
     )
     result = search.run()
     payload = result.to_json()
@@ -346,6 +358,7 @@ def run_evolve(
     payload["parent_bank_ref"] = _effective_bank_ref or ""
     payload["parent_bank_digest"] = initial_bank.bank_digest
     payload["editor_policy_digest"] = policy.policy_artifact.policy_id
+    payload["evidence_contract"] = evidence_contract_mode
     out = run_dir / "evolve" / "evolve_result.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False), "utf-8")
