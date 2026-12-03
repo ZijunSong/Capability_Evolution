@@ -1,0 +1,25 @@
+{
+  "schema_version": "rsi_bank_manifest_v1",
+  "bank_id": "webshop_round_b1_overlay",
+  "components": [
+    {
+      "id": "finish_owner_gate",
+      "entrypoint": "components.finish_owner_gate:WebshopFinishOwnerGate",
+      "files": [
+        "components/finish_owner_gate.py"
+      ],
+      "hook_order": 100,
+      "provenance": {
+        "round_tag": "round_b1_webshop9b_20261203",
+        "source_champion_digest": "a691cf12403ca2243c0a8d356f53c24da9e440639eb36559fd73f194e76b1700",
+        "capability_id": "finish_clear_pending",
+        "evidence": "seed17 formal eval: minimal 332/500 unpurchased-finish episode ends; champion deployment 311 finish-veto blocks, purchases 160->367 (+25.02pp)"
+      }
+    }
+  ],
+  "extra": {
+    "round_product": "webshop_round_b1_overlay",
+    "round_tag": "round_b1_webshop9b_20261203",
+    "compiled_scope": "hint-only overlay (before_model guidance, no veto duty)"
+  }
+}

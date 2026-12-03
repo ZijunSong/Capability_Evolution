@@ -21,11 +21,14 @@ def main() -> int:
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", default=str(RSI_ROOT / "data/splits/frozen_panels/round_20261202_panels.json"))
     ap.add_argument("--exclude", nargs="*", default=[])
+    ap.add_argument("--domain", default="alfworld")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     manifests = load_split_manifests(cfg)
-    payload = freeze_round_panels(manifests=manifests, out_path=args.out, exclude_task_ids=tuple(args.exclude))
+    payload = freeze_round_panels(
+        manifests=manifests, out_path=args.out, exclude_task_ids=tuple(args.exclude), domain=args.domain
+    )
     print(json.dumps({k: payload[k] for k in ("digest", "source_pool_size", "total_frozen_tasks", "group_intact")}, indent=2))
     for name, panel in payload["panels"].items():
         print(f"  {name}: n={panel['size']} groups={len(panel['groups'])}")

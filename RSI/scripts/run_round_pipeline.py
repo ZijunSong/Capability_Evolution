@@ -46,7 +46,9 @@ def cmd_freeze_panels(args) -> int:
     cfg = _load_cfg(args.config)
     manifests = load_split_manifests(cfg)
     out = Path(args.out) if args.out else ROUND_ROOT / "panels" / "round_20261202_panels.json"
-    payload = freeze_round_panels(manifests=manifests, out_path=out, exclude_task_ids=tuple(args.exclude or ()))
+    payload = freeze_round_panels(
+        manifests=manifests, out_path=out, exclude_task_ids=tuple(args.exclude or ()), domain=args.domain
+    )
     print(json.dumps({k: payload[k] for k in ("digest", "source_pool_size", "total_frozen_tasks")}, indent=2))
     for name, panel in payload["panels"].items():
         print(f"  {name}: n={panel['size']} groups={len(panel['groups'])} types={list(panel['type_counts'].items())[:4]}...")
@@ -156,7 +158,8 @@ def cmd_probe(args) -> int:
         return 2
 
     sys.path.insert(0, str(args.bank))
-    import importlib
+    import importlib.util  # noqa: F401  (importlib.util is a submodule; plain
+    # `import importlib` does NOT provide it — this crashed a real probe)
 
     spec = importlib.util.spec_from_file_location(
         "cap_probe", str(Path(args.bank) / "components" / "finish_owner_gate.py")
@@ -249,6 +252,7 @@ def main() -> int:
     p.add_argument("--config", required=True)
     p.add_argument("--out", default="")
     p.add_argument("--exclude", nargs="*", default=[])
+    p.add_argument("--domain", default="alfworld")
     p.set_defaults(fn=cmd_freeze_panels)
 
     p = sub.add_parser("export-schedule")

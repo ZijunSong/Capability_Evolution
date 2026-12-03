@@ -1,0 +1,116 @@
+# WebShop B 线：行为探针 + 部分内化（2026-12-03 开线）
+
+## 1. 一句话目的
+
+A 线（全量再迭代）在 WebShop 域已正式结题：12-03 两个 formal 车（o4fp2 9B / kalzl 27B）在 M_F 上重新进化，三代候选全部输给空 bank 基线（PLATEAU、合法无冠军）——**已训模型上没有剩余改进空间**。本线换一条路（计划文档 §4-§5 的 B 线）：回到**原始基座 M_0 + 第一代 champion bank**，用**决策前行为探针**选出 champion 里的一项可内化职责，把它的行为练进模型权重，然后**删掉运行时里对应的那段干预**再部署——回答"运行时 bank 的增益有多少能搬进权重、搬完后 harness 能剪多薄"。
+
+## 2. 为什么选 WebShop 9B
+
+| 事实 | 数字 | 出处 |
+|---|---|---|
+| 基座 M_0 挂 minimal（空 bank） | 成功率 22.82±1.86 | runs/eval_baseline_webshop_9b_20261125（job ckwo9，8 臂 formal） |
+| 基座 M_0 挂第一代 champion a691cf12 | 47.84±0.85（**+25.02pp，全 seed 正**） | 同上 |
+| 27B 挂它的 champion 0f84b107 | 仅 +0.59pp，**没有值得内化的东西** | runs/eval_baseline_webshop_27b_20261127 |
+| minimal 部署 500 题里 **332 题以"未购买就 finish"收尾（66.4%）** | champion 部署里 **311 次触发 finish 拦截**，购买数 160→367 | seed 17 评测轨迹逐题统计（12-03 本线开线时核） |
+
+结论：**champion 的 +25pp 几乎全部来自"过早 finish 拦截"这一件事**——基座模型三分之二的回合在没买任何东西时就提 finish 直接结束（reward=0），champion 的 before_finish veto 把它拦下来逼它继续购物。27B 没有可内化的运行时增益，所以本线只做 9B（8 卡），27B 不开线。
+
+## 3. 能力拆分（对齐计划 §4.2"按互斥决策范围拆"）
+
+第一代 champion（`runs/e1_webshop_9b_trace_r11/evolve/champion.json`，digest a691cf12，5 组件）的干预行为按决策范围分两族：
+
+| 能力 | 范围 | champion 里的实现 | B 线去向 |
+|---|---|---|---|
+| **W1 过早 finish 推迟**（capability_id=`finish_clear_pending`，与 ALFWorld 同名同语义） | 所有"公开历史里还没有确认购买成功"的状态下，推迟 finish | 5 个组件里全部 `before_finish` 拦截分支（completion_gate / verification_gate / context_tracker / loop_detector / stateful_completion_verifier） | **B1 内化对象** |
+| **W2 搜索循环转向** | 连续多次 search 没有购买交互时的策略提示 | loop_detector + stateful_completion_verifier 的 `before_model` 提示；context_tracker 的报错提示 | 留在 residual，B2 候选 |
+
+**W1 的三问检查（计划 §4.1）**：
+1. 决策前公开信息可判定？——触发条件="公开历史无购买成功信号"，纯公开视图可判。✓
+2. 有训练信号吗？——veto 本身不碰 next-token 分布（d_bank≡0 教训），所以转换成**决策前文本指导**（before_model 提示）做老师 guided 侧；探针实测 plain/guided 第一提议差异 + d_bank 非零断言。待测。
+3. 学完能删运行时吗？——删除范围明确（全部 before_finish 拦截→返回中立），剪除后在 decision_dev 复测。待测。
+
+## 4. 三件编译产物（banks/webshop_round_20261203/）
+
+| 产物 | 内容 | 用途 |
+|---|---|---|
+| `round_b1_full` | champion 原样（digest 不变） | 运行时基线（M_0+E_1），验收对照 |
+| `round_b1_residual` | champion 编译版：**5 个组件的全部 before_finish 分支中立化**（文件尾追加类方法替换块），两个 before_model 提示原样保留 | 学生 rollout bank（训练部署形态）+ 剪除后发布形态 R_1 |
+| `round_b1_overlay` | 单组件 `webshop_finish_owner_gate`（OWNER_MODE=overlay）：只在 capability_applies=True 时 before_model 注入 W1 指导文本，**无任何拦截职责** | 老师 guided 侧信号源（overlay bank） |
+
+W1 指导文本（overlay 注入，英文与 env doc 一致）："You have NOT completed a purchase yet. Do not finish the task. Continue with search/click: refine keywords, open item pages, check options and the price cap, and click 'buy now' only after confirming the item meets every instruction constraint."
+
+`capability_applies(view)` = 公开历史中不存在确认购买成功的事件（buy now 已执行且观测 ok，或观测含 purchased/order placed 类成功标记）。纯函数、只读公开视图、无 hidden state——与训练侧 g_i 门控同一模块级契约（`CAPABILITY_ID` + `capability_applies`，消费端 `opd/decision_scoring.py` 硬校验）。
+
+## 5. 探针（计划 §4.1）
+
+1. **面板**：WebShop 轮次面板从 weight_dev（2153 题，asin 分组）冻结 probe_dev 32 + decision_dev 96 + search_dev 48（B2 用）。与既有面板重叠记录在案、能排先排。
+2. **前缀采集**：M_0 基座 + residual bank 在 probe_dev 32 题上跑 episode（seed 42），每个决策点落盘：决策前公开视图（events[:public_event_end] 的 to_json）、学生原始 prompt token、采样动作 token。这些轨迹的采样动作=plain 侧提议（同 prompt 复用输出）。
+3. **探针执行**：`run_round_pipeline.py probe`（通用注入式）：触发前缀=capability_applies(view)=True（预计几乎全部决策点，购买后才有决策的状态在 WebShop 里几乎没有——**分母如实报告**）；对照前缀=购买已确认的状态（数量少也如实）。guided 侧=同视图+overlay 提示重渲染后同解码配置采第一条原始提议。判分：好=可解析的 search/click 继续动作；坏=finish 提议。产出 good_plain / good_guided / bad_to_good / good_to_bad 四元组。
+4. **选择规则**（计划 §4.1）：W1 有 311 次真实运行时干预实例；bad_to_good ≥ good_to_bad+2 且信号非纯格式变化（对齐训练侧 d_bank 断言）→ 排 B1。若探针否决，记录原因换 W2 或收线。
+
+## 6. B1 训练（21 步，部分内化）
+
+- 学生 rollout 挂 **residual bank**（剪除后的运行时形态，覆盖剪除后行为分布）；老师=冻结基座（B1 轮首=原始基座，空快照语义）；guided 侧只加 overlay 提示。损失 = `L_R + 0.01·L_H`，L_H 行级能力门控（`aux_capability_gated: true`），outcome 项 official、CISPO、action_mean 归一。
+- 配置 `configs/round_20261202/webshop_9b_roundB1.yaml`（母本 webshop_t3am_1epoch142.yaml + ALFWorld B1 差量）：seed 17、pair-seed-17、lr 1e-5（沿 WebShop 9B 母本）、8 卡 × 2 局/rank=16 局/步、21 步、checkpoint_every 5、调度=WebShop work_train 冻结 42 批清单的 0…20 段。
+- **预检与军规**：入口 STAGE 断言 d_bank 存在非零行（军规：训练 bank 必须在消费端口径实测非零）；`aux_weight` 键必须在配置里（WebShop 27B 死信号的教训）；漏斗 n_decisions→n_trigger→n_views_differ→n_valid_pairs→n_nonzero_trigger_pairs→n_aux_rows_used 从 rank0 metrics 读。
+
+## 7. 验收与对照（计划 §7）
+
+- 探针行为变化：同一 residual、同一固定前缀，训后 pre-veto 提议对比轮首——触发集上目标行为命中率 +10pp（32 触发前缀≈4 个净改善）为发布参考。
+- 部署验收：decision_dev 96 题，(M_0,E_1)=champion 部署 vs (M_1,R_1)=训后+剪除部署，差值 ≥ −2.0pp 且探针过关 → 发布 H_1=R_1；证据不足→保留职责并如实留档。
+- 终局对照：final_test 500 题 × 3 seeds（17/42/123），(M_2,H_2) vs M_F+min 全量内化（fresh 1ep adapter 的 final_test 参考评测需补一次）vs M_0+min。预登记 97.5% 双侧配对区间。
+
+## 8. 与 A 线的关系
+
+A 线 ALFWorld 两辆 formal（dk53w 27B / xiofa 9B）在轨不受影响。本线是 WebShop 域在 A 线"无剩余改进空间"结题后的**唯一后续路线**，共用同一套 B 线代码基础设施（harness_plan / frozen_round_start / 能力门控 / 探针机器，12-02 已实现、单测门 240 绿）；新增的只有 WebShop 域的三件编译产物、面板冻结、探针采集驱动、9B 入口与配置。
+
+## 9. 迭代记录（追加式）
+
+### 迭代 1（2026-12-03 晚，开线设计+产物实现）
+
+- 开线依据核验：round A WebShop 双臂 evolve_result.json 顶层 ok=False/stopped_reason=PLATEAU/champion=None；o4fp2 七候选、kalzl 六候选全部真实上面板输给 parent（tolerance=0.01）。
+- 能力选择实据：seed 17 评测轨迹统计——minimal 332/500 题以未购买 finish 收尾；champion 部署 311 次 finish 拦截、购买 160→367。W1 定为 B1 内化对象。
+- 实现清单：banks/webshop_round_20261203 三产物（builder + 行为烟测内嵌）、panels.py WebShop 域支持、探针采集驱动 `scripts/collect_round_probe_prefixes.py`、探针采样/判分模块 `scripts/webshop_probe_sample_fn.py`、B1 配置、9B 探针/训练入口、单测。
+- 资源：训练队列 47 卡空闲；本线全部任务 8 卡（9B）；A 线 dk53w(16)/xiofa(8) 在轨不受影响。
+- 更正：迭代 1 曾写"probe 子命令组件文件名参数化"——实际 cmd_probe **没有** `--component-file` 旗标，它硬编码读 `<overlay>/components/finish_owner_gate.py`。解法是把 WebShop overlay 组件编译为该文件名（id=finish_owner_gate），而不是改 cmd_probe（见迭代 2）。
+
+### 迭代 2（2026-12-03 深夜，入口脚本交付核验 + 四个合同修复）
+
+后台代理交付 4 个入口/提交脚本（probe/train 入口 + 两个 cml submit，平台旗标与已验证的 round-A evolve submit 逐旗标一致、OPENAI 占位行逐字节一致），其核验报告与实际代码逐条对照后修复/确认：
+
+1. **cmd_probe 组件文件名合同**（代理发现 1 + 我的核验）：cmd_probe 硬编码 `<bank>/components/finish_owner_gate.py` → WebShop overlay 改编译为 `finish_owner_gate.py`（builder/manifest/烟测同步），行为烟测加 dict-view 一致性断言，overlay digest 变为 4591f424（full=a691cf12、residual=eba4106e 不变）。
+2. **cmd_probe 的 `import importlib` bug**（我的 dry-run 抓到，预先存在）：`importlib.util` 是子模块，裸 `import importlib` 拿不到——真探针一跑就 AttributeError。已在 cmd_probe 修复。
+3. **prepare-launch 空 init_adapter**（代理发现 2）：B1 以"整个键缺席"表达无 init（与 ALFWorld B1 相同）；配置本来就没写该键，train 入口 grep 预检防线保留。
+4. **freeze-panels 的 --domain 透传**（代理发现 3，我在代理完成前已修）：两个 CLI 加 `--domain`（默认 alfworld 向后兼容）；probe 入口 PANEL 阶段补 `--domain webshop`。
+5. **dict 形态视图支持**（代理报告引发的设计核查）：`select_probe_prefixes` 用 `trigger_fn(c["view"])`，而 JSONL 候选的 view 是 dict——ALFWorld 模板的 capability_applies 对 dict 会把 history 读成空、**静默把对照判成触发**。WebShop 模板 capability_applies 改为鸭子类型双形态（PublicView 属性 / dict 键访问），collector 每条记录补 `"view": {task_id, events}`；`build_webshop_round_banks` 烟测断言两形态判定一致。
+6. **`actor_seed_namespace` 键**：train 入口断言它，而我的配置缺键（service 会默认 `pair-seed-{seed}`，功能等价）——按 ALFWorld B1 血统显式补 `pair-seed-17`。
+7. `actor_seed_namespace` 之外的入口断言全部对照配置实值核实（aux_weight 0.01、21 步、batch_start 0、eprps 2、lr 1e-5、frozen_round_start、harness_plan 双 bank、schedule 解析、ADV_BANK 禁令）。
+8. 代理核实的服务侧事实（采信并写入健康检查）：funnel 键=metrics_global.jsonl 顶层 `funnel_n_trigger/funnel_n_views_differ/funnel_n_nonzero_trigger_pairs`（service.py:1275-1292 rank0 独写），门后计数=`rl_metrics.n_aux_rows_used`；B1 身份=无 init_adapter+harness_plan 开（service.py:596-599），round_start_snapshot_digest=="empty"（451），--bank 必填且与 harness_plan.student_bank 摘要互锁。
+
+### 迭代 3（2026-12-03 深夜，面板+调度冻结、配置烟测、单测门）
+
+- WebShop 轮次面板冻结：`data/splits/frozen_panels/round_webshop_20261203_panels.json`，digest cb849340，source=weight_dev 2153，search_dev 48(42组)/probe_dev 32(30组)/decision_dev 96(91组)，group-intact。**与 round-A 旧 12+12 面板重叠=0**（weight_dev 本身对旧面板零重叠，无需排除项）。
+- 42 批 episode 调度导出：`data/schedules/round_webshop_20261203_42batch.jsonl`，672 槽 / 590 唯一任务 / 最多重复 4，B1 段=0…20。
+- B1 配置 `configs/round_20261202/webshop_9b_roundB1.yaml` load_config 烟测绿（harness_plan/aux 三键/batch_start/episode_schedule/teacher_sync/actor_seed_namespace 全部被 config.py 接受）。
+- 单测门：新增 `tests/unit/test_webshop_round_banks.py` 8 用例全绿（full digest 恒等、residual 五类中立、overlay 双形态一致+提示/不拦截合同+cmd_probe 文件名、panels webshop 域端到端）；**全 unit 套件 248 passed**。train 入口 pytest 门加入该文件（13→14 项）。
+- 无 GPU 端到端 dry-run：合成候选 jsonl 过 cmd_probe --dry 全链（选择器/触发判定/分母如实报告）——期间抓到修复 importlib bug（迭代 2 条目 2）。
+
+### 迭代 4（2026-12-03 深夜，探针对照组的结构性说明）
+
+WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**：buy now 执行即结束 episode，购买成功后几乎没有后续决策点。探针的 control 半区预计接近 0/16（denominator_note 如实落盘，不是失败）；四元计数实际只由 trigger 半区承载，min-tasks=8 由触发任务覆盖。这与 ALFWorld 探针的"对照=成功完成态"结构不同，记录为 WebShop 域偏差，不影响选择规则（bad_to_good ≥ good_to_bad+2 仍在 trigger 集上计算）。
+
+### 迭代 5（2026-12-03 深夜，探针 plain/guided 组成对齐训练口径——恒等断言抢救）
+
+读 `decision_scoring.py` 源码定位训练对的确切组成：**plain = raw 视图 + 学生 rollout bank（B1=residual，230-233 行），guided = raw 视图 + overlay（266-269 行，overlay 不叠在 residual 之上）**。两个后果：
+
+1. 探针 sample_fn 的 plain 侧原实现用空 bank 重建——凡 residual 的 W2 提示（loop/error）在某决策点触发过的记录，重建 prompt 少提示文本 → 恒等断言必炸（`student_prompt_mismatch` 同款）。改为 plain 侧应用 residual bank（`WEBSHOP_PROBE_RESIDUAL_BANK`，probe 入口已导出），与训练侧 `_apply_bank_to_view(view, plain_bank, ...)` 同口径同合同（243-258 行的 student_prompt 恒等契约）。
+2. guided 侧曾误写"residual+overlay 两段叠加"——训练实际是 overlay 直接上 raw 视图。已改回 overlay-only，保证探针测的组成与训练 d_bank 的组成逐字节一致（探针才有资格预测训练信号）。
+
+`_EmptyBankHolder` 随之删除；docstring 同步写死双半侧口径。
+
+### 迭代 6（2026-12-03 深夜，提交与发车）
+
+- 定向 add（repo 根=父目录，15 个文件）+ 提交；`__pycache__` 先清后加。
+- probe 烟测车提交（训练队列 2334，8 卡，priority 5，ROUND_PROBE_SMOKE=1：2 题、2/2/1 触发/对照/任务）。烟测绿→再发 formal 探针（32 题）→ 探针报告判读 → B1 训练发车。
+
+（后续迭代按时间追加）

@@ -45,6 +45,21 @@ def alfworld_task_type(task_id: str) -> str:
     return "other:" + task_id.rsplit("/", 1)[-1].split("-")[0]
 
 
+def webshop_task_type(task_id: str) -> str:
+    """Stratification key for WebShop task ids.
+
+    WebShop has no task templates — the split manifest already groups tasks
+    by asin family (``webshop:B00004RDMR`` → its goal ids), and family
+    integrity across panels is enforced by the group machinery itself.  The
+    stratification key is therefore the constant ``"webshop"`` (proportional
+    allocation degenerates to fixed-hash order over groups).
+    """
+    return "webshop"
+
+
+_TASK_TYPE_BY_DOMAIN = {"alfworld": alfworld_task_type, "webshop": webshop_task_type}
+
+
 def _fixed_key(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -92,7 +107,8 @@ def freeze_round_panels(
 
     # overlap accounting against existing panel artifacts is done by the
     # CALLER (it knows which artifacts exist); here we record what we saw.
-    type_of = {t: alfworld_task_type(t) for gid, members in groups.items() for t in members}
+    _type_fn = _TASK_TYPE_BY_DOMAIN.get(domain, alfworld_task_type)
+    type_of = {t: _type_fn(t) for gid, members in groups.items() for t in members}
     type_counts = Counter(type_of.values())
 
     # fixed-hash group order; stratification walks the order and fills each
