@@ -196,3 +196,61 @@ def _packet():
         candidate_history=(),
         budgets={},
     )
+
+
+# ---- few-shot worked example (round A smoke x3 escalation) ------------------
+
+
+def _packet_with_failure():
+    from rsi.evolution.diagnosis import FailureCategory, GenerationDiagnosis  # noqa: PLC0415
+    from rsi.evolution.packet import EvolutionPacket, TraceFragment  # noqa: PLC0415
+
+    return EvolutionPacket(
+        generation=0,
+        policy_digest="toy-policy",
+        parent_bank_digest="deadbeef",
+        parent_files={},
+        baseline_scores={},
+        parent_scores={},
+        paired_summary={},
+        failure_fragments=(
+            TraceFragment(
+                task_id="alfworld:train/json_2.1.1/train/look_at_obj_in_light-CD-None-DeskLamp-324/trial_T20190907_230854_854662",
+                outcome="fail",
+                events_text="...",
+                decisions=3,
+                error_kind="budget_tools",
+            ),
+        ),
+        success_summaries=(),
+        diagnosis=GenerationDiagnosis(
+            generation=0,
+            failure_categories=(FailureCategory(kind="budget_tools", count=1),),
+            success_sample_task_ids=(),
+            regression_task_ids=(),
+            trigger_stats={},
+            cost_stats={},
+        ),
+        candidate_history=(),
+        budgets={},
+    )
+
+
+def test_prompt_carries_packet_grounded_worked_example() -> None:
+    from rsi.evolution.proposer import render_proposer_prompt  # noqa: PLC0415
+
+    prompt = render_proposer_prompt(_packet_with_failure())
+    assert "WORKED EXAMPLE" in prompt
+    # the evidence_ref slot must carry THIS packet's real failure task_id so a
+    # verbatim copy is already contract-compliant (no fictional refs)
+    assert "alfworld:train/json_2.1.1/train/look_at_obj_in_light-CD-None-DeskLamp-324/trial_T20190907_230854_854662" in prompt
+    assert "budget_tools because" in prompt
+    assert '"parent_bank_digest": "deadbeef"' in prompt
+
+
+def test_worked_example_falls_back_without_failures() -> None:
+    from rsi.evolution.proposer import render_proposer_prompt  # noqa: PLC0415
+
+    prompt = render_proposer_prompt(_packet())
+    assert "WORKED EXAMPLE" in prompt
+    assert "<copy a failure task_id from the packet>" in prompt

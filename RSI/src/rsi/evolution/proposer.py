@@ -71,6 +71,64 @@ HARD REQUIREMENTS:
 """
 
 
+def _worked_example_block(packet: Any) -> str:
+    """A packet-grounded WORKED EXAMPLE of a complete compliant envelope.
+
+    Round-A smoke x3 (2026-12-03): schema restatement + concrete retry notes
+    still left 9/9 self-proposer attempts emitting bare flat-file envelopes.
+    Few-shot beats schema: models copy a complete example far more reliably
+    than they follow a field list.  The example is GROUNDED IN THIS PACKET —
+    the evidence_ref slot is filled with a REAL failure task_id (so copying
+    it verbatim is already contract-compliant) and the failure-kind phrase
+    with the packet's dominant category (so the mechanism sentence reads as
+    a plausible completion, not an off-packet fiction).
+    """
+    dominant = ""
+    frag_id = ""
+    try:
+        cats = tuple(getattr(packet.diagnosis, "failure_categories", ()) or ())
+        if cats:
+            dominant = str(getattr(cats[0], "kind", "") or "")
+        frags = tuple(getattr(packet, "failure_fragments", ()) or ())
+        if frags:
+            frag_id = str(getattr(frags[0], "task_id", "") or "")
+    except Exception:  # noqa: BLE001 — the example is guidance; never crash the prompt
+        pass
+    kind = dominant or "<failure kind from the diagnosis>"
+    ref = frag_id or "<copy a failure task_id from the packet>"
+    digest = str(getattr(packet, "parent_bank_digest", "") or "<parent_bank_digest from the packet>")
+    return (
+        "\n\n=== WORKED EXAMPLE (emit YOUR OWN values in exactly this shape) ===\n"
+        "{\n"
+        f'  "parent_bank_digest": "{digest}",\n'
+        '  "operation": "add",\n'
+        f'  "hypothesis": "Tasks fail with {kind} because the actor repeats budget-consuming '
+        'actions without tracking their cost; a before_model component that keeps a tool-call '
+        'counter in private state and appends a targeted guidance note once the count crosses '
+        'half the remaining budget converts those failures into finishes. Triggers on every '
+        'before_model with a non-empty remaining_action_budget; expected change: fewer '
+        f'{kind} terminations; possible regression: over-cautious early finishes.",\n'
+        '  "files": [{"path": "components/my_component.py", "content": "<FULL runnable python source>"}],\n'
+        '  "delete_paths": [],\n'
+        '  "manifest_patch": {\n'
+        '    "id": "my_component", "version": "1",\n'
+        '    "files": ["components/my_component.py"],\n'
+        '    "entrypoint": "components.my_component:MyComponent",\n'
+        '    "depends_on": [], "conflicts_with": [], "hook_order": 100,\n'
+        '    "required_capabilities": [], "state_schema": {}, "resource_caps": {},\n'
+        '    "provenance": {}, "alignment_hints": {}, "kind": "decision_hook"\n'
+        "  },\n"
+        '  "alignment_hints": {},\n'
+        f'  "evidence_refs": ["{ref}"],\n'
+        '  "expected_cost_change": {},\n'
+        '  "self_checks": []\n'
+        "}\n"
+        "Replace the example's mechanism/code with YOUR OWN analysis, but keep EVERY "
+        "top-level key and copy the evidence_refs task_id VERBATIM from this packet's "
+        "failure fragments."
+    )
+
+
 def render_proposer_prompt(
     packet: EvolutionPacket,
     template: str | None = None,
@@ -122,6 +180,7 @@ def render_proposer_prompt(
         '  "expected_cost_change": {}, "self_checks": []\n'
         "}\n"
         "Respond with a single JSON object for the CandidatePatch now."
+        + _worked_example_block(packet)
     )
     return (
         tpl
