@@ -161,4 +161,10 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - 教训：扩参时 required 参数的"被覆盖"必须同步降级为可选——`--help` 只显示用法不显示 required 失败，烟测/本地 dry-run 要跑**真实参数组合**的 parse 层，不是只看 --help。
 - 修复与文档提交后重提 smoke（r2 tag）。
 
+### 迭代 12（2026-12-04 凌晨，scout 烟测 r2 绿 + formal 发车）
+
+- **scout smoke r2 t-20261204010108-tauoh succeed（746 秒）**：8 分片 × 1 GPU 全并行贯通（每卡一个采集进程，八卡并行规范落地），8/8 episode 完成（均值 9.12 决策），MERGE 合并 8 行 summary + hardset 冻结产物落盘。smoke 8 题全部购买成功（难集=0，**smoke 规模数字不作判读**——冻结表前 8 题恰是易任务）；管线机制（分片切片/逐卡并行/summary/合并/冻结）全链验证完毕。
+- 提交链：be26638（scout 五件套）→ 4a68c85（MERGE 范围修复+迭代 10）→ e759dd3（argparse 修复+迭代 11）。
+- **formal 发车**：64 题 × 8 分片（每分片 8 题，minimal bank，seed 42）。车号 **t-20261204011458-h9fjc**（rsi-roundb-scout-webshop9b-8gpu-20261204-r1，01:14 建）。预期：minimal 66% 未购买收尾先验 → 难集 ~40 题；产出 `webshop_probe_v2_hardset_20261204.json` 后按预登记规则决定 v2 探针车。
+
 （后续迭代按时间追加）
