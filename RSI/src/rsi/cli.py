@@ -99,6 +99,18 @@ def cmd_probe_opd(args: argparse.Namespace) -> int:
 
 
 def cmd_train(args: argparse.Namespace) -> int:
+    import os as _os
+
+    if _os.environ.get("RSI_DETERMINISTIC") == "1":
+        # F12 (E1 detprobe): bit-reproducible training bundle, OFF by default.
+        # The cuBLAS workspace pin must precede the first cuBLAS handle
+        # creation; cudnn autotune must not pick algorithms by timing (the
+        # selection itself is nondeterministic run-to-run). Attention
+        # implementation is switched separately via RSI_ATTN_IMPL (tiny_hf).
+        _os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        import torch as _torch
+
+        _torch.backends.cudnn.benchmark = False
     from rsi.training.service import run_train
 
     cfg = _load_cfg(args)

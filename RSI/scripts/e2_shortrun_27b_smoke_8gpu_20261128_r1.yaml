@@ -1,0 +1,59 @@
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# E2 27B shortrun SMOKE. JuiceFS-hardened shell: copy entry\n# + dep chain to /tmp (cmp\
+    \ byte-verified, sentinel-checked, HARD-FAIL\n# on sentinel failure — no silent fall-through).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    _STAGE_OK=0\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_shortrun_8gpu_27B_20261128_r1.sh\" /tmp/_entry.sh\
+    \ 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_shortrun_8gpu_27B_20261128_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2 27B shortrun END\" /tmp/_entry.sh \\\n \
+    \    && grep -qF \"alfworld_bank_adv_v1_27b\" /tmp/_entry.sh \\\n     && grep -qF \"RSI_PANEL_WORKERS\" /tmp/_entry.sh\
+    \ \\\n     && grep -qF \"shadow-removed\" /tmp/_deps_alf.sh \\\n     && grep -qF \"triton==3.8.0\" /tmp/_deps_alf.sh \\\
+    \n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then _STAGE_OK=1; break; fi\n  sleep 3\ndone\nif [ \"$_STAGE_OK\"\
+    \ != \"1\" ]; then\n  echo \"FATAL: staging sentinel check failed after 5 tries — JuiceFS copy stale or scripts drifted\"\
+    \n  exit 1\nfi\nmkdir -p /tmp/rsi_e2_27b_shortrun_scripts\ncp -f /tmp/_deps_alf.sh /tmp/rsi_e2_27b_shortrun_scripts/_deps_alfworld_chain.sh\n\
+    export RSI_SHORTRUN_SMOKE=1\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun
+jobName: rsi-e2-shortrun-27b-smoke-8gpu-20261128-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：计划§6.3.4 27B 短跑的烟测（SMOKE 模式，2 batch×2 臂 + 12 题面板
+  4 臂评测 + verifier），先烟测后正式。A0(aux=0 空 bank) vs A2(aux=0.05 转换 bank alfworld_bank_adv_v1_27b，u2eqk formal 信号已验证)；8 并行 worker
+  评测+缓存预热（修 9B E2 串行评测教训）。产出 e2_27b_shortrun_smoke_verdict.json。verdict ok 或任一 stage FATAL 即停。预估 2-3 小时；不通过则不排正式。

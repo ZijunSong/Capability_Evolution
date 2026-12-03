@@ -1,0 +1,54 @@
+jobName: rsi-e2-m2-smoke-8gpu-20261129-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E2-M2 家族条件化 λ 的烟测（预注册 docs/e2_m2_family_conditional_lambda_20261129.md）：2
+  batch 训练 + 12 题面板双臂评测 + 全套 verifier 实跑 + 机制点火检查（仅 two_obj 行点火）。判定看管线全绿+训练侧检查，12 题门禁数值天然噪严需人工判读；verdict 写 runs/e2_m2_smoke_verdict.json。~45min。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy entry + dep chain to /tmp (cmp byte-verified,\n# sentinel-checked,\
+    \ 5 retries) and exec the LOCAL copy (r2-proven pattern).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    for _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_m2_8gpu_20261129_r1.sh\" /tmp/_entry.sh 2>/dev/null\n  cp -f\
+    \ \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_m2_8gpu_20261129_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2 m2 END\" /tmp/_entry.sh \\\n     && grep\
+    \ -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_e2_m2_scripts\ncp -f\
+    \ /tmp/_deps_alf.sh /tmp/rsi_e2_m2_scripts/_deps_alfworld_chain.sh\nexport E2_M2_MODE=smoke\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

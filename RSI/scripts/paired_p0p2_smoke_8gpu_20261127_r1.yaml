@@ -1,0 +1,65 @@
+jobName: rsi-paired-p0p2-smoke-8gpu-20261127-r1
+description: '场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。实验目的：P0/P1/P2 配对修复链烟测——pytest 门禁（新增边界/配对评分/种子命名空间/冻结teacher/两项损失回归 + 计划§7.1 既有三件套）→ A2 臂（真 bank alfworld_bank_adv_v1，d_bank 应非零）→ A1 臂（空 bank，d_bank≡0 且 aux_loss≡0）各 3 个 rollout batch，episode plan/namespace 配对校验，产出 smoke_verdict.json。验收：pytest 全绿、两臂 train_result ok、A2 有真实 bank 信号、A1 辅助项恒零。停止条件：verdict ok 或任一 stage FATAL。前置：本轮 P0-P2 代码修复 + 18 个本地单测通过。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # P0/P1/P2 paired-scoring SMOKE. JuiceFS-hardened shell: copy entry +
+        # dep chain to /tmp (cmp byte-verified, sentinel-checked, 5 retries)
+        # and exec the LOCAL copy.
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_paired_p0p2_smoke_8gpu_20261127_r1.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_paired_p0p2_smoke_8gpu_20261127_r1.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "paired p0p2 smoke END" /tmp/_entry.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh; then break; fi
+          sleep 3
+        done
+        mkdir -p /tmp/rsi_paired_smoke_scripts
+        cp -f /tmp/_deps_alf.sh /tmp/rsi_paired_smoke_scripts/_deps_alfworld_chain.sh
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+      elastic: false
+      preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 5
+    policySets:
+        - JobFailed
+diagOptions:
+    - name: HangDetection
+      enable: false
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

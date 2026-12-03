@@ -86,12 +86,20 @@ from transformers.models import qwen3_5  # noqa: F401
 pip("flash-linear-attention==0.6.0", limit=600)
 # ALFWorld r4/r5 postmortem carried over: the node's triton lands in the
 # [3.4, 3.7.1) Hopper bad range and image-baked 3.6.0 shadows a pip upgrade —
-# pin 3.8.0 AND install tilelang (fla's recommended gated-kernel path).
+# pin 3.8.0 (fla's Hopper guard allows >=3.7.1).
+# 20261128 spvy7 + oowzq postmortems: the e2line shadow-removal block DOES NOT
+# BELONG HERE — the mid-chain `--ignore-installed` big block (engine deps +
+# torch==2.10.0 re-pin, see "torch==2.10.0", "torchvision==0.25.0" below)
+# makes pip REINSTALL triton==3.6.0 as torch's exact-pinned dependency,
+# resurrecting the shadow AFTER any early removal (oowzq proof: shadow
+# removed 12:11:12, probe still saw 3.6.0 at the same path 12:17:01). The
+# canonical shadow-removal + fresh-install + tilelang-absence gate therefore
+# lives at CHAIN END, after the LAST pip call that can touch triton (see the
+# final ABI probe at the bottom). tilelang itself stays disabled by design
+# for the 27B line: HV=48 is a model property (legh5/4ddzx/5gpao — every
+# installable tilelang dies at cuModuleLoadData on the fla
+# gated_delta_rule BACKWARD), and the entry exports FLA_TILELANG=0.
 pip("triton==3.8.0", limit=900)
-# 19:55 postmortem root cause: unpinned tilelang dragged torch to
-# 2.13.0+cu130. --no-deps stops it from touching the torch pin; its
-# import-time deps are installed explicitly in the same spirit.
-pip("--no-deps", "tilelang", limit=900)
 # 22:47 slave98 + 01:46 pjrzv postmortem (fix-LOCATION bug, see
 # _deps_alfworld_chain.sh for the full resolver-dance analysis): tilelang's
 # nvrtc adapter needs cuda-bindings aligned with the image's cuda-python
@@ -111,35 +119,13 @@ if _vcba.returncode != 0:
     import sys as _s
     _s.exit("[FATAL] cuda.bindings ABI still broken right after install — "
             "check the printed module path for a shadowing site-dir")
-# 20261125 uhlwm postmortem (t-20261125080857, 12:00:45): tilelang 0.1.15's
-# runtime deps are NOT installed on a fresh pod — the end-of-chain
-# `import tilelang` probe died with `ModuleNotFoundError: No module named
-# 'tvm_ffi'` (tilelang vendors tvm under 3rdparty/ and that import goes
-# through the apache-tvm-ffi shim). The 11-24 22:52 "全链首通" ran on the
-# 4tdfb PERSISTENT container where earlier manual rounds had already laid
-# these down — a fresh pod starts clean and needs all three explicitly.
-# Dev-box 4-GPU smoke (12:12, rc=0) proved this exact set: apache-tvm-ffi
-# ==0.1.12 is the tilelang-required <0.1.13 pin, torch-c-dlpack-ext and
-# z3-solver(<4.15.5) close the remaining two resolver complaints.
-# 14:58 yxe6w postmortem (alfworld twin, 15:10 root-cause re-audit): on the
-# vllm 0.29.0 image the pre-baked apache-tvm-ffi is 0.1.11 (vllm pins it
-# exactly; tilelang 0.1.12 + tokenspeed-mla pre-bake against it) and
-# OVERWRITING it with 0.1.12 SIGABRTs the first fla import (tvm::ffi native
-# registry double-init). r1b (23:11, no ffi upgrade) PASSED on the same
-# image — probe-first: skip the trio whenever tilelang already imports.
-# pip("tvm") dropped: PyPI `tvm` 1.0.0 is a FINANCE package (bin/tvm only);
-# tilelang uses its vendored tvm (dev box: tvm spec None, vendored import OK).
-_vtl0 = subprocess.run([sys.executable, "-c",
-    "import tilelang; print('tilelang preinstalled ok')"],
-    capture_output=True, text=True, timeout=180)
-if _vtl0.returncode == 0:
-    print("tilelang probe:", _vtl0.stdout.strip(), flush=True)
-    print("SKIP apache-tvm-ffi/torch-c-dlpack-ext/z3-solver/tvm installs "
-          "(image-native tvm stack present — yxe6w postmortem)", flush=True)
-else:
-    print("tilelang probe failed:", (_vtl0.stderr or _vtl0.stdout).strip()[-200:], flush=True)
-    pip("apache-tvm-ffi==0.1.12", "torch-c-dlpack-ext", "z3-solver>=4.13.0,<4.15.5", limit=600)
-    pip("ml_dtypes", "cloudpickle", limit=600)
+# 20261125 uhlwm + 14:58 yxe6w postmortems: the apache-tvm-ffi /
+# torch-c-dlpack-ext / z3-solver trio existed ONLY to satisfy `import
+# tilelang` on bare pods (and the ffi upgrade itself SIGABRT'd fla on this
+# image family — yxe6w). 20261128 spvy7: tilelang is DISABLED by design for
+# the 27B line (see the shadow-removal block above) — the trio would be both
+# pointless and dangerous (it could make tilelang importable again). Kept
+# here as history only; skipped entirely.
 pip("accelerate", limit=300)  # tiny_hf low_cpu_mem_usage streaming loader
 # 20:02 postmortem (webshop_t2am round-6, 4tdfb): the image bakes torchvision
 # 0.28.0+cu130 (compiled against torch 2.13). After the big block re-pins
@@ -539,14 +525,68 @@ _vi = subprocess.run([sys.executable, "-c",
 print((_vi.stdout or _vi.stderr[-300:]).strip(), flush=True)
 if _vi.returncode != 0:
     sys.exit("[FATAL] WebAgentTextEnv import still broken (rollouts would infra-fail)")
-# final ABI probe (the ==13.3.1 alignment itself happens right after tilelang,
-# BEFORE the fla probe — see the top-of-chain postmortem for why location
-# matters; this is just the end-of-chain re-verification)
+# ============ CANONICAL e2line BLOCK (20261128 spvy7/oowzq) ============
+# Placed AFTER the last pip call that can touch triton: the mid-chain
+# --ignore-installed big block reinstalls triton==3.6.0 as torch 2.10.0's
+# exact-pinned dependency (oowzq proof: shadow removed 12:11:12, 3.6.0 back
+# at the same path by 12:17:01). From here on there are NO pip calls, so the
+# end state below is what the entry's STAGE 3.5 tripwire will see:
+#   - every triton*/tilelang* dir renamed away (EXDEV rmtree fallback)
+#   - fresh triton==3.8.0 (fla's Hopper guard allows >=3.7.1)
+#   - tilelang unimportable -> fla's dispatcher falls through to TRITON
+#     (27B HV=48: every tilelang dies at cuModuleLoadData, legh5/4ddzx/5gpao)
+for _sd in sorted(set(_siteh.getsitepackages() + ["/usr/local/lib/python3.12/dist-packages",
+                                                  "/usr/lib/python3/dist-packages"])):
+    if not _osh.path.isdir(_sd):
+        continue
+    for _d in sorted(set(_gh.glob(_osh.path.join(_sd, "triton")) +
+                         _gh.glob(_osh.path.join(_sd, "triton-[0-9]*")) +
+                         _gh.glob(_osh.path.join(_sd, "tilelang")) +
+                         _gh.glob(_osh.path.join(_sd, "tilelang-[0-9]*")) +
+                         _gh.glob(_osh.path.join(_sd, "triton-*.dist-info")) +
+                         _gh.glob(_osh.path.join(_sd, "tilelang-*.dist-info")))):
+        if _d.endswith(".rsi_disabled") or not _osh.path.exists(_d):
+            continue
+        try:
+            _osh.rename(_d, _d + ".rsi_disabled")
+            print("  shadow-removed:", _d, flush=True)
+        except OSError as _e:
+            # overlayfs EXDEV on image-lower-layer dirs (yphbb attempt-1):
+            # rename fails; pods are fresh per attempt so rmtree is safe.
+            _shh.rmtree(_d, ignore_errors=True)
+            if _osh.path.exists(_d):
+                sys.exit("[FATAL] cannot neutralize shadow dir " + _d
+                         + " (rename " + repr(_e) + " and rmtree left it in place)")
+            print("  shadow-removed (rmtree fallback, EXDEV):", _d, flush=True)
+pip("triton==3.8.0", limit=900)
+_vtl = subprocess.run([sys.executable, "-c", "import tilelang"],
+                      capture_output=True, text=True, timeout=180)
+if _vtl.returncode == 0:
+    _loc = subprocess.run([sys.executable, "-c",
+                           "import importlib.util as _u; _s=_u.find_spec('tilelang'); "
+                           "print(_s.origin if _s else '?')"],
+                          capture_output=True, text=True, timeout=60)
+    sys.exit("[FATAL] tilelang STILL importable after shadow-removal ("
+             + (_loc.stdout.strip() or "?") + ") — fla would pick its tilelang "
+             "backend and die in cuModuleLoadData (legh5/4ddzx/5gpao)")
+# ============ end canonical e2line block ============
+# final ABI probe (20261128 spvy7: tilelang DISABLED by design — the old
+# `import cuda.bindings.nvrtc, tilelang, fla` probe asserted the exact state
+# that kills the 27B backward. Now assert the e2line GREEN state instead:
+# cuda.bindings + fla importable, triton >= 3.7.1 wins the import, and
+# tilelang ABSENT so fla's dispatcher falls through to its triton backend.)
 _vcb = subprocess.run([sys.executable, "-c",
-    "import cuda.bindings.nvrtc, tilelang, fla; print('cuda-bindings+tilelang+fla ok')"],
+    "import importlib.util, cuda.bindings.nvrtc, triton, fla; "
+    "_tl = importlib.util.find_spec('tilelang'); "
+    "from packaging.version import Version as _V; "
+    "ok = _V(triton.__version__) >= _V('3.7.1') and _tl is None; "
+    "print('triton', triton.__version__, 'at', triton.__file__, "
+    "'| tilelang_absent', _tl is None, '| verdict', ok); "
+    "raise SystemExit(0 if ok else 3)"],
     capture_output=True, text=True, timeout=180)
 print(_vcb.stdout.strip() or _vcb.stderr.strip()[-300:], flush=True)
 if _vcb.returncode != 0:
-    sys.exit("[FATAL] cuda.bindings/tilelang import probe failed (ABI alignment lost)")
+    sys.exit("[FATAL] e2line state not reached: need triton>=3.7.1 importable + tilelang absent "
+             "(cuda.bindings/fla broken is also caught above)")
 print("SPLIT_OK + deps ready", flush=True)
 PY

@@ -130,11 +130,14 @@ def _local_abs_signal(
 
     for r in rl_rows:
         if isinstance(r, _V2):
-            # v2 rows: |outcome| + |teacher gap| weight per token (§7.2 metric)
+            # v2 rows: |outcome| weight per token + the PAIRED aux signal
+            # (P2 §5.2: only a validated (guided, plain) pair carries bank
+            # gradient — unpaired rows contribute outcome signal only)
             m = sum(r.action_mask or ())
             signal += abs(float(r.outcome_advantage)) * m
-            tm = r.teacher_valid_mask or ()
-            signal += sum(1.0 for t in tm if t)
+            if r.has_valid_pair():
+                tm = r.teacher_valid_mask or ()
+                signal += sum(1.0 for t in tm if t)
         else:
             signal += abs(float(r.advantage)) * sum(r.action_mask or ())
     if spec.use_opd:

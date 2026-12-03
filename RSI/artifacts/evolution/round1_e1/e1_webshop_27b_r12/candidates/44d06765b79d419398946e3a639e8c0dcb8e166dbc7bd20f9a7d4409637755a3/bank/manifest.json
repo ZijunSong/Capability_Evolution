@@ -1,0 +1,49 @@
+{
+  "bank_id": "candidate:e6fbd1115e25",
+  "components": [
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.goal_constraint_tracker:GoalConstraintTracker",
+      "files": [
+        "components/goal_constraint_tracker.py"
+      ],
+      "hook_order": 100,
+      "id": "goal_constraint_tracker",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.loop_prevention:LoopPrevention",
+      "files": [
+        "components/loop_prevention.py"
+      ],
+      "hook_order": 100,
+      "id": "loop_prevention",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    }
+  ],
+  "extra": {
+    "hypothesis": "",
+    "note": "Initial empty advanced-component library. Production scaffolds and test fixtures must never auto-enter the active bank.",
+    "operation": "add"
+  },
+  "hooks": [],
+  "parent_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+  "schema_version": "rsi_bank_manifest_v1",
+  "skills": [],
+  "tools": []
+}

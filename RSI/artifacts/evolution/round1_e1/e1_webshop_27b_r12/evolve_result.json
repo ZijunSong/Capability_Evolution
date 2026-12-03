@@ -1,0 +1,424 @@
+{
+  "archive_root": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_webshop_27b_r12/evolve/archive",
+  "champion": {
+    "bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+    "bank_dir": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_webshop_27b_r12/candidates/1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da/bank",
+    "candidate_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+    "hypothesis": ""
+  },
+  "command": "evolve",
+  "config_digest": "bfebefb61da4e0a79967076e2060cec49a11f4c0552b5928de7ff7839f2e158d",
+  "evaluated_candidates": 10,
+  "generations": [
+    {
+      "candidate_ids": [
+        "2aedaaf6facef6df97b6b7990a24bb6cd6a2fc14c081acc5d8e0f41ed368efac",
+        "afc6cf213356006e4dec6042e3899cc2540d0b56a86e76c0b636e66d284753c1"
+      ],
+      "champion_bank_digest": null,
+      "champion_id": null,
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 6,
+            "example_task_ids": [
+              "webshop:g00870",
+              "webshop:g02742",
+              "webshop:g04025"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g05013",
+              "webshop:g09442"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g07507",
+              "webshop:g09904"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          }
+        ],
+        "generation": 0,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g00821",
+          "webshop:g07359"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 0,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "baseline:1beba6d6d709",
+        "ordered": [
+          "baseline:1beba6d6d709"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (best candidate within tolerance=0.01 did not beat it on quality+cost); dropped=['afc6cf213356006e4dec6042e3899cc2540d0b56a86e76c0b636e66d284753c1']",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "470e091c28d902cdb61b16a21e421f4fa7a47c5a42e2dc144337bafc2fba7405",
+        "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da"
+      ],
+      "champion_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "champion_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 4,
+            "example_task_ids": [
+              "webshop:g00870",
+              "webshop:g04025",
+              "webshop:g05013"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 4,
+            "example_task_ids": [
+              "webshop:g05234",
+              "webshop:g07507",
+              "webshop:g09442"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g00821",
+              "webshop:g02742"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          }
+        ],
+        "generation": 1,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g07359",
+          "webshop:g07863"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 1,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+        "ordered": [
+          "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+          "470e091c28d902cdb61b16a21e421f4fa7a47c5a42e2dc144337bafc2fba7405",
+          "baseline:1beba6d6d709"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=3258.556 macro=0.6194",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "e6bae789e7e23d7aa8f2c78a046969fc7593fd07627abd9cab7f93ed5be55ac7",
+        "87bcaadb746af96f0418fefdb9234223e0962b2df68b01ee2d4bdb71906db517"
+      ],
+      "champion_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "champion_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 5,
+            "example_task_ids": [
+              "webshop:g00821",
+              "webshop:g04025",
+              "webshop:g07507"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g02742",
+              "webshop:g05013"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g07863",
+              "webshop:g09442"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 2,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g00870",
+          "webshop:g05234",
+          "webshop:g07359"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 2,
+      "parent_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "selection": {
+        "champion_id": "87bcaadb746af96f0418fefdb9234223e0962b2df68b01ee2d4bdb71906db517",
+        "ordered": [
+          "87bcaadb746af96f0418fefdb9234223e0962b2df68b01ee2d4bdb71906db517",
+          "e6bae789e7e23d7aa8f2c78a046969fc7593fd07627abd9cab7f93ed5be55ac7",
+          "baseline:0f84b1072fe3"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=3401.331 macro=0.4444",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "ba4be31bde2596462f9e8e9131c3d29f52a7c477bae7b97ab1aa33f54bff1904",
+        "f31f27f7dbc8b4b0f6fd2d71f446f5f00a2b7972f822a994e6f4d1c70b104c30"
+      ],
+      "champion_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "champion_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 4,
+            "example_task_ids": [
+              "webshop:g00870",
+              "webshop:g04025",
+              "webshop:g05234"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          },
+          {
+            "count": 3,
+            "example_task_ids": [
+              "webshop:g02742",
+              "webshop:g05013",
+              "webshop:g08140"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "webshop:g07863",
+              "webshop:g09442"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 3,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g00821",
+          "webshop:g07359",
+          "webshop:g09904"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 3,
+      "parent_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "selection": {
+        "champion_id": "f31f27f7dbc8b4b0f6fd2d71f446f5f00a2b7972f822a994e6f4d1c70b104c30",
+        "ordered": [
+          "f31f27f7dbc8b4b0f6fd2d71f446f5f00a2b7972f822a994e6f4d1c70b104c30",
+          "baseline:0f84b1072fe3",
+          "ba4be31bde2596462f9e8e9131c3d29f52a7c477bae7b97ab1aa33f54bff1904"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=2766.155 macro=0.4861",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "3fd604e82a2d13e20f5dc3e82bc8d5713f58cc6e6b0d9a05cfd4fd8839ca0003",
+        "44d06765b79d419398946e3a639e8c0dcb8e166dbc7bd20f9a7d4409637755a3"
+      ],
+      "champion_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "champion_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 6,
+            "example_task_ids": [
+              "webshop:g02742",
+              "webshop:g04025",
+              "webshop:g05013"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          },
+          {
+            "count": 3,
+            "example_task_ids": [
+              "webshop:g00821",
+              "webshop:g07507",
+              "webshop:g09442"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 1,
+            "example_task_ids": [
+              "webshop:g08140"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 4,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g00870",
+          "webshop:g07359"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 4,
+      "parent_bank_digest": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d",
+      "selection": {
+        "champion_id": "3fd604e82a2d13e20f5dc3e82bc8d5713f58cc6e6b0d9a05cfd4fd8839ca0003",
+        "ordered": [
+          "3fd604e82a2d13e20f5dc3e82bc8d5713f58cc6e6b0d9a05cfd4fd8839ca0003",
+          "44d06765b79d419398946e3a639e8c0dcb8e166dbc7bd20f9a7d4409637755a3",
+          "baseline:0f84b1072fe3"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=2888.948 macro=0.3750",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    }
+  ],
+  "history": [
+    {
+      "candidate_id": "2aedaaf6facef6df97b6b7990a24bb6cd6a2fc14c081acc5d8e0f41ed368efac",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.375
+    },
+    {
+      "candidate_id": "afc6cf213356006e4dec6042e3899cc2540d0b56a86e76c0b636e66d284753c1",
+      "generation_error": "candidate marked protocol-failed: {'webshop:g02742': {'task_error': 'TypeError(\"\\'NoneType\\' object is not iterable\")'}, 'webshop:g00870': {'task_error': 'TypeError(\"\\'NoneType\\' object is not iterable\")'}, 'webshop:g07863': {'task_error': 'TypeError(\"\\'NoneType\\' object is not iterable\")'}, 'webshop:g07359': {'task_error': 'TypeError(\"\\'NoneType\\' object is not iterable\")'}, 'webshop:g07507': {'task_error': 'TypeError(\"\\'NoneType"
+    },
+    {
+      "candidate_id": "afc6cf213356006e4dec6042e3899cc2540d0b56a86e76c0b636e66d284753c1",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.0
+    },
+    {
+      "candidate_id": "470e091c28d902cdb61b16a21e421f4fa7a47c5a42e2dc144337bafc2fba7405",
+      "generation": 1,
+      "hypothesis": "",
+      "macro_score": 0.45
+    },
+    {
+      "candidate_id": "1e6cec6576bf3d318f1f6695a79a3fbb4228959feaebc828bd5ddb1641ef08da",
+      "generation": 1,
+      "hypothesis": "",
+      "macro_score": 0.6194444444444445
+    },
+    {
+      "candidate_id": "e6bae789e7e23d7aa8f2c78a046969fc7593fd07627abd9cab7f93ed5be55ac7",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "e6bae789e7e23d7aa8f2c78a046969fc7593fd07627abd9cab7f93ed5be55ac7",
+      "generation": 2,
+      "hypothesis": "",
+      "macro_score": 0.3194444444444444
+    },
+    {
+      "candidate_id": "87bcaadb746af96f0418fefdb9234223e0962b2df68b01ee2d4bdb71906db517",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "87bcaadb746af96f0418fefdb9234223e0962b2df68b01ee2d4bdb71906db517",
+      "generation": 2,
+      "hypothesis": "",
+      "macro_score": 0.4444444444444444
+    },
+    {
+      "candidate_id": "ba4be31bde2596462f9e8e9131c3d29f52a7c477bae7b97ab1aa33f54bff1904",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "ba4be31bde2596462f9e8e9131c3d29f52a7c477bae7b97ab1aa33f54bff1904",
+      "generation": 3,
+      "hypothesis": "",
+      "macro_score": 0.34027777777777773
+    },
+    {
+      "candidate_id": "f31f27f7dbc8b4b0f6fd2d71f446f5f00a2b7972f822a994e6f4d1c70b104c30",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "f31f27f7dbc8b4b0f6fd2d71f446f5f00a2b7972f822a994e6f4d1c70b104c30",
+      "generation": 3,
+      "hypothesis": "",
+      "macro_score": 0.4861111111111111
+    },
+    {
+      "candidate_id": "3fd604e82a2d13e20f5dc3e82bc8d5713f58cc6e6b0d9a05cfd4fd8839ca0003",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "3fd604e82a2d13e20f5dc3e82bc8d5713f58cc6e6b0d9a05cfd4fd8839ca0003",
+      "generation": 4,
+      "hypothesis": "",
+      "macro_score": 0.375
+    },
+    {
+      "candidate_id": "44d06765b79d419398946e3a639e8c0dcb8e166dbc7bd20f9a7d4409637755a3",
+      "dedup": "near_dup",
+      "of": "0f84b1072fe3f02d2ffa6cb6fb617ac68c52f2d637683b63d079783d9f62128d"
+    },
+    {
+      "candidate_id": "44d06765b79d419398946e3a639e8c0dcb8e166dbc7bd20f9a7d4409637755a3",
+      "generation": 4,
+      "hypothesis": "",
+      "macro_score": 0.2833333333333333
+    }
+  ],
+  "ok": true,
+  "stopped_reason": "PLATEAU"
+}

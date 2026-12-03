@@ -1,0 +1,47 @@
+jobName: rsi-e2-eval-par-a0-8gpu-20261128-r2
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E2 救援评测 r2（单臂 a0，eval-only 并行）。r1（c3ktg/r5jkg）已 16:10 终止：yaml 生成器把 imageCommand 写到顶层而非 imageConfig 嵌套键，队列实际执行旧 E2 全量入口（重训双臂+quarantine train 目录，~9min 部分重训垃圾已隔离，原始 adapter 指纹核验复位无损）。本作业=单臂 eval-only：复用已训 adapter（RSI_POLICY_ADAPTER 注入，不碰 train 目录），RSI_PANEL_WORKERS=8+预热，96 题冻结面板 seed 42。两臂齐后本地 verifier 写 e2_screen_verdict.json（预注册 §6.1+provenance）。预估 1-2h；FATAL 即停；幂等。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# E2 rescue eval (parallel, one arm per job). JuiceFS-hardened staging: copy\n# entry + dep chain to /tmp (cmp byte-verified, sentinel-checked, 5 retries)\n# and exec the LOCAL copy.\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_eval_parallel_8gpu_20261128_r1.sh\" /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_eval_parallel_8gpu_20261128_r1.sh\" /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2 eval par END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_e2_rescue_scripts\ncp -f /tmp/_deps_alf.sh /tmp/rsi_e2_rescue_scripts/_deps_alfworld_chain.sh\nexport E2_EVAL_ARM=a0\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

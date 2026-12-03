@@ -1,0 +1,96 @@
+campaign_id: eval_e2_dev_a0_r1
+evaluation:
+  compare_cells:
+  - old_min
+  - old_full
+  - new_min
+  - new_full
+  confirm_panel_per_domain: 4
+  final_test_access: after_campaign_freeze
+  statistics_mode: pilot_reused_dev
+evolution:
+  algorithm: archive_code_search
+  candidates_per_generation: 2
+  dev_panel_per_domain: 0
+  editable_scope: bank_only
+  frozen_thresholds: false
+  max_candidate_evaluations: 16
+  max_generations: 8
+  plateau_patience: 3
+  proposer_max_new_tokens: 4096
+  proposer_max_retries: 2
+  proposer_mode: self
+  proposer_policy: current
+  seed_mode: empty_each_round
+execution:
+  candidate_isolation: subprocess
+  job_backend: local
+  mode: execute
+  panel_workers: 8
+  runs_root: /mnt/songzijun/Capability_Evolution/RSI/runs
+max_rounds: 1
+opd:
+  gate_beta: 5.0
+  lambda: 0.01
+  max_shadow_events: 4
+  max_targets_per_decision: 1
+  min_real_support_policy: configs/probe_policy.json
+  objective: gated_projected_gap_v1
+  routes:
+  - explicit_map
+  - native_anchor
+  uncertain_realizability: skip
+policy:
+  adapter_mode: cumulative
+  cross_round_optimizer: reset
+  initial_artifact: null
+  model_path: /tmp/rsi_models/Qwen3.5-9B
+  provider: hf_path
+  teacher_sync: batch_snapshot
+  trainable: false
+promotion:
+  allow_partial_internalization: true
+  policy: configs/promotion_policy.json
+runtime:
+  context_policy: deterministic_window_v1
+  contract: configs/h0_contract.json
+  harness: minimal
+  max_actions: 48
+  max_chars: 8000
+  max_extra_llm_calls: 2
+  max_new_tokens: 512
+  temperature: 1.0
+  max_tool_calls: 64
+  clock: real_monotonic
+  max_wall_ms: 900000
+  thinking: false
+  snapshot_mode: lazy_replay
+  rng_streams:
+  - environment
+  - actor
+  - auxiliary
+  - proposer
+  profile: react_zero_shot_v1
+  environment_doc: configs/env_docs/alfworld_v1.md
+schema_version: rsi_campaign_v1
+seed: 17
+suite:
+  aggregate: equal_domain_macro
+  domains:
+  - alfworld
+  registry: configs/environments.yaml
+  selection_role: harness_select
+  shared_bank: true
+  shared_model: true
+  split_manifest: data/splits/e2_dev_panel_96_manifest.json
+  statistics_mode: pilot_reused_dev
+tier: pilot
+training:
+  backend: hf_reference
+  batch_episodes: 2
+  budget: configs/train_budget.json
+  learning_rate: 0.001
+  max_optimizer_steps_per_round: 2
+  method: harness_opd_rl
+  reward: task_outcome
+  rollout_refresh: each_batch

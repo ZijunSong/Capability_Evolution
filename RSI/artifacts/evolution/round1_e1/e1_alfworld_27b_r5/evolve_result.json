@@ -1,0 +1,313 @@
+{
+  "archive_root": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_alfworld_27b_r5/evolve/archive",
+  "champion": {
+    "bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+    "bank_dir": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_alfworld_27b_r5/candidates/83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8/bank",
+    "candidate_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+    "hypothesis": ""
+  },
+  "command": "evolve",
+  "config_digest": "0fa107fbbe373f51f84a2efd9fdcbe6160a9924799ae139520abdc931900f690",
+  "evaluated_candidates": 8,
+  "generations": [
+    {
+      "candidate_ids": [
+        "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+        "94705bb88662ef9048c01225f7b106fd821c116b35281fb6115c9d828b647cc4"
+      ],
+      "champion_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "champion_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 4,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Cloth-None-Drawer-426/trial_T20190909_100612_910742",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Cloth-None-Dresser-413/trial_T20190906_194709_189668",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Kettle-None-Shelf-7/trial_T20190907_200522_086856"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 2,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Knife-None-SideTable-3/trial_T20190906_214318_430974",
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 0,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-302/trial_T20190909_085155_106731",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Bowl-None-DeskLamp-305/trial_T20190908_233020_632529",
+          "alfworld:train/json_2.1.1/train/pick_and_place_simple-Candle-None-Toilet-405/trial_T20190908_131501_794150"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 0,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+        "ordered": [
+          "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+          "baseline:1beba6d6d709",
+          "94705bb88662ef9048c01225f7b106fd821c116b35281fb6115c9d828b647cc4"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=731.280 macro=0.8333",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "f5836a5628aee559c261565f6309e40ace2bacdd2911ba3568b416af10010771",
+        "133cfa9c097be6ff82788269db3efde2c49d79e5a55f155999bc5528c01d120c"
+      ],
+      "champion_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "champion_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 3,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Knife-None-SideTable-3/trial_T20190906_214318_430974",
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Mug-None-CoffeeMachine-26/trial_T20190907_233121_306180"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 1,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-302/trial_T20190909_085155_106731",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Bowl-None-DeskLamp-305/trial_T20190908_233020_632529",
+          "alfworld:train/json_2.1.1/train/pick_and_place_simple-Candle-None-Toilet-405/trial_T20190908_131501_794150"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 1,
+      "parent_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "selection": {
+        "champion_id": "baseline:7e1ee5ecfce4",
+        "ordered": [
+          "baseline:7e1ee5ecfce4"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (tolerance=0.01)",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "a7b6537671638d0d579ca01f72b0a581f18f83d754fedadd52202f89f1fed3b4",
+        "4e6a4784f815650c5f099bcb89b2926280d824feae2aafa18ecbca7e342a1b49"
+      ],
+      "champion_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "champion_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 3,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Kettle-None-Shelf-7/trial_T20190907_200522_086856",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Mug-None-CoffeeMachine-26/trial_T20190907_233121_306180"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 2,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-302/trial_T20190909_085155_106731",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Bowl-None-DeskLamp-305/trial_T20190908_233020_632529",
+          "alfworld:train/json_2.1.1/train/pick_and_place_simple-Candle-None-Toilet-405/trial_T20190908_131501_794150"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 2,
+      "parent_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "selection": {
+        "champion_id": "baseline:7e1ee5ecfce4",
+        "ordered": [
+          "baseline:7e1ee5ecfce4"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (best candidate within tolerance=0.01 did not beat it on quality+cost); dropped=['a7b6537671638d0d579ca01f72b0a581f18f83d754fedadd52202f89f1fed3b4']",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    },
+    {
+      "candidate_ids": [
+        "cbe0a7ba04d9658d747bbf0d4da66cd62e3c80cbf1d017cd18f0ab2b650ef239",
+        "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca"
+      ],
+      "champion_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "champion_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 3,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Cloth-None-Drawer-426/trial_T20190909_100612_910742",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Kettle-None-Shelf-7/trial_T20190907_200522_086856",
+              "alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Mug-None-CoffeeMachine-26/trial_T20190907_233121_306180"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          },
+          {
+            "count": 1,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Knife-None-SideTable-3/trial_T20190906_214318_430974"
+            ],
+            "kind": "max_actions",
+            "mechanism_summary": "UNKNOWN_NEEDS_TRACE: action budget exhausted — determine whether the decisions were productive (long task) or repetitive (loop/missing state tracking) before proposing a mechanism"
+          },
+          {
+            "count": 1,
+            "example_task_ids": [
+              "alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734"
+            ],
+            "kind": "finish",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 3,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-302/trial_T20190909_085155_106731",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Bowl-None-DeskLamp-305/trial_T20190908_233020_632529",
+          "alfworld:train/json_2.1.1/train/pick_and_place_simple-Candle-None-Toilet-405/trial_T20190908_131501_794150"
+        ],
+        "trigger_stats": {}
+      },
+      "generation": 3,
+      "parent_bank_digest": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8",
+      "selection": {
+        "champion_id": "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca",
+        "ordered": [
+          "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca",
+          "baseline:7e1ee5ecfce4",
+          "cbe0a7ba04d9658d747bbf0d4da66cd62e3c80cbf1d017cd18f0ab2b650ef239"
+        ],
+        "reason": "best_within_tolerance=0.01; winner cost=979.117 macro=0.6667",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    }
+  ],
+  "history": [
+    {
+      "candidate_id": "83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.8333333333333334
+    },
+    {
+      "candidate_id": "94705bb88662ef9048c01225f7b106fd821c116b35281fb6115c9d828b647cc4",
+      "generation_error": "candidate marked protocol-failed: {'alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Cloth-None-Drawer-426/trial_T20190909_100612_910742': {'task_error': \"ValueError('dictionary update sequence element #0 has length 1; 2 is required')\"}, 'alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Cloth-None-Dresser-413/trial_T20190906_194709_189668': {'task_error': \"ValueError('dictionary update sequence element "
+    },
+    {
+      "candidate_id": "94705bb88662ef9048c01225f7b106fd821c116b35281fb6115c9d828b647cc4",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.5
+    },
+    {
+      "candidate_id": "f5836a5628aee559c261565f6309e40ace2bacdd2911ba3568b416af10010771",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "f5836a5628aee559c261565f6309e40ace2bacdd2911ba3568b416af10010771",
+      "generation": 1,
+      "hypothesis": "",
+      "macro_score": 0.6666666666666666
+    },
+    {
+      "candidate_id": "133cfa9c097be6ff82788269db3efde2c49d79e5a55f155999bc5528c01d120c",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "133cfa9c097be6ff82788269db3efde2c49d79e5a55f155999bc5528c01d120c",
+      "generation": 1,
+      "hypothesis": "",
+      "macro_score": 0.5833333333333334
+    },
+    {
+      "candidate_id": "a7b6537671638d0d579ca01f72b0a581f18f83d754fedadd52202f89f1fed3b4",
+      "generation_error": "candidate marked protocol-failed: {'alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-302/trial_T20190909_085155_106731': {'stuck_detection': 'after_proposal: AttributeError(\"\\'str\\' object has no attribute \\'items\\'\")'}, 'alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734': {'stuck_detection': 'after_proposal: AttributeError(\"\\'str\\' object has no att"
+    },
+    {
+      "candidate_id": "a7b6537671638d0d579ca01f72b0a581f18f83d754fedadd52202f89f1fed3b4",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "a7b6537671638d0d579ca01f72b0a581f18f83d754fedadd52202f89f1fed3b4",
+      "generation": 2,
+      "hypothesis": "",
+      "macro_score": 0.5833333333333334
+    },
+    {
+      "candidate_id": "4e6a4784f815650c5f099bcb89b2926280d824feae2aafa18ecbca7e342a1b49",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "4e6a4784f815650c5f099bcb89b2926280d824feae2aafa18ecbca7e342a1b49",
+      "generation": 2,
+      "hypothesis": "",
+      "macro_score": 0.6666666666666666
+    },
+    {
+      "candidate_id": "cbe0a7ba04d9658d747bbf0d4da66cd62e3c80cbf1d017cd18f0ab2b650ef239",
+      "generation_error": "candidate marked protocol-failed: {'alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Kettle-None-Shelf-7/trial_T20190907_200522_086856': {'state_tracker': 'before_finish: AttributeError(\"\\'PublicTask\\' object has no attribute \\'lower\\'\")'}, 'alfworld:train/json_2.1.1/train/pick_clean_then_place_in_recep-Mug-None-CoffeeMachine-26/trial_T20190907_233121_306180': {'state_tracker': 'before_finish: AttributeError(\"\\'Publi"
+    },
+    {
+      "candidate_id": "cbe0a7ba04d9658d747bbf0d4da66cd62e3c80cbf1d017cd18f0ab2b650ef239",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "cbe0a7ba04d9658d747bbf0d4da66cd62e3c80cbf1d017cd18f0ab2b650ef239",
+      "generation": 3,
+      "hypothesis": "",
+      "macro_score": 0.5833333333333334
+    },
+    {
+      "candidate_id": "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca",
+      "generation_error": "candidate marked protocol-failed: {'alfworld:train/json_2.1.1/train/pick_and_place_simple-Tomato-None-Microwave-13/trial_T20190908_125158_098734': {'state_tracker': 'before_model: TypeError(\\'can only concatenate str (not \"PublicTask\") to str\\')'}, 'alfworld:train/json_2.1.1/train/look_at_obj_in_light-Bowl-None-DeskLamp-305/trial_T20190908_233020_632529': {'state_tracker': 'before_model: TypeError(\\'can only concatenate str (not \""
+    },
+    {
+      "candidate_id": "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca",
+      "dedup": "near_dup",
+      "of": "7e1ee5ecfce43d152adb42d1c9ddd067f352c238827463f2887c8e50eccfabb8"
+    },
+    {
+      "candidate_id": "0429bef2633539df11f9ecfbdb26b068957f9f5b39f832eff54f958d265fe7ca",
+      "generation": 3,
+      "hypothesis": "",
+      "macro_score": 0.6666666666666666
+    }
+  ],
+  "ok": true,
+  "stopped_reason": "PLATEAU"
+}

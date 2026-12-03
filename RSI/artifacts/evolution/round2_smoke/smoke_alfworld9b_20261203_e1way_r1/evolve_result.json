@@ -1,0 +1,72 @@
+{
+  "archive_root": "/mnt/songzijun/Capability_Evolution/RSI/runs/round_a_evolve_smoke_alfworld9b_20261203_e1way_r1/evolve/archive",
+  "champion": null,
+  "command": "evolve",
+  "config_digest": "5546b54dd7ae802eca6f7d29ebae699f8699d494f4b2f89f7f39ce9d388ffe92",
+  "editor_policy_digest": "0b83952913f8736c625cd7b0158f6918ae65dacb879d55db53eb8754b00b2f4f",
+  "evaluated_candidates": 1,
+  "evidence_contract": "e1_salvage",
+  "generations": [
+    {
+      "candidate_ids": [
+        "858bbbc921dd1a6541f29e92a17136e28ad5e71f8409744192b465d1e9b3be0d"
+      ],
+      "champion_bank_digest": null,
+      "champion_id": null,
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [],
+        "generation": 0,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-316/trial_T20190908_101915_421195",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-Book-None-DeskLamp-316/trial_T20190908_101923_519368",
+          "alfworld:train/json_2.1.1/train/look_at_obj_in_light-CD-None-DeskLamp-324/trial_T20190907_230827_540393"
+        ],
+        "trigger_stats": {
+          "_invalid_measurements": 0
+        }
+      },
+      "generation": 0,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "baseline:1beba6d6d709",
+        "ordered": [
+          "baseline:1beba6d6d709",
+          "858bbbc921dd1a6541f29e92a17136e28ad5e71f8409744192b465d1e9b3be0d"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (tolerance=0.01)",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    }
+  ],
+  "history": [
+    {
+      "event": "evidence_contract_salvaged",
+      "generation": 0,
+      "problems": [
+        "hypothesis too short to name a mechanism",
+        "no failure_evidence_refs cited (guide §4.3)"
+      ],
+      "provenance_stamped": true
+    },
+    {
+      "candidate_id": "858bbbc921dd1a6541f29e92a17136e28ad5e71f8409744192b465d1e9b3be0d",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 1.0
+    }
+  ],
+  "ok": false,
+  "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "parent_bank_ref": "banks/empty",
+  "policy_adapter": {
+    "loaded_via": "RSI_POLICY_ADAPTER env (master proposer + run_panel_mp workers)",
+    "master_policy_artifact": "PolicyArtifact(policy_id='0b83952913f8736c625cd7b0158f6918ae65dacb879d55db53eb8754b00b2f4f', base_model_id='/tmp/rsi_models/Qwen3.5-9B+adapter', kind='trained', adapter_path='/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_1ep9b_harnessopd_r1/train/export/adapter.pt', adapter_digest='db1ed348fe8e0cac72691fdd74ac8538abd6d80dc9c76a08fc7cad3686dafc40', parent_policy_id='63eea503707c6dc017bacc037614c5b50dd82a6cbacf98c44ee6167336ddfa06', extra={})",
+    "ref": "runs/harnessopd_adv_alfworld_1ep9b_harnessopd_r1/train/export",
+    "resolved_path": "/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_1ep9b_harnessopd_r1/train/export"
+  },
+  "stopped_reason": "MAX_GENERATIONS"
+}

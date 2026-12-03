@@ -68,6 +68,7 @@ class MinimalLoop:
         batch_index: int = 0,
         visibility: Visibility = Visibility.STUDENT,
         max_chars: int = 8000,
+        seed_namespace: str | None = None,
     ):
         self.env = env
         self.policy = policy
@@ -76,6 +77,11 @@ class MinimalLoop:
         self.sampling = sampling or SamplingParams()
         self.context_policy = context_policy or ContextPolicy()
         self.campaign_id = campaign_id
+        # P1 §4: actor-seed namespace — paired arms pass the SAME namespace
+        # (the comparison-group seed) so campaign/output-dir/bank changes do
+        # not perturb matched rollouts.  None keeps the legacy campaign_id
+        # namespace for unpaired runs and old tests.
+        self.seed_namespace = str(seed_namespace) if seed_namespace is not None else campaign_id
         self.round_index = round_index
         self.batch_index = batch_index
         self.visibility = visibility
@@ -222,6 +228,14 @@ class MinimalLoop:
                 break
 
             pre_state = self.env.state_digest()
+            # P0 §3.1: the DECISION-PRE event boundary.  The sample below was
+            # (and must be recorded as) taken when ``events`` had exactly this
+            # many entries — the action's own result/error event belongs to the
+            # NEXT decision's history, never to the prefix being scored.  The
+            # old post-execution ``len(events)`` leaked the scored action's
+            # feedback into every teacher-side reconstruction (one event late).
+            pre_sample_event_end = len(events)
+            pre_sample_remaining_actions = ledger.remaining_actions()
             view = PublicView(
                 task=task,
                 tool_catalog=catalog,
@@ -235,6 +249,8 @@ class MinimalLoop:
 
             self._current_decision_index = len(decisions)
             self._current_episode_key = ctx.episode_id
+            self._current_task_id = task.task_id
+            self._current_env_seed = seed
             sample, prompt_ids = self._sample_with_network_retry(view, ledger)
             action_token_ids = sample.token_ids
             old_logprobs = sample.logprobs
@@ -268,7 +284,8 @@ class MinimalLoop:
                     task=task,
                     episode_id=ctx.episode_id,
                     decision_index=len(decisions),
-                    public_event_end=len(events),
+                    public_event_end=pre_sample_event_end,
+                    remaining_actions_at_decision=pre_sample_remaining_actions,
                     snapshot_ref=snap.ref_id,
                     v_digest=v_digest,
                     prompt_ids=prompt_ids,
@@ -307,7 +324,8 @@ class MinimalLoop:
                     task=task,
                     episode_id=ctx.episode_id,
                     decision_index=len(decisions),
-                    public_event_end=len(events),
+                    public_event_end=pre_sample_event_end,
+                    remaining_actions_at_decision=pre_sample_remaining_actions,
                     snapshot_ref=snap.ref_id,
                     v_digest=v_digest,
                     prompt_ids=prompt_ids,
@@ -350,7 +368,8 @@ class MinimalLoop:
                         task=task,
                         episode_id=ctx.episode_id,
                         decision_index=len(decisions),
-                    public_event_end=len(events),
+                    public_event_end=pre_sample_event_end,
+                    remaining_actions_at_decision=pre_sample_remaining_actions,
                         snapshot_ref=snap.ref_id,
                         v_digest=v_digest,
                         prompt_ids=prompt_ids,
@@ -384,7 +403,8 @@ class MinimalLoop:
                     task=task,
                     episode_id=ctx.episode_id,
                     decision_index=len(decisions),
-                    public_event_end=len(events),
+                    public_event_end=pre_sample_event_end,
+                    remaining_actions_at_decision=pre_sample_remaining_actions,
                     snapshot_ref=snap.ref_id,
                     v_digest=v_digest,
                     prompt_ids=prompt_ids,
@@ -425,7 +445,8 @@ class MinimalLoop:
                 task=task,
                 episode_id=ctx.episode_id,
                 decision_index=len(decisions),
-                    public_event_end=len(events),
+                    public_event_end=pre_sample_event_end,
+                    remaining_actions_at_decision=pre_sample_remaining_actions,
                 snapshot_ref=snap.ref_id,
                 v_digest=v_digest,
                 prompt_ids=prompt_ids,
@@ -471,22 +492,29 @@ class MinimalLoop:
 
     # ------------------------------------------------------------------
     def _derive_actor_seed(self, decision_index: int, attempt: int = 0) -> int:
-        """Stable per-sample actor seed (guide §7.4).
+        """Stable per-sample actor seed (guide §7.4; P1 §4 namespace fix).
 
-        ``(campaign_seed, batch_index, episode_id, decision_index, attempt,
-        role=student)`` hashed with hashlib (NOT Python's process-randomized
-        ``hash()``) so the same decision reproduces across ranks/restarts.
-        Teacher/aux calls use the unseeded global stream — they never consume
-        the student's random stream.
+        ``(seed_namespace, task_id, env_seed, batch_index, decision_index,
+        attempt, role=student)`` hashed with hashlib (NOT Python's
+        process-randomized ``hash()``) so the same decision reproduces across
+        ranks/restarts.
+
+        P1 §4: the namespace deliberately EXCLUDES ``campaign_id`` and the
+        episode id (which hashes the bank digest).  Paired arms (A0/A1/A2)
+        that share a comparison-group seed + task + env seed now start from
+        the SAME actor seeds even when their campaign ids, output dirs or
+        banks differ — changing those must not change the matched rollout's
+        random stream.
         """
         import hashlib
 
         payload = "|".join(
             str(x)
             for x in (
-                self.campaign_id,
+                self.seed_namespace,
+                getattr(self, "_current_task_id", ""),
+                int(getattr(self, "_current_env_seed", 0) or 0),
                 self.batch_index,
-                getattr(self, "_current_episode_key", ""),
                 decision_index,
                 attempt,
                 "student",
@@ -513,6 +541,7 @@ class MinimalLoop:
                     seed=self._derive_actor_seed(decision_index, _attempt),
                 )
                 self._last_actor_seed = seeded.seed
+                self._last_actor_attempt = int(_attempt)
                 return self.policy.sample(prompt_ids, seeded), prompt_ids
             except InfraError as e:
                 last_exc = e
@@ -537,6 +566,7 @@ class MinimalLoop:
         executed_action_text: str | None = None,
         runtime_contract_digest: str = "",
         public_event_end: int = -1,
+        remaining_actions_at_decision: int | None = None,
     ) -> None:
         decisions.append(
             DecisionRecord(
@@ -556,10 +586,11 @@ class MinimalLoop:
                 sampled_action_token_ids=tuple(int(i) for i in action_token_ids),
                 old_logprobs=tuple(float(x) for x in old_logprobs),
                 action_mask=tuple(1 for _ in action_token_ids),
-                # PR-06 (guide §6.2): the real public-prefix boundary at
-                # sampling time.  The sample happened when ``events`` had
-                # exactly this many entries — any OPD consumer must slice
-                # with it, never with decision_index.
+                # PR-06 (guide §6.2) + P0 §3.1: the DECISION-PRE public-prefix
+                # boundary at sampling time.  The sample happened when ``events``
+                # had exactly this many entries — any OPD consumer must slice
+                # with it, never with decision_index, and never with the
+                # post-execution event count.
                 public_event_end=public_event_end,
                 actor_sampling_seed=int(getattr(self, "_last_actor_seed", 0) or 0) or None,
                 executed_action_text=executed_action_text,
@@ -568,6 +599,36 @@ class MinimalLoop:
                     "temperature": self.sampling.temperature,
                     "top_p": self.sampling.top_p,
                     "max_new_tokens": self.sampling.max_new_tokens,
+                },
+                # P0 §3.1: explicit boundary semantics.  ``pre_sample_v1`` means
+                # ``public_event_end`` counts events strictly BEFORE the sampled
+                # action's own execution event; legacy records (-1 / missing
+                # marker) are unverifiable and rejected by teacher-side
+                # reconstruction unless the empty-bank rebuild passes.
+                extra={
+                    "public_prefix_boundary_version": "pre_sample_v1",
+                    "remaining_actions_at_decision": int(
+                        remaining_actions_at_decision
+                        if remaining_actions_at_decision is not None
+                        else -1
+                    ),
+                    "task_id": task.task_id,
+                    "env_seed": int(getattr(self, "_current_env_seed", 0) or 0),
+                    # Round plan §5.1: the recorded actor-input identity — the
+                    # teacher-side plain rebuild must reproduce
+                    # ``student_prompt_token_ids`` token-for-token (this hash
+                    # makes the check mandatory for NON-EMPTY residual banks
+                    # too, not only the legacy empty-bank path).
+                    "student_prompt_hash": digest_of(
+                        {"prefix_ids": [int(i) for i in prompt_ids]}
+                    )[:16],
+                    # the bank the STUDENT actually rolled out under (residual
+                    # under harness_plan) — teacher-side pairing reads it to
+                    # prove plain == actor input under the same bank.
+                    "residual_bank_digest": self.bank.bank_digest,
+                    # same-decision retry identity (guide §7.4): which network
+                    # retry attempt produced the recorded sample.
+                    "sampling_attempt": int(getattr(self, "_last_actor_attempt", 0) or 0),
                 },
             )
         )

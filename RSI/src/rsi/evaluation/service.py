@@ -150,6 +150,11 @@ def run_panel(
                 sampling=sampling,
                 context_policy=context_policy,
                 campaign_id=campaign,
+                # P1 §4: the eval actor-seed namespace is the PANEL SEED (not
+                # the campaign id) — H0 vs bank confirm arms on the same
+                # panel seed now start matched rollouts from the same actor
+                # seeds even when their campaigns/output dirs/banks differ.
+                seed_namespace=f"eval-seed-{seed}",
             )
             t0 = monotonic_ms()
             result = loop.run_episode(task, seed=seed + i)
@@ -200,6 +205,46 @@ def run_panel(
     )
 
 
+def _ensure_expected_bank_digest(bank: LoadedBank, expected: str | None) -> None:
+    """Round plan §6.5: the published bank identity must match the eval's contract."""
+    if expected is not None and bank.bank_digest != expected:
+        raise ProtocolViolation(
+            f"eval bank digest mismatch: got {bank.bank_digest[:16]}, expected "
+            f"{expected[:16]} — the published bank identity does not "
+            "match this eval's contract (plan §6.5)"
+        )
+
+
+def _ensure_expected_policy_digest(actual: str, expected: str | None) -> None:
+    """Round plan §6.5: the eval must run the model the contract names."""
+    if expected is not None and str(actual) != str(expected):
+        raise ProtocolViolation(
+            f"eval policy digest mismatch: got {str(actual)[:16]}, expected "
+            f"{str(expected)[:16]} — the eval ran a different model than "
+            "the round contract expects (adapter not loaded or wrong arm, plan §6.5)"
+        )
+
+
+def _ensure_expected_task_ids(result: Any, expected: Any) -> None:
+    """Round plan §6.5: the panel must run the EXACT registered task set."""
+    if not expected:
+        return
+    _got_tasks = set(getattr(result, "per_task", {}) or {})
+    _want_tasks = set(expected)
+    if not _got_tasks:
+        raise ProtocolViolation(
+            "expected_task_ids given but the eval result carries no per_task map — "
+            "cannot verify the exact task set (plan §6.5)"
+        )
+    _missing = sorted(_want_tasks - _got_tasks)
+    _extra = sorted(_got_tasks - _want_tasks)
+    if _missing or _extra:
+        raise ProtocolViolation(
+            f"eval task-set mismatch: missing={_missing[:8]} extra={_extra[:8]} — "
+            "the panel must run the EXACT registered task set (plan §6.5)"
+        )
+
+
 def run_eval(
     cfg: CampaignConfig,
     *,
@@ -212,9 +257,20 @@ def run_eval(
     write: bool = True,
     workers: int | None = None,
     provider_override: str | None = None,
+    expected_policy_digest: str | None = None,
+    expected_bank_digest: str | None = None,
+    expected_task_ids: Any = None,
 ) -> dict[str, Any]:
+    """Run a formal eval panel.
+
+    Round plan §6.5/§7: callers MAY pass the EXPECTED model digest, the
+    EXPECTED published-bank digest and the EXPECTED exact task set — the run
+    refuses on any mismatch (identity errors are hard failures, not
+    warnings).  Non-empty bank refs are fully supported (harness="bank").
+    """
     bank = resolve_bank(harness, bank_ref)
     run_seed = cfg.seed if seed is None else seed
+    _ensure_expected_bank_digest(bank, expected_bank_digest)
     if workers is None:
         import os
 
@@ -263,6 +319,8 @@ def run_eval(
             seed=run_seed,
             max_per_domain=max_per_domain,
         )
+    _ensure_expected_policy_digest(pol_policy_digest, expected_policy_digest)
+    _ensure_expected_task_ids(result, expected_task_ids)
     # guide §7.5: the parallel path's real worker policy hash wins over the
     # base-config derivation — otherwise a trained-adapter arm is recorded
     # under its BASE identity and eval files collide across arms (臂①与臂③

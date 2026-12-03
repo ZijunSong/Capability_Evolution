@@ -22,6 +22,9 @@ imageConfig:
           sleep 3
         done
         export RSI_DEPS_MIN_GPUS=8
+        # formal products live in SEPARATE dirs — never mix-write smoke products
+        export RSI_CONFIRM_CAMPAIGN_ID=alfworld_confirm_27b_r1_formal
+        export RSI_AUDIT_OUT_ROOT=runs/teacher_audit_27b_20261127_formal
         exec bash /tmp/_entry.sh
 modelUri: ""
 juiceFsMountConfigs:

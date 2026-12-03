@@ -1,0 +1,86 @@
+{
+  "archive_root": "/mnt/songzijun/Capability_Evolution/RSI/runs/round_a_evolve_smoke_webshop27b_20261203_e1way_r1/evolve/archive",
+  "champion": null,
+  "command": "evolve",
+  "config_digest": "a8c14a3c27fbec0e809479d9d75f9aa75db47f4398566cfbab7f933edd0fd774",
+  "editor_policy_digest": "cb61eb57c3690b9dc749825c3d7c5e9de358e984246570a0b6bfd200b0f98994",
+  "evaluated_candidates": 1,
+  "evidence_contract": "e1_salvage",
+  "generations": [
+    {
+      "candidate_ids": [
+        "600fc358fa329fd3b03ade0c59856643fbc51e11809b1b6b4b7d6d36faa6218f"
+      ],
+      "champion_bank_digest": null,
+      "champion_id": null,
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 5,
+            "example_task_ids": [
+              "webshop:g00821",
+              "webshop:g00870",
+              "webshop:g02742"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 0,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g04025",
+          "webshop:g05013",
+          "webshop:g05234"
+        ],
+        "trigger_stats": {
+          "_invalid_measurements": 0
+        }
+      },
+      "generation": 0,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "baseline:1beba6d6d709",
+        "ordered": [
+          "baseline:1beba6d6d709"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (best candidate within tolerance=0.01 did not beat it on quality+cost); dropped=['600fc358fa329fd3b03ade0c59856643fbc51e11809b1b6b4b7d6d36faa6218f']",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    }
+  ],
+  "history": [
+    {
+      "event": "evidence_contract_salvaged",
+      "generation": 0,
+      "problems": [
+        "hypothesis too short to name a mechanism",
+        "no failure_evidence_refs cited (guide §4.3)"
+      ],
+      "provenance_stamped": true
+    },
+    {
+      "candidate_id": "600fc358fa329fd3b03ade0c59856643fbc51e11809b1b6b4b7d6d36faa6218f",
+      "generation_error": "candidate marked protocol-failed: {'webshop:g02742': {'constraint_guard': 'before_model: AttributeError(\"\\'PublicTask\\' object has no attribute \\'lower\\'\")'}, 'webshop:g00870': {'constraint_guard': 'before_model: AttributeError(\"\\'PublicTask\\' object has no attribute \\'lower\\'\")'}, 'webshop:g07863': {'constraint_guard': 'before_model: AttributeError(\"\\'PublicTask\\' object has no attribute \\'lower\\'\")'}, 'webshop:g07359': {'constra"
+    },
+    {
+      "candidate_id": "600fc358fa329fd3b03ade0c59856643fbc51e11809b1b6b4b7d6d36faa6218f",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.7722222222222221
+    }
+  ],
+  "ok": false,
+  "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "parent_bank_ref": "banks/empty",
+  "policy_adapter": {
+    "loaded_via": "RSI_POLICY_ADAPTER env (master proposer + run_panel_mp workers)",
+    "master_policy_artifact": "PolicyArtifact(policy_id='cb61eb57c3690b9dc749825c3d7c5e9de358e984246570a0b6bfd200b0f98994', base_model_id='/tmp/rsi_models/Qwen3.5-27B+adapter', kind='trained', adapter_path='/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_webshop_27b_s17_t3am_1ep/train/export/adapter.pt', adapter_digest='49e327afab7a96c76e9ad0e456bee94715bce1622f6eda668a2e58cc8bfe48a6', parent_policy_id='944c658da474facea07e4ec3b89811cc6d028afcbdb9aee16d0f8823a2f622a9', extra={})",
+    "ref": "runs/harnessopd_adv_webshop_27b_s17_t3am_1ep/train/export",
+    "resolved_path": "/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_webshop_27b_s17_t3am_1ep/train/export"
+  },
+  "stopped_reason": "MAX_GENERATIONS"
+}

@@ -1,0 +1,50 @@
+jobName: rsi-eval-baseline-webshop-27b-job2-s123-s2024
+description: 场景标签 MemQA-General-V5；项目：Capability Evolution（RSI）。实验目的：icxb8 8臂并行加速
+  job2——seed 子集 {123,2024} 共 4 臂（zero+all×2 seed），与主 job（icxb8，seeds 17/42）臂级互斥协调：共享
+  arms_done.json 每臂重读、种子不相交无重复臂；首臂 sanity 门跟随 job2 首臂 zero_s123；尾部 partial 汇总独立落盘。若
+  20:30 前未获节点则停本任务回退串行。产出与主 job 同 campaign。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened wrapper: copy entry to /tmp\
+    \ (cmp + sentinel verified)\n# then exec the local copy — bash reading a script\
+    \ off JuiceFS can die\n# mid-read on mount jitter (19:07/23:19 postmortems).\n\
+    set -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2\
+    \ 3 4 5; do\n  cp -f \"$RSI/scripts/entry_baseline_eval_webshop_27B_8gpu_20261127_r2_job2.sh\"\
+    \ /tmp/_27b_job2_entry.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_baseline_eval_webshop_27B_8gpu_20261127_r2_job2.sh\"\
+    \ /tmp/_27b_job2_entry.sh \\\n     && bash -n /tmp/_27b_job2_entry.sh \\\n   \
+    \  && grep -qF \"27B baseline eval END\" /tmp/_27b_job2_entry.sh; then break;\
+    \ fi\n  sleep 3\ndone\nexec bash /tmp/_27b_job2_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 2
+  policySets:
+  - JobFailed
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

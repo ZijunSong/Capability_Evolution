@@ -1,0 +1,340 @@
+#!/bin/bash
+# E2 λ=0.01 sensitivity re-screen (2026-11-28) — single-arm retrain + paired eval.
+# Context: E2 verdict RED at λ=0.05 (A2−A0 = −5.21pp, truncation +13.5pp); the
+# offline mechanism analysis (docs/e2_lambda01_rescreen_and_truncation_analysis_20261128.md)
+# pinned M1: the aux term suppresses finish/give-up decisions (d_bank −0.32 on
+# finish vs −0.09 elsewhere) AND biases regular decisions anti-success (d_bank
+# more negative in success episodes).  Both effects scale ~linearly with λ.
+# This screen runs A2 at λ=0.01 (1/5 dose) to test the dose-response prediction
+# (~−1pp paired delta) with the §6.1 gates kept UNCHANGED (pre-registered, no
+# relaxation).  A0 is NOT rerun: aux=0 + empty bank is λ-invariant (structurally
+# zero d_bank verified 0/3954 rows) — the existing A0 train+eval artifacts are
+# reused untouched.
+#   - formal: train a2(λ=0.01) 10 batches -> 788-task eval (identical enum/seeds
+#     as the A0 artifact) -> verifier -> runs/e2_lam01_verdict.json
+#   - smoke (E2_LAM01_MODE=smoke): 2 batches -> 12-task smoke panel eval of BOTH
+#     arms (A0 reuses the real adapter; A2 uses the smoke-trained one) -> full
+#     verifier path -> runs/e2_lam01_smoke_verdict.json
+# Never touches: e2_screen_verdict.json, A0/A2 r1 train dirs, eval_e2_dev_* dirs.
+set -euo pipefail
+RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
+MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
+MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-9B
+MODE="${E2_LAM01_MODE:-formal}"
+LAMBDA="${E2_LAMBDA:-0.01}"
+case "$MODE" in formal|smoke) ;; *) echo "FATAL: bad E2_LAM01_MODE=$MODE"; exit 1;; esac
+export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
+export PYTHONUNBUFFERED=1
+cd "$RSI_ROOT"
+
+step() { echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
+info() { echo "    [$(date '+%H:%M:%S')] $*"; }
+trap 'step "EXIT rc=$? line=$LINENO (e2 lam01 mode=$MODE)"' EXIT
+
+if [ "$MODE" = "formal" ]; then
+  TRAIN_CFG="$RSI_ROOT/configs/adv_pilot_20261122/alfworld_e2_a2_lam01_r1.yaml"
+  TRAIN_CID="harnessopd_adv_alfworld_e2_a2_lam01_r1"
+  EVAL_CFG="$RSI_ROOT/configs/adv_pilot_20261122/eval_e2_lam01_a2_r1.yaml"
+  EVAL_CID="eval_e2_lam01_a2_r1"
+  VERDICT="$RSI_ROOT/runs/e2_lam01_verdict.json"
+  BATCHES=10
+else
+  TRAIN_CFG="$RSI_ROOT/configs/adv_pilot_20261122/alfworld_e2_a2_lam01_smoke.yaml"
+  TRAIN_CID="harnessopd_adv_alfworld_e2_a2_lam01_smoke"
+  EVAL_CFG_A0="$RSI_ROOT/configs/adv_pilot_20261122/eval_e2_lam01_a0_smoke.yaml"
+  EVAL_CFG_A2="$RSI_ROOT/configs/adv_pilot_20261122/eval_e2_lam01_a2_smoke.yaml"
+  VERDICT="$RSI_ROOT/runs/e2_lam01_smoke_verdict.json"
+  BATCHES=2
+fi
+A0_ADAPTER="$RSI_ROOT/runs/harnessopd_adv_alfworld_e2_a0_r1/train/export"
+A2_ADAPTER="$RSI_ROOT/runs/$TRAIN_CID/train/export"
+
+# Idempotency: verdict already recorded -> nothing to do (verifier rerun is the
+# only safe re-entry; artifacts are never overwritten).
+if [ -f "$VERDICT" ]; then
+  step "verdict exists: $VERDICT — idempotent skip"
+  exit 0
+fi
+
+command -v python3 >/dev/null || { step "FATAL: python3 not on PATH"; exit 1; }
+nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader || echo "nvidia-smi FAILED"
+export RSI_WEBSHOP_FULL_ALLOW=1
+export OPENAI_API_KEY="${OPENAI_API_KEY:-***********-***-*******-******}"
+
+# ------------------------------------------------------- JuiceFS-hardened staging
+_RSI_SCRIPTS_LOCAL=/tmp/rsi_e2_lam01_scripts
+mkdir -p "$_RSI_SCRIPTS_LOCAL"
+for _s in _deps_alfworld_chain.sh; do
+  _ok=0
+  for _try in 1 2 3 4 5; do
+    cp -f "$RSI_ROOT/scripts/$_s" "$_RSI_SCRIPTS_LOCAL/$_s" 2>/dev/null
+    if cmp -s "$RSI_ROOT/scripts/$_s" "$_RSI_SCRIPTS_LOCAL/$_s" \
+       && bash -n "$_RSI_SCRIPTS_LOCAL/$_s" \
+       && grep -qF "ALFWORLD_DEPS_OK" "$_RSI_SCRIPTS_LOCAL/$_s" \
+       && grep -qF "shadow-removed" "$_RSI_SCRIPTS_LOCAL/$_s"; then
+      _ok=1; break
+    fi
+    info "staging $_s try $_try: copy mismatch/invalid — retrying"
+    sleep 3
+  done
+  [ "$_ok" = "1" ] || { step "FATAL: staged $_s corrupted after 5 tries"; exit 1; }
+done
+
+# ------------------------------------------------------- STAGE 1: dep chain
+step "STAGE 1/8: alfworld dep chain (mode=$MODE lambda=$LAMBDA)"
+bash "$_RSI_SCRIPTS_LOCAL/_deps_alfworld_chain.sh" || { step "FATAL: alfworld dep chain failed"; exit 1; }
+step "STAGE 1/8 DONE: deps ready"
+rm -rf ~/.cache/tilelang ~/.cache/tvm ~/.tilelang 2>/dev/null || true
+
+# ------------------------------------------------------- STAGE 2: pytest gate
+step "STAGE 2/8: pytest gate (same green set as the P0/P2 smoke)"
+TESTS=(
+  tests/unit/test_pre_sample_boundary.py
+  tests/unit/test_decision_scoring.py
+  tests/unit/test_actor_seed_namespace.py
+  tests/unit/test_frozen_teacher_scoring.py
+  tests/unit/test_paired_advantage.py
+  tests/unit/test_opd_advantage.py
+  tests/unit/test_teacher_runtime_parity.py
+  tests/integration/test_training_updates.py
+)
+PYTEST_RC=0
+python3 -m pytest -q "${TESTS[@]}" 2>&1 | tee /tmp/rsi_e2_lam01_pytest.log || PYTEST_RC=$?
+if [ "$PYTEST_RC" != "0" ]; then
+  step "FATAL: pytest gate FAILED (rc=$PYTEST_RC) — training NOT started (烟测铁律)"
+  tail -60 /tmp/rsi_e2_lam01_pytest.log || true
+  exit 1
+fi
+step "STAGE 2/8 DONE: pytest gate green"
+
+# ------------------------------------------------------- STAGE 3: model pre-copy
+step "STAGE 3/8: model pre-copy -> $MODEL_LOCAL"
+if [ ! -f "$MODEL_LOCAL/config.json" ]; then
+  rm -rf "$MODEL_LOCAL"; mkdir -p "$MODEL_LOCAL"
+  cp -r "$MODEL_SRC/." "$MODEL_LOCAL/" && info "model copied: $(du -sh "$MODEL_LOCAL" | cut -f1)"
+else
+  info "model already staged: $(du -sh "$MODEL_LOCAL" | cut -f1)"
+fi
+step "STAGE 3/8 DONE"
+
+# ------------------------------------------------------- STAGE 4: config fixup + assertions
+TS=$(date +%Y%m%d_%H%M%S)
+step "STAGE 4/8: config fixup + pre-registered assertions"
+test -f "$TRAIN_CFG" || { echo "FATAL: train config missing: $TRAIN_CFG" >&2; exit 1; }
+python3 - "$TRAIN_CFG" "$LAMBDA" "$TRAIN_CID" << 'PYEOF'
+import sys, yaml
+p, lam, cid = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+cfg = yaml.safe_load(open(p))
+cfg["policy"]["model_path"] = "/tmp/rsi_models/Qwen3.5-9B"
+cfg["execution"]["runs_root"] = "/mnt/songzijun/Capability_Evolution/RSI/runs"
+assert cfg["campaign_id"] == cid, f"campaign mismatch: {cfg['campaign_id']} != {cid}"
+assert float(cfg["training"]["aux_weight"]) == lam, f"aux_weight != {lam}"
+for k in ("decision_dump_dir", "dump_rows_dir"):
+    assert cid in cfg["training"][k], f"{k} must point inside {cid}: {cfg['training'][k]}"
+assert cfg["training"]["actor_seed_namespace"] == "pair-seed-17"
+yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
+print("train config ready:", p, "| campaign:", cid, "| aux_weight:", lam)
+PYEOF
+if [ "$MODE" = "formal" ]; then
+  test -f "$EVAL_CFG" || { echo "FATAL: eval config missing: $EVAL_CFG" >&2; exit 1; }
+  python3 - "$EVAL_CFG" "$EVAL_CID" << 'PYEOF'
+import sys, yaml
+p, cid = sys.argv[1], sys.argv[2]
+cfg = yaml.safe_load(open(p))
+cfg["policy"]["model_path"] = "/tmp/rsi_models/Qwen3.5-9B"
+cfg["execution"]["runs_root"] = "/mnt/songzijun/Capability_Evolution/RSI/runs"
+assert cfg["campaign_id"] == cid, f"campaign mismatch: {cfg['campaign_id']}"
+# deliberate: NO manifest_is_authoritative — identical shape to the A0 artifact
+# (788-task pool, same episode seed enumeration) for exact per-task pairing.
+assert "manifest_is_authoritative" not in cfg.get("suite", {}), \
+    "formal lam01 eval config must NOT carry manifest_is_authoritative (A0 pairing)"
+assert cfg["suite"]["split_manifest"].endswith("e2_dev_panel_96_manifest.json")
+yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
+print("eval config ready:", p, "| campaign:", cid, "| panel:", cfg["suite"]["split_manifest"])
+PYEOF
+else
+  for ECFG in "$EVAL_CFG_A0" "$EVAL_CFG_A2"; do
+    test -f "$ECFG" || { echo "FATAL: smoke eval config missing: $ECFG" >&2; exit 1; }
+  done
+  python3 - "$EVAL_CFG_A0" "$EVAL_CFG_A2" << 'PYEOF'
+import sys, yaml
+for p in sys.argv[1:]:
+    cfg = yaml.safe_load(open(p))
+    cfg["policy"]["model_path"] = "/tmp/rsi_models/Qwen3.5-9B"
+    cfg["execution"]["runs_root"] = "/mnt/songzijun/Capability_Evolution/RSI/runs"
+    assert cfg["suite"]["manifest_is_authoritative"] is True, f"smoke eval must narrow to 12: {p}"
+    assert cfg["suite"]["split_manifest"].endswith("e2_27b_smoke_panel_12_manifest.json"), p
+    yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
+    print("smoke eval config ready:", p, "| campaign:", cfg["campaign_id"])
+PYEOF
+fi
+# quarantine ONLY this mode's own campaign dirs (never A0/A2 r1 artifacts).
+# Retry idempotency: a campaign with VALID final artifacts is NOT quarantined,
+# so a queue retry (maxRetryTimes=5) after a train-success/eval-failure skips
+# retraining instead of burning 1.7h again.
+train_valid() {  # $1=cid $2=expected_batches
+  [ -f "$RSI_ROOT/runs/$1/train/train_result.json" ] || return 1
+  python3 -c "import json,sys; tr=json.load(open(sys.argv[1])); assert tr.get('ok') is True and int(tr.get('rollout_batches_done') or 0)==int(sys.argv[2])" \
+    "$RSI_ROOT/runs/$1/train/train_result.json" "$2" 2>/dev/null
+}
+eval_valid() {  # $1=cid
+  local f
+  for f in "$RSI_ROOT/runs/$1/eval/"eval_*.json; do
+    [ -f "$f" ] || continue
+    python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('ok') is True" "$f" 2>/dev/null && return 0
+  done
+  return 1
+}
+if [ "$MODE" = "formal" ]; then
+  DIRS="$TRAIN_CID $EVAL_CID"
+else
+  DIRS="$TRAIN_CID eval_e2_lam01_a0_smoke eval_e2_lam01_a2_smoke"
+fi
+for CID in $DIRS; do
+  if [ -d "$RSI_ROOT/runs/$CID" ]; then
+    if train_valid "$CID" "$BATCHES"; then
+      info "$CID has valid train artifacts (batches=$BATCHES) — NOT quarantined (retry idempotency)"
+      continue
+    fi
+    if eval_valid "$CID"; then
+      info "$CID has a valid ok=true eval artifact — NOT quarantined (retry idempotency)"
+      continue
+    fi
+    mv "$RSI_ROOT/runs/$CID" "$RSI_ROOT/runs/${CID}.prev_${TS}"
+    info "moved prior artifacts: $CID -> ${CID}.prev_${TS}"
+  fi
+done
+step "STAGE 4/8 DONE: configs ready"
+
+# ------------------------------------------------------- STAGE 5: data prepare
+step "STAGE 5/8: data prepare/validate (train manifest + eval panel manifest)"
+python3 -m rsi.cli data prepare --config "$TRAIN_CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') and d.get('frozen'), d; print('  train prepare frozen')"
+python3 -m rsi.cli data validate --config "$TRAIN_CFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  train validate ok')"
+if [ "$MODE" = "formal" ]; then EVAL_CFGS=("$EVAL_CFG"); else EVAL_CFGS=("$EVAL_CFG_A0" "$EVAL_CFG_A2"); fi
+for ECFG in "${EVAL_CFGS[@]}"; do
+  python3 -m rsi.cli data prepare --config "$ECFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  eval prepare ok')"
+  python3 -m rsi.cli data validate --config "$ECFG" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok'), d; print('  eval validate ok')"
+done
+step "STAGE 5/8 DONE"
+
+# ------------------------------------------------------- STAGE 6: train A2(λ)
+if train_valid "$TRAIN_CID" "$BATCHES"; then
+  step "STAGE 6/8 SKIPPED: $TRAIN_CID already has valid train artifacts (batches=$BATCHES) — retry idempotency"
+else
+step "STAGE 6/8: torchrun train A2 lambda=$LAMBDA ($BATCHES batches, bank=alfworld_bank_adv_v1)"
+unset RANK WORLD_SIZE LOCAL_RANK PET_NODE_RANK PET_MASTER_ADDR PET_MASTER_PORT 2>/dev/null || true
+set +e
+torchrun \
+  --nnodes=1 --nproc_per_node=8 \
+  --max-restarts="${TORCHRUN_MAX_RESTARTS:-3}" \
+  --master_addr=127.0.0.1 --master_port="${TORCHRUN_MASTER_PORT:-29795}" \
+  -m rsi.cli train --config "$TRAIN_CFG" --bank banks/alfworld_bank_adv_v1 2>&1 \
+  | tee "/tmp/rsi_e2_lam01_${MODE}_train_full.log" "$RSI_ROOT/runs/e2_lam01_${MODE}_train_full.log" | tail -40
+RC=${PIPESTATUS[0]}
+set -e
+step "A2 training exit rc=$RC"
+[ "$RC" = "0" ] || { step "FATAL: A2 training failed rc=$RC — full log: $RSI_ROOT/runs/e2_lam01_${MODE}_train_full.log"; exit 1; }
+test -f "$RSI_ROOT/runs/$TRAIN_CID/train/train_result.json" \
+  || { step "FATAL: train_result.json missing after successful torchrun"; exit 1; }
+fi
+python3 - "$TRAIN_CID" "$BATCHES" "$LAMBDA" << 'PYEOF'
+import json, sys
+cid, batches, lam = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+tr = json.load(open(f"runs/{cid}/train/train_result.json"))
+assert tr.get("ok") is True, tr
+assert int(tr.get("rollout_batches_done") or 0) == batches, f"batches {tr.get('rollout_batches_done')} != {batches}"
+print(f"train_result ok: batches={batches} (lambda={lam} asserted at config stage)")
+PYEOF
+step "STAGE 6/8 DONE: A2(λ=$LAMBDA) trained"
+
+# ------------------------------------------------------- STAGE 7: parallel eval
+RSI_ALFWORLD_LOAD_CACHE=/tmp/rsi_alfworld_load_cache.json python3 - << 'PY'
+import sys, time
+sys.path.insert(0, "src")
+from rsi.environments.task_providers import AlfWorldTaskProvider
+t0 = time.time()
+p = AlfWorldTaskProvider()
+n = len(p.public_tasks("weight_dev"))
+print(f"prewarm done: {time.time()-t0:.0f}s n_weight_dev={n}", flush=True)
+assert n > 0
+PY
+export RSI_ALFWORLD_LOAD_CACHE=/tmp/rsi_alfworld_load_cache.json
+export RSI_PANEL_WORKERS="${RSI_PANEL_WORKERS:-8}"
+export ALFWORLD_DATA=/mnt/songzijun/datasets/alfworld
+export RSI_POLICY_ADAPTER_RANK=32
+export RSI_POLICY_ADAPTER_ALPHA=64
+set +e
+if [ "$MODE" = "formal" ]; then
+  test -f "$A2_ADAPTER/adapter.pt" || { step "FATAL: trained adapter missing: $A2_ADAPTER"; exit 1; }
+  if eval_valid "$EVAL_CID"; then
+    step "STAGE 7/8 SKIPPED: $EVAL_CID already has a valid ok=true eval artifact — retry idempotency"
+    RC=0
+  else
+    export RSI_POLICY_ADAPTER="$A2_ADAPTER"
+    export RSI_ALFWORLD_OUT="/tmp/rsi_alfworld_out_e2_lam01_a2"
+    mkdir -p "$RSI_ALFWORLD_OUT"
+    step "STAGE 7/8: parallel eval A2(λ=$LAMBDA) — full weight_dev pool (A0-identical enumeration)"
+    python3 -m rsi.cli eval --config "$EVAL_CFG" --harness minimal --split weight_dev --seed 42 \
+      2>&1 | tee "/tmp/rsi_e2_lam01_eval_a2.log" "$RSI_ROOT/runs/e2_lam01_a2_eval_full.log" | tail -20
+    RC=${PIPESTATUS[0]}
+    step "A2 eval exit rc=$RC"
+  fi
+else
+  test -f "$A0_ADAPTER/adapter.pt" || { step "FATAL: A0 adapter missing: $A0_ADAPTER"; exit 1; }
+  test -f "$A2_ADAPTER/adapter.pt" || { step "FATAL: A2 smoke adapter missing: $A2_ADAPTER"; exit 1; }
+  for ARM in a0 a2; do
+    if [ "$ARM" = "a0" ]; then export RSI_POLICY_ADAPTER="$A0_ADAPTER"; EVAL="$EVAL_CFG_A0"; ECID="eval_e2_lam01_a0_smoke"; \
+      else export RSI_POLICY_ADAPTER="$A2_ADAPTER"; EVAL="$EVAL_CFG_A2"; ECID="eval_e2_lam01_a2_smoke"; fi
+    if eval_valid "$ECID"; then
+      step "smoke arm=$ARM eval artifact already valid — skipping (retry idempotency)"
+      continue
+    fi
+    export RSI_ALFWORLD_OUT="/tmp/rsi_alfworld_out_e2_lam01_smoke_${ARM}"
+    mkdir -p "$RSI_ALFWORLD_OUT"
+    step "STAGE 7/8: parallel smoke eval arm=$ARM on 12-task panel (adapter reused from its own train export)"
+    python3 -m rsi.cli eval --config "$EVAL" --harness minimal --split weight_dev --seed 42 \
+      2>&1 | tee "/tmp/rsi_e2_lam01_smoke_eval_${ARM}.log" "$RSI_ROOT/runs/e2_lam01_smoke_eval_${ARM}.log" | tail -20
+    RC=${PIPESTATUS[0]}
+    step "smoke arm=$ARM eval exit rc=$RC"
+    [ "$RC" = "0" ] || { step "FATAL: smoke arm=$ARM eval failed"; unset RSI_POLICY_ADAPTER; exit 1; }
+  done
+  unset RSI_POLICY_ADAPTER
+  RC=0
+fi
+unset RSI_POLICY_ADAPTER RSI_POLICY_ADAPTER_RANK RSI_POLICY_ADAPTER_ALPHA 2>/dev/null || true
+set -e
+[ "$RC" = "0" ] || { step "FATAL: eval failed"; exit 1; }
+step "STAGE 7/8 DONE: eval artifacts ready"
+
+# ------------------------------------------------------- STAGE 8: verifier (inline, torch-free)
+step "STAGE 8/8: pre-registered verifier -> $VERDICT"
+# NOTE: a RED verdict is a legitimate formal RESULT (gates rejected), not a job
+# failure — the verifier exits rc=1 on ok=false, so guard it out of set -e.
+set +e
+if [ "$MODE" = "formal" ]; then
+  python3 scripts/verify_e2_screen_20261128.py --runs-root runs \
+    --manifest "$RSI_ROOT/data/splits/e2_dev_panel_96_manifest.json" \
+    --a0-cid eval_e2_dev_a0_r1 --a2-cid eval_e2_lam01_a2_r1 \
+    --a0-train-cid harnessopd_adv_alfworld_e2_a0_r1 --a2-train-cid "$TRAIN_CID" \
+    --expected-tasks 96 --expected-batches 10 \
+    --mode lam01-formal \
+    --note "λ=0.01 sensitivity re-screen (pre-registered in docs/e2_lambda01_rescreen_and_truncation_analysis_20261128.md). A0 artifacts reused from E2 (aux=0 is λ-invariant). Gates identical to §6.1, no relaxation. E2 RED verdict at λ=0.05: runs/e2_screen_verdict.json (untouched)." \
+    --out "$VERDICT"
+else
+  python3 scripts/verify_e2_screen_20261128.py --runs-root runs \
+    --manifest "$RSI_ROOT/data/splits/e2_27b_smoke_panel_12_manifest.json" \
+    --a0-cid eval_e2_lam01_a0_smoke --a2-cid eval_e2_lam01_a2_smoke \
+    --a0-train-cid harnessopd_adv_alfworld_e2_a0_r1 --a2-train-cid "$TRAIN_CID" \
+    --expected-tasks 12 --expected-batches 2 --a0-expected-batches 10 \
+    --mode lam01-smoke \
+    --note "SMOKE for the λ=0.01 re-screen: pipeline green check on the 12-task panel. A0 arm = real adapter on smoke panel; A2 = 2-batch λ=0.01 train. 12-task gates are noise-strict (1 task = 8.3pp); judge pipeline + train-side checks." \
+    --out "$VERDICT"
+fi
+VRC=$?
+set -e
+if [ "$VRC" != "0" ]; then
+  step "verdict produced with ok=false (gates rejected) — recording result, job succeeds"
+fi
+python3 -c "import json,sys; v=json.load(open(sys.argv[1])); print('VERDICT', 'GREEN' if v['ok'] else 'RED', '| delta_pp:', round(v.get('paired',{}).get('delta_pp',0),2))" "$VERDICT"
+step "STAGE 8/8 DONE"
+echo "e2 lam01 END"

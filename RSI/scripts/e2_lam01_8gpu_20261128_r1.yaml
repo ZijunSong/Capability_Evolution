@@ -1,0 +1,62 @@
+jobName: rsi-e2-lam01-8gpu-20261128-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E2 λ=0.01
+  敏感性重筛（预注册于 docs/e2_lambda01_rescreen_and_truncation_analysis_20261128.md）。E2 正式判定
+  RED（λ=0.05，A2−A0=−5.21pp，截断+13.5pp）；机制分析证实辅助项压制 finish 决策（d_bank −0.32）且对普通决策反成功偏置，均随
+  λ 线性缩放。本作业单臂重训 A2(λ=0.01) 10 batch（~1.7h）后 788 题全量并行评测（与 A0 产物同枚举同种子精确配对，~3h）。A0
+  臂复用现有产物不重跑（aux=0 与 λ 无关）。§6.1 三门不放松，verdict 写 runs/e2_lam01_verdict.json（不覆盖 E2
+  RED verdict）。预测：配对 Δ≈−1pp，最可能仍 RED——剂量响应证据。FATAL 即停；幂等。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy entry + dep\
+    \ chain to /tmp (cmp byte-verified,\n# sentinel-checked, 5 retries) and exec the\
+    \ LOCAL copy (r2-proven pattern).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    for _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_lam01_8gpu_20261128_r1.sh\"\
+    \ /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\"\
+    \ /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_lam01_8gpu_20261128_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2\
+    \ lam01 END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh;\
+    \ then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_e2_lam01_scripts\ncp -f /tmp/_deps_alf.sh\
+    \ /tmp/rsi_e2_lam01_scripts/_deps_alfworld_chain.sh\nexport E2_LAM01_MODE=formal\n\
+    exec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

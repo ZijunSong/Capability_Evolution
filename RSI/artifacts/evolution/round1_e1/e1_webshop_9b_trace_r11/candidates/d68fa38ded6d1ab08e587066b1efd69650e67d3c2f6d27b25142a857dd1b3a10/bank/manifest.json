@@ -1,0 +1,83 @@
+{
+  "bank_id": "candidate:620b63a2754e",
+  "components": [
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.completion_gate:CompletionGate",
+      "files": [
+        "components/completion_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "completion_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.verification_gate:VerificationGate",
+      "files": [
+        "components/verification_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "verification_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.context_tracker:ContextTracker",
+      "files": [
+        "components/context_tracker.py"
+      ],
+      "hook_order": 100,
+      "id": "context_tracker",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.strict_argument_validator:StrictArgumentValidator",
+      "files": [
+        "components/strict_argument_validator.py"
+      ],
+      "hook_order": 100,
+      "id": "strict_argument_validator",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    }
+  ],
+  "extra": {
+    "hypothesis": "",
+    "note": "Initial empty advanced-component library. Production scaffolds and test fixtures must never auto-enter the active bank.",
+    "operation": "add"
+  },
+  "hooks": [],
+  "parent_digest": "bf171a92879bed83ac0fb9b3e8923c56d388860ab140d4776e5d17d54e5ff57f",
+  "schema_version": "rsi_bank_manifest_v1",
+  "skills": [],
+  "tools": []
+}

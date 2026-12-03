@@ -263,6 +263,10 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 sampling=sampling,
                 context_policy=context_policy,
                 campaign_id=payload["campaign_id"],
+                # P1 §4: same panel-seed namespace as the serial eval path —
+                # worker and serial evals produce the same actor seeds for
+                # the same (seed, task, env-seed, decision) tuple.
+                seed_namespace=f"eval-seed-{payload['seed']}",
             )
             t0 = monotonic_ms()
             result = loop.run_episode(task, seed=payload["seed"] + spec["task_index"])

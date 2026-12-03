@@ -1,0 +1,39 @@
+jobName: rsi-webshop-27b-onlyrl-merge-8gpu-20261201-r1
+description: 场景标签 MemQA-General-V5；项目：Capability Evolution（RSI）。27B Only-RL 消融 merge job：adapter ccf7a567（policy 6e3a20dd，parent 944c658d，opt 142/142 全绿）fold 入 Qwen3.5-27B 底座，输出专用目录Qwen3.5-27B-t3am-webshop-onlyrl-merged（不动 t3am merged）。t3am-proven merge 脚本 env 参数化+新增运行时 adapter 身份硬门（state-dict digest 不符即 FATAL）。三重硬门 r3_weight_exact+e2e 不变。产物 DONE+MANIFEST 后提 3-seed trained-zero eval。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened wrapper: copy core entry to /tmp (cmp + sentinel verified)\n# then exec the local copy — bash reading a script\n# off JuiceFS can die mid-read on mount jitter (19:07/23:19 postmortems).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_merge_onlyrl_webshop_27B_8gpu_20261201_r1.sh\" /tmp/_27b_trained_zero_entry.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_merge_onlyrl_webshop_27B_8gpu_20261201_r1.sh\" /tmp/_27b_trained_zero_entry.sh \\\n     && bash -n /tmp/_27b_trained_zero_entry.sh \\\n     && grep -qF \"trained zero eval END\" /tmp/_27b_trained_zero_entry.sh; then break; fi\n  sleep 3\ndone\nexec bash /tmp/_27b_trained_zero_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 3
+  policySets:
+  - JobFailed
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

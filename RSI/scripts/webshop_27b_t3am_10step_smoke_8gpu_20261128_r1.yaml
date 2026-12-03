@@ -1,0 +1,66 @@
+jobName: rsi-webshop-27b-t3am-10step-smoke-8gpu-20261128-r3
+description: '场景标签 MemQA-General-V5；项目：Capability Evolution（RSI）。实验目的：WebShop Qwen3.5-27B HarnessOPD T3am 10 步烟测（正式 1ep 前置门）：attempt-3（oowzq FATAL 修复）：e2line 块移至链尾——中段 --ignore-installed big block 会把 triton==3.6.0 作为 torch 精确依赖重装回来（12:11 shadow-removed、12:17 3.6.0 复活实证）；链尾无后续 pip 调用故终态稳定；其余目标不变：27B 训练显存布局/teacher 加载/OPD gap+outcome 双信号/ckpt 链路。产出：adapter + train_result.json + 决策 dump（smoke 口径，不入正式汇总）。停止条件：10 步完成或看门狗止损/失败。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # WebShop 27B T3am 10-step SMOKE. JuiceFS-hardened shell: copy entry + dep
+        # chains to /tmp (cmp byte-verified, sentinel-checked, 5 retries), exec LOCAL copy.
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_27B_20261127_r1.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_webshop_chain.sh" /tmp/_deps_ws.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_27B_20261127_r1.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "adv-pilot END" /tmp/_entry.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh \
+             && grep -qF "SPLIT_OK + deps ready" /tmp/_deps_ws.sh; then break; fi
+          sleep 3
+        done
+        mkdir -p /tmp/rsi_adv_pilot_scripts
+        cp -f /tmp/_deps_alf.sh /tmp/rsi_adv_pilot_scripts/_deps_alfworld_chain.sh
+        cp -f /tmp/_deps_ws.sh /tmp/rsi_adv_pilot_scripts/_deps_webshop_chain.sh
+        export ADV_DOMAIN=webshop
+        export ADV_ARM=t3
+        export ADV_BANK=$RSI/runs/e1_webshop_27b_r12/evolve/champion.json
+        export CFG_NAME=$RSI/configs/adv_pilot_20261122/webshop_27b_t3am_10step_smoke.yaml
+        export RSI_TRAIN_RESUME=1
+        export TORCHRUN_MASTER_PORT=29783
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+      preemptible: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 2
+    policySets:
+        - JobFailed
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

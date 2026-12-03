@@ -1,0 +1,62 @@
+jobName: rsi-e2-lam005-8gpu-20261129-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E2 λ=0.005
+  收尾剂量点（预注册于 docs/e2_lambda005_dose_ladder_20261129.md，分支预注册：三门全绿→E3 门开；门3败门1过→M2
+  家族条件化 λ；门1败→λ 收线）。背景：λ=0.05 RED（−5.21pp）→λ=0.01 面板 Δ+6.25pp/2 门过但截断+4.17pp FAIL。本作业单臂重训
+  A2(λ=0.005) 10 batch（~1.7h）+788 题评测（~1.7h，与 A0 同枚举同种子配对）。A0 产物第三次复用（aux=0 与 λ 无关）。§6.1
+  三门不放松，verdict 写 runs/e2_lam005_verdict.json（不覆盖既有 verdict）。verifier 读冻结面板副本（事故4防御）。FATAL
+  即停；幂等。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy entry + dep\
+    \ chain to /tmp (cmp byte-verified,\n# sentinel-checked, 5 retries) and exec the\
+    \ LOCAL copy (r2-proven pattern).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    for _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_lam005_8gpu_20261129_r1.sh\"\
+    \ /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\"\
+    \ /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_lam005_8gpu_20261129_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2\
+    \ lam005 END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh;\
+    \ then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_e2_lam005_scripts\ncp -f\
+    \ /tmp/_deps_alf.sh /tmp/rsi_e2_lam005_scripts/_deps_alfworld_chain.sh\nexport\
+    \ E2_LAM005_MODE=formal\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

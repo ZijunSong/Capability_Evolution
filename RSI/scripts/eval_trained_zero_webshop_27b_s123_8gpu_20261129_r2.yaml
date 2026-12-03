@@ -1,0 +1,39 @@
+jobName: rsi-webshop-27b-trained-zero-eval-s123-8gpu-20261129-r2
+description: 场景标签 MemQA-General-V5；项目：Capability Evolution（RSI）。r2 重提：前 job ipaxs-2 于 11:17 block-1 pip（torch 下载）3600s 超时且 retry 耗尽。任务不变：27B HarnessOPD 正式训练（ulso0，142步 rc=0）后 trained-zero 评测——merge adapter 49e327af（policy 5cddb453）入 Qwen3.5-27B 底座后跑 minimal 臂 seed 123（frozen final_test 500 题官方面板，镜像 9B trained 口径）。entry 已升级：block-1 pip 上限 7200s；waiter 不预 stage base；150min 无 DONE 则 failover 自跑 merge（merge script r1：单模型驻卡+分时磁盘）。对照：27B zero 0.3253 / 9B trained 0.6325。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened wrapper: copy core entry to /tmp (cmp + sentinel verified)\n# then exec the local copy with SEED exported — bash reading a script\n# off JuiceFS can die mid-read on mount jitter (19:07/23:19 postmortems).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nexport SEED=123\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_trained_zero_eval_webshop_27B_8gpu_20261129_r1.sh\" /tmp/_27b_trained_zero_entry.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_trained_zero_eval_webshop_27B_8gpu_20261129_r1.sh\" /tmp/_27b_trained_zero_entry.sh \\\n     && bash -n /tmp/_27b_trained_zero_entry.sh \\\n     && grep -qF \"trained zero eval END\" /tmp/_27b_trained_zero_entry.sh; then break; fi\n  sleep 3\ndone\nexec bash /tmp/_27b_trained_zero_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 2
+  policySets:
+  - JobFailed
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

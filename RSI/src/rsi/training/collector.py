@@ -158,11 +158,38 @@ def collect_rollouts(
     center_advantage: bool = True,
     spawn_cfg_path: str | None = None,
     bank_ref_for_child: str | None = None,
+    seed_namespace: str | None = None,
+    teacher_overlay_bank: LoadedBank | None = None,
+    capability_id: str = "",
+    teacher_mode: str = "frozen_residual_disable",
+    round_start_snapshot: Any = None,
 ) -> RolloutBatch:
-    """Run Student rollouts (H0), score outcomes, build RL rows, align OPD."""
+    """Run Student rollouts (H0), score outcomes, build RL rows, align OPD.
+
+    ``seed_namespace`` (P1 §4): the actor-seed namespace passed to every
+    MinimalLoop — paired arms MUST pass the same value so campaign /
+    output-dir / bank changes do not perturb matched rollouts' random
+    streams.
+
+    Round-plan §5.1 additions:
+
+    - ``teacher_overlay_bank`` — under ``harness_plan`` the GUIDED side scores
+      the SELECTED capability's overlay hint only; ``plain`` scores the
+      STUDENT's actual rollout bank (``student_bank``, the residual).  None
+      keeps the legacy routing (guided == ``teacher_bank``).
+    - ``teacher_mode`` — ``frozen_residual_disable`` (legacy: teacher scores
+      with the LoRA residual turned off) or ``frozen_round_start`` (teacher
+      scores under the round-start snapshot; ``round_start_snapshot`` is the
+      captured :class:`RoundStartSnapshot`, an empty snapshot meaning the
+      frozen base).
+    - ``capability_id`` — recorded on every v2 row together with the g_i
+      prefix-gate verdict (``capability_applies``) so the aux eligibility can
+      be checked at consumption time.
+    """
     from rsi.opd.teacher import TeacherForkRunner
 
     budgets = budgets or BudgetSpec()
+    guided_bank = teacher_overlay_bank if teacher_overlay_bank is not None else teacher_bank
     traces: list[EpisodeTrace] = []
     rewards: list[float] = []
     score_records: list[ScoreRecord] = []
@@ -200,6 +227,7 @@ def collect_rollouts(
             context_policy=context_policy,
             campaign_id=campaign_id,
             batch_index=batch_index,
+            seed_namespace=seed_namespace,
         )
         # 8qsy3/r2 模式：episode 在父进程内跑（GPU 独占，已验证能跑 6.5h+数十
         # step）。单 rank 卡死风险由 torchrun elastic restart + checkpoint 恢复
@@ -228,30 +256,111 @@ def collect_rollouts(
         # RL rows: the Student's real sampled actions with outcome advantage.
         for decision in trace.decisions:
             rl_rows.append(build_rl_row(decision, advantage=reward, reward_ref=record.task_id))
-        # guide §5.1: the OPD-as-advantage channel scores the student's OWN
-        # sampled tokens under the bank-conditioned teacher prefix (no target
-        # anchor needed).  Populated when ``score_student_actions`` is set;
-        # legacy collect_opd_rows stays independent (§3: do not mix the two
-        # channels into one loss by default).
+        # guide §5.1 + P0 §3.2: the OPD-as-advantage channel scores the
+        # student's OWN sampled tokens under BOTH teacher prefixes (plain H0
+        # and H0+bank) built from the DECISION-PRE view, with the FROZEN base
+        # weights (LoRA residual disabled for scoring, restored in finally).
+        # d_bank = guided - plain is the pure bank effect; the legacy fallback
+        # (teacher == student prefix + live LoRA) is gone — if the pair cannot
+        # be built the row records the failure and carries ZERO aux signal.
         if score_student_actions:
-            from rsi.opd.student_scoring import score_student_decision
+            from rsi.contracts.errors import ProtocolViolation
+            from rsi.opd.decision_scoring import (
+                build_decision_prefixes,
+                score_decision_pair,
+            )
+            from rsi.training.lora import (
+                restore_lora_residual_states,
+                round_start_teacher_scope,
+                set_lora_residual_enabled,
+            )
 
-            for decision in trace.decisions:
-                score = score_student_decision(
-                    decision=decision,
-                    teacher_policy=teacher_policy,
-                    reference_policy=None,  # A^ref is a declared ablation, not default
-                    teacher_policy_hash=getattr(teacher_policy, "policy_artifact", None)
-                    and teacher_policy.policy_artifact.policy_id
-                    or "",
-                    bank_hash=teacher_bank.bank_digest,
-                )
-                if score.reject_reason and score.reject_reason.startswith("teacher_scoring_failed"):
-                    continue  # masked row: never fabricate teacher scores
+            _teacher_policy_hash = (
+                getattr(teacher_policy, "policy_artifact", None)
+                and teacher_policy.policy_artifact.policy_id
+                or ""
+            )
+            # plan §5.1: under harness_plan the GUIDED side is the selected
+            # capability's overlay hint ONLY (teacher_overlay_bank), while the
+            # PLAIN side scores the student's actual rollout view (student_bank
+            # = residual).  The probe runs on the UNPATCHED decision view so
+            # the g_i gate is a state-independent prefix property.
+            _capability_probe = None
+            if teacher_overlay_bank is not None:
+                from rsi.opd.decision_scoring import capability_applies_for
+
+                def _capability_probe(view, _b=teacher_overlay_bank, _cid=capability_id):  # noqa: E306
+                    return capability_applies_for(_b, view, _cid)
+
+            _prev_residual: list[bool] | None = None
+            _prev_training_mode = False
+            _round_scope: Any = None
+            _round_scope_entered = False
+            try:
+                if hasattr(teacher_policy, "model"):
+                    _prev_training_mode = bool(teacher_policy.model.training)
+                    teacher_policy.model.eval()
+                    if teacher_mode == "frozen_round_start":
+                        if round_start_snapshot is None:
+                            raise ProtocolViolation(
+                                "teacher_mode=frozen_round_start requires a captured "
+                                "round_start_snapshot (plan §5.3) — scoring against an "
+                                "undefined teacher identity is a round-identity violation"
+                            )
+                        _round_scope = round_start_teacher_scope(
+                            teacher_policy.model, round_start_snapshot
+                        )
+                        _round_scope.__enter__()
+                        _round_scope_entered = True
+                        _snapshot_digest = (
+                            f"{_teacher_policy_hash}:round_start:{round_start_snapshot.digest}"
+                        )
+                    elif teacher_mode == "frozen_residual_disable":
+                        _prev_residual = set_lora_residual_enabled(teacher_policy.model, False)
+                        _snapshot_digest = f"{_teacher_policy_hash}:frozen_base"
+                    else:
+                        raise ProtocolViolation(
+                            f"unknown teacher_mode {teacher_mode!r} (expected "
+                            "'frozen_residual_disable' or 'frozen_round_start')"
+                        )
+                else:
+                    _snapshot_digest = f"{_teacher_policy_hash}:frozen_base"
+                _scored: list[tuple[Any, Any, Any]] = []
+                for decision in trace.decisions:
+                    prefixes = build_decision_prefixes(
+                        decision=decision,
+                        events=trace.events,
+                        task=task,
+                        tool_catalog=env.tool_catalog(),
+                        plain_bank=student_bank,
+                        guided_bank=guided_bank,
+                        context_policy=context_policy,
+                        encode_fn=teacher_policy.encode,
+                        capability_probe=_capability_probe,
+                        capability_id=capability_id,
+                    )
+                    score = score_decision_pair(
+                        decision=decision,
+                        prefixes=prefixes,
+                        teacher_policy=teacher_policy,
+                        teacher_policy_hash=_teacher_policy_hash,
+                        teacher_snapshot_digest=_snapshot_digest,
+                    )
+                    _scored.append((decision, prefixes, score))
+            finally:
+                if _round_scope_entered:
+                    _round_scope.__exit__(None, None, None)
+                    if _prev_training_mode and hasattr(teacher_policy, "model"):
+                        teacher_policy.model.train()
+                elif _prev_residual is not None and hasattr(teacher_policy, "model"):
+                    restore_lora_residual_states(teacher_policy.model, _prev_residual)
+                    if _prev_training_mode:
+                        teacher_policy.model.train()
+            for decision, prefixes, score in _scored:
                 student_lp = list(decision.old_logprobs)
                 if len(student_lp) != len(decision.sampled_action_token_ids):
                     continue  # length contract violation — skip, never truncate
-                valid = score.teacher_valid_mask or tuple(0 for _ in student_lp)
+                valid = score.guided_valid_mask or tuple(0 for _ in student_lp)
                 # clamp confidence: valid-token coverage of this action
                 n_valid = sum(valid)
                 confidence = (n_valid / len(valid)) if valid else 0.0
@@ -267,21 +376,32 @@ def collect_rollouts(
                         action_mask=tuple(decision.action_mask),
                         # episode outcome; the service.py centering pass rewrites it
                         # to reward - batch_mean under outcome_advantage=official.
-                        # The old 0.0 default was NEVER overwritten (the promised
-                        # "RLOO/centering pass below" did not exist in this file):
-                        # every v2 row entered backward with outcome = 0 - mean_r < 0,
-                        # a one-sided down-push on every sampled token — the real
-                        # root cause of the step-4 collapse that opd_normalize=
-                        # action_mean alone could not fix.
                         outcome_advantage=reward,
-                        teacher_logprobs_on_student=tuple(score.teacher_logprobs),
+                        # guided-prefix score (canonical teacher feedback)
+                        teacher_logprobs_on_student=tuple(score.guided_logprobs),
                         teacher_valid_mask=tuple(valid),
                         teacher_confidence=float(confidence),
-                        reference_logprobs=tuple(score.reference_logprobs),
+                        reference_logprobs=tuple(score.reference_logprobs) if hasattr(score, "reference_logprobs") else (),
+                        # P0 §3.2 paired-plain counterpart + identity
+                        teacher_plain_logprobs=tuple(score.plain_logprobs),
+                        teacher_plain_valid_mask=tuple(score.plain_valid_mask),
+                        plain_prefix_hash=score.plain_prefix_hash,
+                        guided_prefix_hash=score.guided_prefix_hash,
+                        teacher_snapshot_digest=score.teacher_snapshot_digest,
+                        teacher_status=score.teacher_status,
+                        # plan §5.2 g_i prefix gate: -1 = no probe ran (legacy
+                        # ungated rows), 0/1 = the selected capability's
+                        # applies-verdict on this decision's unpatched view.
+                        capability_applies=(
+                            -1
+                            if score.capability_applies is None
+                            else (1 if score.capability_applies else 0)
+                        ),
+                        capability_id=score.capability_id or capability_id,
                         behavior_policy_hash=decision.policy_digest,
-                        teacher_policy_hash=score.teacher_policy_hash,
+                        teacher_policy_hash=_teacher_policy_hash,
                         reference_policy_hash="",
-                        teacher_context_ref=score.prefix_hash,
+                        teacher_context_ref=score.guided_prefix_hash,
                         actor_seed=int(decision.actor_sampling_seed or 0),
                         env_seed=int(seed + i),
                     )

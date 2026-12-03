@@ -1,0 +1,40 @@
+jobName: rsi-webshop-27b-onlyrl-smoke-16gpu-20261130-r1
+description: 27B Only-RL 消融烟测（16 卡=2 节点×8）：alpha_adv=0.0（OPD 权重零，纯 outcome RL 信号）+outcome_advantage=official，10 步目标。镜像 9B onlyrl 消融口径；episodes_per_rank=1 保持全局 16 episodes/步与 8 卡 formal 配方一致。入口=16rank 双节点版（MULTINODE_ENV+2 节点就绪屏障+GPU keepalive）。通过后 16 卡正式 142 步。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+  imageCommand: "#!/usr/bin/env bash\n# WebShop 27B T3am 1-epoch FORMAL. JuiceFS-hardened shell: copy entry + dep\n# chains to /tmp (cmp byte-verified, sentinel-checked, 5 retries), exec LOCAL copy.\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_adv_pilot_t0t2t3_16rank_27B_20261130_r1.sh\" /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_webshop_chain.sh\" /tmp/_deps_ws.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_adv_pilot_t0t2t3_16rank_27B_20261130_r1.sh\" /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"adv-pilot END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh \\\n     && grep -qF \"SPLIT_OK + deps ready\" /tmp/_deps_ws.sh; then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_adv_pilot_scripts\ncp -f /tmp/_deps_alf.sh /tmp/rsi_adv_pilot_scripts/_deps_alfworld_chain.sh\ncp -f /tmp/_deps_ws.sh /tmp/rsi_adv_pilot_scripts/_deps_webshop_chain.sh\nexport ADV_DOMAIN=webshop\nexport ADV_ARM=onlyrl\nexport ADV_BANK=$RSI/runs/e1_webshop_27b_r12/evolve/champion.json\nexport CFG_NAME=$RSI/configs/adv_pilot_20261122/webshop_27b_t3am_10step_smoke_onlyrl.yaml\nexport RSI_TRAIN_RESUME=1\nexport MASTER_PORT=29784\nexport TORCHRUN_MASTER_PORT=29784\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 2
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  preemptible: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 2
+  policySets:
+  - JobFailed
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

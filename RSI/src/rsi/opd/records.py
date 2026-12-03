@@ -176,6 +176,32 @@ def build_opd_row(decision: DecisionRecord, score: TargetScore, alignment: Align
 OPD_ADV_SCHEMA_V2 = "policy_gradient_row_v2"
 
 
+def aux_row_family_allowed(
+    task_group_id: str,
+    aux_task_id_prefixes: Sequence[str] = (),
+) -> bool:
+    """M2 (family-conditional aux λ): row eligibility for the bank term L_H.
+
+    Empty prefix list = legacy uniform behavior — every paired row eligible,
+    bit-identical to the λ-screen runs (0.05 / 0.01 / 0.005).
+
+    Otherwise a row is eligible only when the task-id BASENAME (the segment
+    after the last ``/`` — ids are namespaced like
+    ``alfworld:train/pick_two_obj_and_place-...``) starts with one of the
+    prefixes; the ALFWorld family IS the basename prefix.
+
+    Weight semantics (pre-registered in docs/e2_m2_family_conditional_lambda_20261129.md):
+    the outer denominator |D_H| (``global_aux_decisions``) still counts ALL
+    paired decisions across families — this gate only drops ineligible rows
+    from the L_H sum, never re-normalizes.  Eligible rows therefore keep the
+    EXACT per-decision weight they had under the corresponding uniform-λ run.
+    """
+    if not aux_task_id_prefixes:
+        return True
+    basename = str(task_group_id).rsplit("/", 1)[-1]
+    return basename.startswith(tuple(aux_task_id_prefixes))
+
+
 @dataclass(frozen=True)
 class PolicyGradientRowV2:
     """One student-sampled decision carrying SIGNED teacher/reference feedback.
@@ -211,6 +237,39 @@ class PolicyGradientRowV2:
     teacher_context_ref: str
     actor_seed: int
     env_seed: int
+    # P0 §3.2 paired scoring (decision_scoring_paired_v1).  ``teacher_
+    # logprobs_on_student`` stays the CANONICAL guided-prefix score; the
+    # fields below add its paired plain-prefix counterpart and identity.
+    # Legacy rows (missing fields) are valid: aux terms default to zero and
+    # the outcome term replays unchanged (§6.1 backward compatibility).
+    teacher_plain_logprobs: tuple[float, ...] = ()
+    teacher_plain_valid_mask: tuple[int, ...] = ()
+    plain_prefix_hash: str = ""
+    guided_prefix_hash: str = ""
+    teacher_snapshot_digest: str = ""
+    # ok | prefix_build_failed:* | teacher_scoring_failed:* | empty_action |
+    # public_context_changed | student_prompt_mismatch | legacy_no_pair —
+    # non-ok rows carry ZERO auxiliary contribution.
+    teacher_status: str = ""
+    # Round-plan §5.2 (capability-gated aux): g_i — whether the SELECTED
+    # capability applies to this decision's pre-sampling public view.
+    # -1 = legacy row / no gating in effect (aux gate treated as 1.0);
+    # 0/1 = harness_plan run (the aux term includes the row ONLY when 1).
+    # The |D_H| denominator is NOT affected by this gate (computed before it).
+    capability_applies: int = -1
+    capability_id: str = ""
+
+    def has_valid_pair(self) -> bool:
+        """True iff a usable (guided, plain) pair exists on this row."""
+        return (
+            self.teacher_status == "ok"
+            and bool(self.teacher_plain_valid_mask)
+            and any(self.teacher_plain_valid_mask)
+            and bool(self.teacher_logprobs_on_student)
+            and any(self.teacher_valid_mask)
+            and len(self.teacher_plain_logprobs) == len(self.action_token_ids)
+            and len(self.teacher_logprobs_on_student) == len(self.action_token_ids)
+        )
 
     def validate(self) -> None:
         n = len(self.action_token_ids)
@@ -232,6 +291,22 @@ class PolicyGradientRowV2:
             raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: action_mask must be 0/1")
         if any(m not in (0, 1) for m in self.teacher_valid_mask):
             raise ProtocolViolation(f"PolicyGradientRowV2 {self.row_id}: teacher_valid_mask must be 0/1")
+        if self.teacher_plain_valid_mask:
+            if any(m not in (0, 1) for m in self.teacher_plain_valid_mask):
+                raise ProtocolViolation(
+                    f"PolicyGradientRowV2 {self.row_id}: teacher_plain_valid_mask must be 0/1"
+                )
+        if self.teacher_plain_logprobs:
+            if len(self.teacher_plain_logprobs) != n:
+                raise ProtocolViolation(
+                    f"PolicyGradientRowV2 {self.row_id}: teacher_plain_logprobs length "
+                    f"{len(self.teacher_plain_logprobs)} != action length {n}"
+                )
+        if self.capability_applies not in (-1, 0, 1):
+            raise ProtocolViolation(
+                f"PolicyGradientRowV2 {self.row_id}: capability_applies must be -1/0/1, "
+                f"got {self.capability_applies!r}"
+            )
         import math as _math
 
         for i, lp in enumerate(self.old_logprobs):
@@ -269,6 +344,14 @@ class PolicyGradientRowV2:
             "teacher_context_ref": self.teacher_context_ref,
             "actor_seed": self.actor_seed,
             "env_seed": self.env_seed,
+            "teacher_plain_logprobs": list(self.teacher_plain_logprobs),
+            "teacher_plain_valid_mask": list(self.teacher_plain_valid_mask),
+            "plain_prefix_hash": self.plain_prefix_hash,
+            "guided_prefix_hash": self.guided_prefix_hash,
+            "teacher_snapshot_digest": self.teacher_snapshot_digest,
+            "teacher_status": self.teacher_status,
+            "capability_applies": self.capability_applies,
+            "capability_id": self.capability_id,
         }
 
     @staticmethod
@@ -299,4 +382,12 @@ class PolicyGradientRowV2:
             teacher_context_ref=str(obj.get("teacher_context_ref", "")),
             actor_seed=int(obj.get("actor_seed", 0)),
             env_seed=int(obj.get("env_seed", 0)),
+            teacher_plain_logprobs=tuple(float(x) for x in obj.get("teacher_plain_logprobs") or ()),
+            teacher_plain_valid_mask=tuple(int(x) for x in obj.get("teacher_plain_valid_mask") or ()),
+            plain_prefix_hash=str(obj.get("plain_prefix_hash", "")),
+            guided_prefix_hash=str(obj.get("guided_prefix_hash", "")),
+            teacher_snapshot_digest=str(obj.get("teacher_snapshot_digest", "")),
+            teacher_status=str(obj.get("teacher_status", "")),
+            capability_applies=int(obj.get("capability_applies", -1)),
+            capability_id=str(obj.get("capability_id", "")),
         )

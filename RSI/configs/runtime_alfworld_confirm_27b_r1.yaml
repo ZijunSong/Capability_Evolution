@@ -1,6 +1,6 @@
 schema_version: rsi_campaign_v2
 tier: pilot
-campaign_id: alfworld_confirm_27b_r1
+campaign_id: alfworld_audit27b_r2codefix
 seed: 17
 max_rounds: 1
 policy:

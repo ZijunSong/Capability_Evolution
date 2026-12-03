@@ -58,7 +58,6 @@ CMD=(
   --rdma
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]'
   --resource_configs '[{"nodeRole":"worker","nodeNumber":4,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]'
-  --env PYTHONUNBUFFERED=1
   --env CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
   --env TRIM_GPU_KEEPALIVE=0
   --env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True

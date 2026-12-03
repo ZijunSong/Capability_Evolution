@@ -230,6 +230,18 @@ def _load_pretrained(model_path: str, *, torch_dtype: Any, device: str) -> Any:
 
     from transformers import AutoModelForCausalLM
 
+    # F12 (E1 detprobe): env-gated attention implementation override —
+    # RSI_ATTN_IMPL=eager swaps SDPA (flash backward uses atomicAdd and is
+    # NOT bit-reproducible across processes) for the plain eager attention,
+    # whose backward is a deterministic matmul chain. Off by default.
+    import os as _os
+
+    _attn_kwargs = (
+        {"attn_implementation": _os.environ["RSI_ATTN_IMPL"]}
+        if _os.environ.get("RSI_ATTN_IMPL")
+        else {}
+    )
+
     t0 = time.perf_counter()
     try:
         model = AutoModelForCausalLM.from_pretrained(
@@ -237,6 +249,7 @@ def _load_pretrained(model_path: str, *, torch_dtype: Any, device: str) -> Any:
             torch_dtype=torch_dtype,
             low_cpu_mem_usage=True,
             device_map={"": device} if str(device).startswith("cuda") else None,
+            **_attn_kwargs,
         )
         print(f"[tiny_hf] loaded {model_path} -> {device} in {time.perf_counter() - t0:.0f}s", flush=True)
         return model
@@ -251,7 +264,7 @@ def _load_pretrained(model_path: str, *, torch_dtype: Any, device: str) -> Any:
     with open(lock_path, "a") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
         try:
-            model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch_dtype)
+            model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch_dtype, **_attn_kwargs)
             print(
                 f"[tiny_hf] serialized load {model_path} -> {device} in {time.perf_counter() - t0:.0f}s",
                 flush=True,

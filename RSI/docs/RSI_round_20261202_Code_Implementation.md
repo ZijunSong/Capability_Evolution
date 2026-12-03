@@ -1,0 +1,238 @@
+# RSI 轮次线（A 全量再迭代 / B1+B2 部分内化）代码实现记录
+
+**日期**：2026-12-02
+**依据文档**：`/mnt/songzijun/HarnessOPD_RSI_Code_and_Experiment_Plan.md`（下称"计划文档"）
+**代码库**：`/mnt/songzijun/Capability_Evolution/RSI`
+**本轮任务**：把计划文档第 6 节列出的全部代码改动落地（第 9 节执行顺序的第 1 步"跑通公共改动"），并补齐第 6 节末尾要求的回归测试。本文只记录代码实现，不含正式训练结果。
+
+---
+
+## 1. 实验目的（白话）
+
+上一轮已经证明：把"进化出来的外挂 Harness"通过训练塞进模型（HarnessOPD），比只挂外挂更好。本轮计划做三件事：
+
+- **A 线**：从已经训好的全量模型（M_F，134 题 72.89%）出发，再进化一轮、再训练一轮（42 步），看能不能继续涨分。
+- **B1/B2 线**：从原始基座出发，把外挂里"能用公开信息判断的职责"一项一项拆出来训进模型，训完一项就删掉对应的外挂代码（21 步一轮，共两轮），最后交付"更聪明的模型 + 更小的外挂"。
+
+要支撑这三条线，训练框架需要补一批公共能力：轮首冻结教师、学生/教师分开挂不同 bank、能力门控的老师项、训练漏斗指标、面板冻结与调度导出、以及只训不评的入口脚本。
+
+## 2. 名词解释（白话）
+
+- **M_F**：上一轮 27B harnessopd 臂训完 42 步的模型，adapter 在 `runs/harnessopd_adv_alfworld_1ep27b_harnessopd_r1/train/export`。
+- **轮首冻结教师（frozen_round_start）**：训练开始时把"本轮起点 adapter"的权重拍一张只读快照；整个训练过程中，"老师打分"永远用这张快照（不会跟着学生一起变），学生自己继续更新。
+- **residual（残余外挂）**：从完整外挂里删掉"已内化职责"后剩下的部分。训练时学生挂残余外挂跑，这样训练数据就是"删掉之后"的行为分布。
+- **overlay（能力提示）**：只渲染"选中能力"的决策前提示文本的最小外挂。老师打分时对比"残余(plain)"和"残余+提示(guided)"的差别，这个差别就是训练信号。
+- **finish_owner（finish 决策归属）**：把外挂里的完成闸门按"决策依据"拆成两块——(1) 公开信息就能看出"明显没做完"，(2) 证据不足需要核验。B1 只内化第 (1) 块。
+- **能力门控 g_i**：老师项损失里，只对"该能力触发的前缀"计算差距项；没触发的样本老师项为零（但分母不变）。
+
+## 3. 实现清单（对应计划文档第 6 节）
+
+| # | 文件 | 改动 |
+|---|---|---|
+| 1 | `training/lora.py` | 轮首快照捕获/作用域切换/初始 adapter 严格加载 |
+| 2 | `training/service.py` | harness_plan 路由、轮次身份锁、batch_start、episode_schedule、教师快照与身份预检、漏斗指标 |
+| 3 | `providers/factory.py` | init_adapter 解析辅助 |
+| 4 | `harness/` + `scripts/build_round_banks.py` | 三产物编译（完整/残余/overlay）+ FinishOwnerGate 模板 |
+| 5 | `runtime/loop.py` | DecisionRecord 补 student_prompt_hash / residual_bank_digest / sampling_attempt |
+| 6 | `training/collector.py` | teacher_overlay_bank、教师模式分派、能力元数据、公共上下文检查 |
+| 7 | `opd/decision_scoring.py` | 能力触发判定、学生输入逐 token 对齐、preserves_public_context |
+| 8 | `opd/records.py` | v2 行补 capability_applies / capability_id |
+| 9 | `opd/advantage.py` | L_H 行级门控乘子 |
+| 10 | `training/hf_reference.py` | 门控进入损失资格门 + 漏斗计数 |
+| 11 | `training/joint.py` | 不改分母（全局归一保持） |
+| 12 | `evolution/service.py` | 进化入口显式接收模型 adapter 与父 bank |
+| 13 | `evaluation/service.py` | 期望 bank digest / 模型身份 / 任务集合核对 |
+| 14 | `src/rsi/rounds/`（新模块） | 面板冻结、调度导出、探针、shadow replay、pair manifest |
+| 15 | `scripts/entry_round_train_27B_16gpu_20261202_r1.sh` | 只训不评入口（formal eval 由阶段判定单独触发） |
+| 16 | `configs/round_20261202/` | A / B1 / B2 三个派生配置 |
+| 17 | 回归测试 ×4 | 轮首身份 / 前缀与作用域 / 可删性与信号 / 产物有效性 |
+
+## 4. 关键设计决定
+
+1. **教师快照捕获点**：LoRA 挂载 + 初始 adapter 加载 + 跨 rank 广播 + 一致性校验之后、optimizer 构建之前。快照存 CPU fp32，教师打分时按"存现值→载快照→关梯度打分→还原现值"作用域切换，退出时强制还原（try/finally）。
+2. **空快照语义**：轮首是原始基座（B1）时允许空快照——教师打分等价于"关闭 LoRA 残差"（沿用旧 frozen_initial 行为）。
+3. **能力触发判定**：overlay bank 的组件源码必须暴露模块级 `CAPABILITY_ID` 和 `capability_applies(view)`（纯函数，只读公开视图）。缺失即报错——这是把 WebShop"配置缺键死信号"事故的教训做进预检。
+4. **plain 侧逐 token 对齐**：新 DecisionRecord 在 extra 里记录 `student_prompt_hash`；教师侧重建 plain 前缀后必须逐 token 等于记录值，不等 → 整对无效（覆盖"残余 bank 非空"场景，旧代码只对空 bank 校验）。
+5. **公共上下文保护**：引导文本占 header 预算，会把 History 窗口挤小。`preserves_public_context` 校验 guided 渲染里必须包含 plain 渲染里的全部历史事件编号，挤掉 → 整对无效。
+6. **分母不动**：能力门控只乘在 L_H 的分子行上；|D_H| 仍按全部有效配对决策计（先于门控），与 M2 家族门控同一语义。
+7. **A 线也走 frozen_round_start**：学生加载 M_F，教师快照 = M_F；harness_plan 关闭时沿用 minimal 学生 + CLI 训练 bank（换成 T_A）。
+8. **B2 调度续接**：`training.batch_start: 21` 让 episode 规格、种子、actor seed 的 batch_index 都从全局 batch 21 起算，实现"第二轮从全局 batch 21 开始计算种子和游标"。
+
+## 5. 问题与解决记录（迭代追加）
+
+### 迭代 1（2026-12-02，代码实现）
+
+- 问题：`teacher_sync` 键在所有配置里存在但代码无消费者，纯文档键。解决：本轮让 `policy.teacher_sync: frozen_round_start` 成为真实开关（service.py 解析），旧值 `batch_snapshot`/`frozen_initial` 保持原行为不报错。
+- 问题：引导文本挤占 header 预算导致 History 变小的风险真实存在（render_view 的 budget = max_chars − len(header) − 64）。解决：preserves_public_context 做文本级历史编号包含校验，失败整对无效并落盘原因。
+- 问题：champion 组件实例读不到自己的 manifest，无法用 manifest 参数选 owner 模式。解决：按计划文档"优先在组件与 bank 层编译三份产物"，用编译期常量（模板替换）生成三个产品 bank，digest 天然区分。
+
+### 迭代 2（2026-12-02，收口+回归测试，本节按时间顺序记当天问题）
+
+1. **调度文件格式对不上（真 bug，发车前抓到）**：`export_episode_schedule` 导出的是"一行一个 step、内含 16 条 episodes"的格式，而 training/service.py 里的旧内联加载器按"一行一条 episode"读——B1/B2 一发车就会 KeyError。解决：删掉内联加载器，统一走 `rounds/schedule.load_episode_schedule`；缺 step 的检查收口成 `require_step` 助手（测试可测）。
+2. **编译产物运行时 NameError（导入烟测没拦住）**：三个 owner-split 产物 bank 的钩子方法引用模块级 `OWNER_MODE` 常量，但模板只替换了类属性——`before_model`/`before_finish` 一进就被 composition 守卫吞成 component error，行为静默回退。根因是模板漏了两样东西：模块级 `OWNER_MODE` 常量 + 顶层 `from rsi.harness.component import FinishEffect, ...` 导入（champion 原文件有，模板重写时丢了）。烟测为什么没拦住：probe 只断言了模块级纯函数和类属性，没驱动任何钩子。解决：模板补常量与 import；烟测探针升级为真的驱动一次 `before_finish` 并断言模块级常量。教训：**导入成功 ≠ 行为正确，编译类产物烟测必须驱动到真实钩子路径**。
+3. **shadow replay 特征读错键**：`apply_before_model` 把引导文本折进 `extra["appended_instructions"]`，shadow 读的是不存在的 `patched_view.append_instructions` → guidance_injection 恒 0。解决：改读 extra 键。
+4. **P0 边界测试标签回归**：`build_decision_prefixes` 重构后，legacy 记录（无版本标记）错位重建的失败标签从 `legacy_boundary_unverified` 变成 `student_prompt_mismatch`（两者都拒绝、只是诊断标签变了）。解决：按记录血缘分流标签——legacy 记录保持 P0 §3.2 的旧标签，新记录报 `student_prompt_mismatch`。
+5. **测试可用性重构（行为不变）**：service.py 的角色解析抽成模块级 `_resolve_round_plan`（单一事实源，run_train 调用它）；evaluation/service.py 的三个期望摘要核对抽成 `_ensure_expected_*` 助手。
+6. **回归测试补齐（计划 §6 四类）**：`test_round_start_teacher.py`（轮首身份：快照捕获精确性/作用域内教师冻结跨优化步/退出位级还原/空快照=旧 frozen-base/角色解析五种拒绝）、`test_capability_pair_scope.py`（前缀与作用域：plain 逐 token 对齐演员输入/未触发 guided==plain/探针失败整对无效/采样边界后的事件不进判定/触发行 capability_applies=True/模块契约违规）、`test_finish_owner_split.py`（可删性与信号：full==champion 特征逐列相等/residual 摘除 clear_pending 职责零开销/overlay 只提示不拦截/aux 验证者信号真实消费/三种 OWNER_MODE 与模块契约）、`test_round_artifact_validity.py`（产物有效性：pair manifest 字段强制与防篡改/调度往返+缺步拒绝/面板组完整+互斥+确定性/eval 三重身份门/探针计数与 §4.1 选择提示/§8 矩阵序列化）。全量 103 用例通过（含原 gate 9 文件）。
+7. **测试假设纠错两次**：toy 轨迹里工具交互记成 tool_call/finish 类事件（没有 tool_result 类）→ 所有 toy 决策都落在"过早 finish"触发区，未触发场景必须合成显式 success 的 tool_result 事件；空 plain bank 下重建即演员输入 → 合成决策的 `student_prompt_token_ids` 必须与合成事件渲染一致，否则按设计拒绝。
+8. **入口脚本收尾**：`entry_round_train_27B_16gpu_20261202_r1.sh` 完成——沿用母脚本全部机制（依赖链/pytest 门/模型预拷贝/逐节点 /tmp 配置+断言/后端溯源探针/双节点屏障/torchrun 2×8/续训/训练健康检查），去掉 final eval；CLI bank 由 launch 配置解析（A 臂 `training.cli_bank: banks/alfworld_bank_adv_v1_27b` 已落进生成配置，B1/B2 回落到 `harness_plan.student_bank`）；训练健康检查新增漏斗断言（funnel_n_trigger>0、存在实际消费 aux 的更新）。
+9. **驱动脚本补齐 evolve 子命令**：`run_round_pipeline.py` 文档里承诺的 evolve 落地——包装 `run_evolve`，显式接收 T_r bank / 内化 adapter / 父 bank，结果落盘 runs/round_20261202/。
+10. **配置未知键注册（本线已知事故类的再次命中）**：五个新 training 键（`batch_start`/`episode_schedule`/`init_adapter`/`cli_bank`/`harness_plan`+`aux_capability_gated`）没进 `config.py` 的 KNOWN_TRAINING_KEYS，`load_config` 直接拒绝派生配置。解决：注册进已知键集合（与 11-30 事故 4 同类——新键必须连 runtime 且登记，不做静默忽略）。
+11. **§6.5 链路端到端验证通过**：freeze-panels（真实 weight_dev 池 788 任务 → 176 冻结：48/32/96，按 ALFWorld 任务型分层、group 完整不拆）→ export-schedule（42 步 × 16/步，唯一任务数/repeat 统计落 sidecar）→ prepare-launch（占位符全解析、身份摘要齐备：bank digest/adapter sha256/schedule sha256/config sha256）→ evolve / probe / shadow / manifest 子命令就位 → train-only 入口断言对 roundA 配置干跑通过。
+
+### 迭代 3（2026-12-03，§9.2 A 线进化发车准备）
+
+按计划 §9 顺序推进实验：先排 A（M_F 上进化一次 → T_A 投影 → 42 步训练 → decision_dev 门槛 → final）。本迭代完成 A 线进化（搜索层）的发车准备。
+
+**预算映射的关键决定（偏离记录）**：计划 §3.1 写的是"4 个候选、先 16 题筛选、第一名用 32 题补齐到 48、父 bank 同 48 题对照、最多 144 episode、复用相同身份 rollout"。核算发现 144 的算术**依赖跨阶段同身份 rollout 复用**（4×16 + 胜者+32 + 父 48 = 144），而代码里没有这个复用层——`evolution.exact_cache` 是个从未被消费的文档键（全库 grep 无 runtime 消费点），跨 panel 的 rollout 不会重用。照抄两阶段流程会花 176+ episode，超预算。采用**预算精确的替代映射**：单代（max_generations=1）× 2 候选，直接在完整冻结 search_dev 48 题上评——父 48 + 候选 2×48 = **恰好 144 episode**，父与候选同 48 题配对（§3.1 的选择指标原样保留），"筛选上限 4 个候选"作为上限遵守（2 ≤ 4）。用信息量换流程形状：直接 48 题比 16 题粗筛信息更多，每 episode 花得更值。此偏离已在本节记录。
+
+**实现清单**：
+
+| # | 文件 | 改动 |
+|---|---|---|
+| 1 | `contracts/task.py` | DATA_ROLES 登记 4 个轮次角色：search_dev / probe_dev / decision_dev（计划 §2.2 冻结面板）+ search_dev_smoke（烟测专用，只出现在 smoke manifest，与 search_dev 不同时声明——任务不得跨角色重复的校验规则不放行） |
+| 2 | `evolution/service.py` | ① `suite.evolution_role` 为空 → 关闭独立 analysis pass（省 48 episode；packet 仍从 panel 遥测的 per-task steps 拿到真实动作/观察证据）；② adapter ref 解析对齐训练侧约定（相对 ref 走 `cfg.resolve_path`，修掉 `runs/runs/` 双重拼接——run_evolve 原来按 runs_root 相对解析，与 training/service.py 的 init_adapter 约定不一致） |
+| 3 | `scripts/build_round_split_manifest.py` | 从 e1_alfworld_v2_confirm.json + 冻结面板 JSON 生成两个自校验 manifest：formal（search_dev 48 / probe_dev 32 / decision_dev 96，weight_dev 788→612——面板任务是"改挂角色"不是复制，严格不重复规则继续生效）+ smoke（search_dev_smoke = 48 题前 4 题）；面板与其他角色重叠即硬断言（计划 §2.2 身份核查）；digest 用 SplitManifest.digest() 计算，`data prepare` 冻结语义（不重生成）直接生效 |
+| 4 | `scripts/make_round_evolve_configs_20261203.py` | 生成 formal / smoke 两个进化配置（母模板 = E1 的 rsi_alfworld_react_27b_v3.yaml）：campaign_id round_a_evolve_{,smoke_}27b_20261203_r1、seed 42（计划 §2.2"search_dev，seed 42"）、selection_role=search_dev、evolution_role=""、1 代 × 2 候选、policy_adapter=M_F export、parent_bank=banks/empty；**配置必须放 configs/ 顶层**（config_dir.name=="configs" 才把相对路径解析到 RSI_ROOT，放 configs/round_20261202/ 子目录会把 data/splits 解析到子目录下——第一版就踩了这个，接线烟测抓到） |
+| 5 | `scripts/entry_round_evolve_alfworld_27B_8gpu_20261203_r1.sh` | 进化入口（ROUND_EVOLVE_MODE=formal|smoke）：沿用 E1 已验证的依赖预检块/模型预拷贝/configs 目录 runtime 副本/prepare+validate/LOAD_CACHE 预热（bwozi 修复）/RSI_PANEL_WORKERS=7+proposer cuda:7/流过滤；加轮次断言（selection_role、evolution_role 空、adapter/bank 引用、1 代 × 候选数、seed 42）和幂等跳过（已有完整 evolve_result.json 且 evaluated ≤ 上限则跳过）+ 尾部结构检查（generations ≥ 1、evaluated ≤ 上限、champion 落盘打印） |
+| 6 | `scripts/submit_round_evolve_alfworld_27B_8gpu_20261203_r1.sh` | cml 提交（8 卡单节点、队列 2334、优先级 5、retry 2 次、P2 告警）；ROUND_EVOLVE_MODE 经 --env 注入 |
+
+**烟测记录**（进程内接线烟测，无需 GPU）：两配置 load_config 通过、data validate 通过、search_dev=48 / search_dev_smoke=4 物化正确、角色互斥（formal 无 smoke 角色、反之亦然）、M_F adapter ref 解析到 adapter.pt、banks/empty 可加载、analysis 门控关闭判定正确。全量 13 文件回归门 103 用例通过（DATA_ROLES 扩展与 evolution service 改动后重跑）。
+
+**无 rollout 复用层的事实**（记录给后续迭代）：`evolution.exact_cache` 是配置里存在但全库无消费点的文档键。若后续轮次要真正执行 §3.1 的 16→48 复用流程，需要先实现按 (bank digest, task_id, seed, policy digest) 键控的 rollout 记录缓存层——这是新基础设施，不在本轮预算映射内。
+
+### 迭代 4（2026-12-03 凌晨，A 线进化 smoke 车事故链与修复）
+
+smoke 车 attempt 1（t-20261203004043-lo4mw）在 evolve 阶段 0 候选失败，验尸揪出**两个代码缺陷 + 一个流程洞**，全部修复后以 r2（t-20261203035216-6koad）重提。
+
+**事故 1：panel worker 测的是基座模型（身份谎言）。** `run_evolve` 只在 master 进程里显式 `load_policy_adapter`，而 `run_panel_mp` 的 worker 在各自进程里 `build_policy`——adapter 只从 `RSI_POLICY_ADAPTER` 环境变量加载，没人设它。结果：7 个 worker 全在评基座 27B，失败片段是基座模型的失败；worker 一致性检查（parallel.py）只查 worker 之间一致，查不出"全都错了"。**修复**：adapter 接线抽成 `_wire_policy_adapter_env`（config ref → 绝对路径 → 在 `build_policy` **之前**设 `RSI_POLICY_ADAPTER`），master 与 worker 走同一机制；env 已有不同值时拒绝（防静默遮蔽）；`_adapter_info` 记录 provenance（ref/resolved/loaded_via/master_policy_artifact）。
+
+**事故 2：M_F 提议者格式退化（3/3 全被证据契约拒绝）。** RL 训过的 M_F 在"提议者角色"下输出退化为裸 flat-file 信封 `{path, content, entrypoint}`——hypothesis 空、无 evidence_refs，被 guide §4.3 证据契约拒收（`hypothesis too short; no failure_evidence_refs cited`），重试 3 次全灭 → `CANDIDATES_REPEATEDLY_INVALID` → 0 候选。先例早有（12-01 3b1bb/evimr 两辆 27B 自提议车同款裸信封）。**修复**：`SelfProposer.use_base_weights`（配置键 `evolution.proposer_policy: base`）——生成期间关掉同一 policy 对象上的 LoRA 残差（`set_lora_residual_enabled`，教师打分同款机制，零额外显存），try/finally 强制还原（同一对象还是串行路径的演员）。E1 的已验证提议者就是基座 27B，编辑是基座技能。
+
+**事故 3（流程洞）：幂等跳过把坏结果当"已完成"，attempt 2 假绿。** attempt 1 的 CLI 在崩溃**前**已写 `evolve_result.json`（stopped_reason=MAX_GENERATIONS、evaluated=0、champion=null），入口 set -e 死在 evolve 行，没走到结构检查。attempt 2（平台自动重试）在 03:44 命中幂等跳过：`stopped_reason` 存在 + evaluated ≤ 上限 → 判"已完成"exit 0 → **job succeed，修复完全没被锻炼**。**修复**：幂等门与 post-run 检查都加 `evaluated ≥ 1`——0 候选的"完成搜索"是提议者坏了，不是合法的 §3.1 无冠军结局；毒结果改名归档（`evolve/_archive_attempt1_broken/`，不删，保血统）。另一处加固：入口对 evolve 管线 `set +e` 收 rc，post-run 以"结果完整性"判成败——完整搜索 champion=null 合法（打印 NO_CHAMPION 明确行），不完整才 fail。
+
+**回归测试**：新增 `tests/unit/test_evolve_adapter_wiring.py` 8 用例（env 接线 5：config ref/绝对路径/空 ref 不动 env/拒绝遮蔽/幂等；proposer 开关 3：生成期关+还原/默认不关/失败也还原）。全量门 **231 绿**（原 223 + 8）。
+
+**军规沉淀**：①编译产物烟测必须驱动真实钩子（迭代 2 军规①的进化层版本）——幂等跳过也是"钩子"，跳过条件必须验产物实质（evaluated≥1）而非只验字段存在；②`succeed≠有效` 再次命中（与 search_agent_latency 线同款）：job succeed 必须核对产物内容才算烟测通过；③给 worker 建 policy 的一切入口（panel/analysis/eval）都要从 env 拿 adapter，master 单独显式加载 = 身份谎言；④毒产物改名归档不删除。
+
+**发车状态**：r2 = t-20261203035216-6koad（ROUND_EVOLVE_MODE=smoke，提交于 03:52，读取 ecee4b9+87db8ae 修复后代码）。smoke 绿 → 提交 formal（同脚本，不加 TAG）。
+
+### 迭代 5（2026-12-03 上午，r2 验尸：两个修复被证实生效但瘦 packet 下提议者仍 3/3 拒收）
+
+r2 排队到 ~07:50 后上车（前面是两辆 6h 的 A4 收官评测车）。跑出一次完整 attempt（08:33-08:40）后死于 post-run 门（修复③正确判死），平台重试 attempt 1（08:41 起）复现同样结局，**人为杀车止损**（结局确定性 0 候选，无可抢救状态，省 ~1.5h 8G）。
+
+**验尸收获（好消息为主）**：
+- **修复①（env adapter 接线）证实生效**：result JSON 的 `policy_adapter.loaded_via = "RSI_POLICY_ADAPTER env (...)"`、`master_policy_artifact kind='trained'`；父面板 4 题正常跑完（3 成功 + 1 budget_tools 失败），worker 全部带 M_F adapter。
+- **修复②（base-weights 提议者）证实生效**：提议者输出跟着 packet 的失败类别走（`action_budget_guard.py`/`budget_sentinel.py`/`budget_guard.py`——对照 lo4mw 时 M_F 口径的 loop_* 文件名，行为完全不同）。
+- **修复③（幂等/post-run `evaluated≥1` 门）证实生效**：attempt 0 的 evaluated=0 结果被幂等门 assert 拒绝（"stale/partial result found"），post-run 门判死，没有再出假绿。
+- 新增地面真值：SelfProposer 每次尝试打印 200 字符原始输出预览（`[proposer] raw preview`），以后不用再靠验尸。
+
+**残余根因（第三次失败的真因）**：base 口径提议者在**瘦 packet** 下依然 3/3 输出裸 flat-file 信封（不填 hypothesis/evidence_refs）。E1 的提议者能合规是因为它的 packet 富（analysis pass 开、失败证据多段）；smoke packet 只有 4 题 1 个失败片段，抽象的契约重述不足以让模型补全字段。注意：**裸信封 coercion 是个漏斗**——任何畸形输出都被统一成 `{path, content, entrypoint}` 再撞契约，所以光看拒绝信息分不清"格式退化"还是"截断"——这就是加 raw preview 的原因。
+
+**修复（commit d77cada）**：契约拒收的 retry note 从抽象重述改为**携带字面缺失件**——完整信封 JSON 形状示例 + 具体机制示例 hypothesis + 从本 packet 失败片段里取的真实 task_id（"Copy an evidence ref VERBATIM … e.g. 'alfworld:train/…'"）。不改提示模板本体（E1 已验证），不改契约判定，纯引导层。
+
+**毒结果归档**：`evolve/_archive_attempt1_broken/` 下两个 JSON（attempt1_proposer0candidates / attempt0_envFixed_still0candidates），血统齐全可追溯。
+
+**军规新增**：⑤ 幂等跳过/完成判定验产物实质（evaluated≥1）是对的，但要意识到**平台重试会继承磁盘上的毒产物**——修完代码必须同时清/归档旧结果再重提，否则修复被幂等门短路；⑥ 裸信封 coercion 是漏斗，提议者失败必须看原始输出（raw preview），拒绝信息不可作定性依据；⑦ 杀确定性死车止损合理（0 候选结局无抢救价值），杀前先取 pod 日志（杀后 pod 404）。
+
+**发车状态**：r3 = t-20261203090036-gjxdn（09:00 提交，读 d77cada）。若 r3 仍 3/3 拒收（即字面引导也无效），按 3 次未解决规则升级 .md 交用户决策（备选：提示模板加首尝试硬约束 / smoke 也开 analysis pass / 提议者换 API 模式）。
+
+### 迭代 6（2026-12-03 上午，3 连败触发升级 + few-shot 修复，commit 4f28430）
+
+r3 attempt0（09:25 止）仍 0 候选——字面 retry note 也无效。至此**三辆车 9/9 次提议者尝试全部裸信封**，按 CLAUDE.md 三次未解决规则升级：`/mnt/songzijun/RSI_roundA_evolve_proposer_contract_3strikes_升级决策.md`（证据链+已排除项+四个选项+推荐）。
+
+**关键定性证据（解析器洗清嫌疑）**：`_coerce_flat_file_envelope` 只在"缺 `operation` 且有 `path`+`content`"时触发，而三辆车 9/9 次命中 normalize 标记 → 模型真实输出就是 `{path, content, entrypoint}` 裸信封（非完整信封被解析错、非截断——max_new_tokens=4096，输出 2777-3869 字符）。同时查实：retry_notes 确实注入 prompt（tpl+notes+packet+skeleton）；证据契约 11-07 已存在而 E1 提议者合规过（bank manifest 本就不落 hypothesis 字段，E1 合规性未被推翻）——结构差异指向 packet 瘦（smoke 4 题 1 失败片段 vs E1 富 packet）。
+
+**修复（选项 A，few-shot beats schema）**：提示骨架后追加**完整合规输出示例**，且示例与 packet 亲缘——evidence_refs 槽位直接注入本 packet 的真实失败 task_id（照抄即合规，杜绝虚构引用）、机制句用本 packet 主导失败类别开头。新增 2 用例（有失败片段注入真 id/无片段回退占位符），回归门 **233 绿**。
+
+**军规新增**：⑧ few-shot beats schema——对自提议者，完整输出示例（带 packet 真实 id）比 schema 重述+重试留言都有效得多；⑨ 提议者失败定性必须先排除解析器（看 normalize 标记是否命中+触发条件），再谈模型行为。
+
+**r3 已杀**（同一 prompt 重跑只剩确认价值）；r4 = t-20261203094317-o9oyu（09:43 提交，读 4f28430）。**r4 仍败则停手等用户决策**（选项 B/C/D 见升级文档）。
+
+### 迭代 7（2026-12-03 上午，用户拍板：第二轮进化回 E1 完全相同方式，commit c2703f4）
+
+用户指示："能否先用第一轮 Harness 自进化相同的方式推进？要不然很难说是一个连贯的 RSI 过程。" 该指示覆盖了计划 §3.1 的预算映射偏离——连贯性优先于 144 episode 精确预算。
+
+**E1-way 配置（commit c2703f4）**：以 E1 母配置 `rsi_alfworld_react_27b_v3.yaml` 为底，**只改两处语义**——①`policy_adapter = M_F export`（第二轮的本质：进化对象从基座换成第一轮训练产物）；②`proposer_policy: base`（忠实复刻 E1 `proposer_policy: current` 在"无 adapter"时的实际状态=基座权重做提议者；M_F 口径已被三辆 smoke 车证实格式退化）。其余全部 E1 原样：**analysis pass ON**（evolution_role=work_train，packet 带真实失败窗口——这正是 E1 提议者能合规的条件，也顺带化解了三次烟测失败的根因）、**harness_select 全面板**（662）、8 代×2 候选、caps 16/24、plateau_patience 3、seed_mode=empty_each_round、bank_only。轮次冻结 manifest 保留（§2.2 的 probe_dev/decision_dev 角色供下游门槛）。few-shot 示例修复保留在 prompt 里（双保险）。
+
+**E1 实测画像**（runs/e1_alfworld_27b_r5 地面真值）：4 代 plateau 收敛、8 次候选面板评测、**champion 第一代就产出**、~6.6k episode（parent 662 + analysis 664 + 8×662），一夜级。
+
+**smoke 变体**：selection 与 analysis 都用 4 题 smoke 角色（analysis 同路径但不跑 664 题——E1-way formal 的 analysis 是全量 work_train，smoke 跑全量要 2-3h）、1 代×1 候选、caps=1。
+
+**r4 已杀**（thin-packet few-shot 判定已无决策价值）；旧结果归档；233 门绿。**E1-way smoke r5 = t-20261203095850-bdo2x**（09:58 提交）。smoke 绿 → E1-way formal（预计一夜级，plateau 自动停）。
+
+### 迭代 8（2026-12-03 中午，r5 验尸：时间线证据推翻"E1 提议者合规"前提 → e1_salvage 契约模式）
+
+r5 平台两次 attempt 全部 0 候选（attempt0 = CANDIDATES_REPEATEDLY_INVALID，attempt1 = MAX_GENERATIONS；毒产物归档 `_archive_r5_e1way_doom/`）。**analysis ON + few-shot + base 口径三重条件下提议者 6/6 裸信封被契约拒收**——E1-way smoke 的全部增量都无效。
+
+**决定性取证（改写整个问题的定性）**：
+1. `runs/e1_alfworld_27b_r5/evolve/evolve_result.json` 与 `candidates/` 的 mtime = **11-05 19:53**；
+2. PR-04 证据契约 commit 0c6830f = **11-07 17:55** —— **E1 跑在契约存在之前两天**；
+3. coercion 漏斗 dc4b2c9 = 11-03，早于 E1；
+4. `git diff 0c6830f HEAD -- src/rsi/evolution/proposer.py`：prompt 骨架自 E1 以来一字未改（diff 只含 12-03 新增的 few-shot/toggle/preview）；
+5. E1 gen0 packet 其实也只有 6 个失败片段（env_done×4 + finish×2）——"富 packet"假说同样不成立。
+
+**结论**：E1 的提议者（同样的基座 27B）输出的同样是裸 flat-file 信封，漏斗把它打捞成 `hypothesis=""` 的合法候选直接评测——当时没有契约拒它。**12/12 裸信封不是格式退化，是模型一贯输出形态；变化的是 11-07 加进的契约**。迭代 5/6/7 里"packet 瘦导致不合规"的因果链全部作废，few-shot 修复注定无效。
+
+**修复（e1_salvage 模式）**：`evolution.evidence_contract` ∈ {enforce（默认，不变）, e1_salvage}。e1_salvage = E1 的实际机制：裸信封照常打捞进物化，**provenance 盖章**（`evidence_contract=e1_salvage` + `salvage_problems`）进组件 manifest → 银行 manifest → 训练侧可追溯；**不捏造任何字段**（hypothesis 保持模型原样可为空）；面板评测 = 唯一质量过滤，与 E1 完全一致。组件 manifest 只有带 id 时才盖章（空 manifest_patch 会破坏 ComponentManifest.from_json）；salvage 事件进 evolve_result history。用户"第一轮相同的方式"的指示恰好就是解法——E1 实际协议里从来没有 prose 门。升级文档第 7 节已更新终局（选项 B 的"自动补字段"本质上就是 E1 的实际行为，e1_salvage 连字段都不补、更忠实）。
+
+**实现**：EvolutionSearch `evidence_contract` 参数（非法值 ValueError）+ `stamped_e1_salvage_patch`（frozen dataclass 用 replace 返新对象）+ service 接线与结果 JSON 留痕 + maker 两个配置都设 e1_salvage + 入口断言。7 新用例；**门 240 绿**（233+7）。r5 已杀（attempt2 重试注定同结局）；旧毒产物已归档。
+
+**r6 = t-20261203112317-kl2hx（11:23 提交）→ succeed，产物实质全绿**：evaluated=1（裸信封被打捞、物化、上面板）；salvage 事件 provenance_stamped=true；selection=NO_SUPPORTED_IMPROVEMENT（候选真实评了、输给 parent 基线=**合法无冠军**，4 题空 bank smoke 无提升空间属预期）；盖章耐久验证=候选 bank manifest 里 `provenance.evidence_contract=e1_salvage` + `salvage_problems` 完整、hypothesis 诚实为空；组件名 budget_guard 跟着 packet 失败证据走。post-run 门放行（evaluated≥1）。
+
+**E1-way formal = t-20261203115212-dk53w（11:52 提交，无 TAG）**：全 E1 协议（parent 662 + analysis 664 + ≤16×662，8 代×2 候选，plateau 自动停，E1 实测 ~6.6k episode 一夜级）+ M_F adapter + base 提议者 + e1_salvage。预期产出 champion bank → T_A 投影 → 42 步训练。
+
+### 迭代 9（2026-12-03 下午，用户指示扩展为 (9B,27B)×(ALFWorld,WebShop) 四组并行，commit d973c5d）
+
+用户确认 dk53w 是 **27B×ALFWorld**（不是 9B）后指示："那就并行发起下（9B,27B）*（ALFWorld,WebShop）的四组任务"。四组矩阵 = 同一套 E1-way 协议按**各组合自己的 E1 实况**实例化：
+
+| 组合 | 母配置 | M_F adapter（已验证存在） | 面板 | seed | 预算画像 |
+|---|---|---|---|---|---|
+| 27B×ALFWorld | rsi_alfworld_react_27b_v3 | …alfworld_1ep27b…（dk53w 在跑） | 轮次冻结 662/664 | 42 | 一夜级（E1 实测 ~6.6k ep） |
+| 9B×ALFWorld | rsi_alfworld_react_9b_v3 | …alfworld_1ep9b…（94MB） | 同 27B（面板与模型无关，跨尺度可比） | 42 | 一夜级 |
+| 9B×WebShop | rsi_webshop_react_9b_v3 | …webshop_v1_s17_t3am_1ep_fresh（94MB） | e1_webshop_9b.json 12+12 | **17** | 小时级（12+12+≤16×12） |
+| 27B×WebShop | rsi_webshop_react_27b_v3 | …webshop_27b_s17_t3am_1ep（247MB） | 同上（r12 27B 当年就用这份文件） | **17** | 小时级 |
+
+**关键发现（避免队列里才炸）**：①WebShop 母配置的 `webshop_v3_frozen.json` 引用是**死的**（文件不存在）——E1 入口脚本当年就是 override 成 `data/splits/e1_webshop_9b.json`（12 work_train + 12 harness_select 官方人工目标）跑的，r12 27B 也在用这份；本轮照抄。②WebShop seed=17（E1 s17 实况）：plan §2.2 的轮次面板只覆盖 ALFWorld，WebShop 无轮次种子条款，E1-way 按组合自己的 E1 协议取母配置 seed；ALFWorld 两臂保持 42（§2.2 不变量）。③adapter 大小可辨模型尺寸：94MB=9B LoRA、247MB=27B LoRA。
+
+**实现**：maker 重构为 COMBOS 表（--combo 可选，alfworld27b 保持旧文件名零 diff——dk53w 所读版本未动）；6 份新配置（formal+smoke × 3 组合）+ 3 入口（ALFWorld 9B = 27B 已验证脚本换模型/adapter/campaign；WebShop ×2 = **r12 已验证依赖链**（链内 torch 重钉/cleantext tgz/spacy tgz/web_agent_site 解包/search_engine+data 符号链接/JVM）+ round-A 机械（E1-way 断言/幂等 evaluated≥1/post-run 门/RSI_WEBSHOP_FULL_ALLOW/OPENAI_API_KEY 占位符））+ 3 提交脚本。接线烟测全绿：6 配置 load_config + 角色存在于面板 + **e1_webshop_9b.json digest 重算 = 11-06 存储值（4a46047d，无漂移）**；门 240 绿。
+
+**发车**：三辆 smoke 并行提交（16:15，队列 2334 优先级 5）——9B×ALFWorld = t-20261203161539-**maawa**、9B×WebShop = t-20261203161540-**xbfin**、27B×WebShop = t-20261203161542-**fxuy9**；dk53w 继续跑。smoke 绿 → 各组合 formal（WebShop formal 小时级，可当日收）。
+
+### 迭代 10（2026-12-03 下午，两辆 WebShop smoke r1 秒死验尸+修复，commit dcc3a3a）
+
+**xbfin/fxuy9 三次 attempt 全部 ~40 秒死**（16:18:01 pod 日志实锤：`ModuleNotFoundError: No module named 'torch'`），retryTimes=2 烧尽即 failed。**根因是我加的"提前 GPU 门"加错了位置**：webshop 入口的 `import torch as _t0` 落在 need-loop pip 守卫**之前**——而新节点出厂不带 torch（E1/E0 脚本的 need-loop 之所以存在就是这个原因）。ALFWorld 入口顺序正确（need-loop 先装再 import），所以 maawa/dk53w 无恙——**同一次"加固"在不同文件里一好一坏**。
+
+**修复**：恢复 E1 顺序——need-loop（缺则装 torch==2.10.0/transformers==5.17.0）→ ≥8 GPU 门 → webshop `--ignore-installed` 链（链内再重钉，4uavu 双保险）。本地 import 顺序烟测：块走到 GPU 门才停（本机无 8 卡，预期 FATAL），无 import 崩溃。**军规⑬：给入口脚本加"前置检查"时，前置检查自身依赖的模块必须晚于安装守卫——把 E1 的 need-loop 顺序当承重墙，不许重排**。
+
+**重提**：r2 = 9B×WebShop t-20261203162509-**m52en**、27B×WebShop t-20261203162510-**fplj0**（16:25，TAG=r2）；监视器 v2（b753lqse0）覆盖 dk53w + maawa + 两辆 r2。
+
+### 迭代 11（2026-12-03 傍晚，9B×ALFWorld smoke 实质全绿 → formal xiofa 上车）
+
+maawa = succeed 后按军规核产物实质：**evaluated=1**（裸信封打捞→物化→面板全链通）、salvage 事件 stamped=true、adapter loaded_via=RSI_POLICY_ADAPTER env、selection=NO_SUPPORTED_IMPROVEMENT（候选 858bbbc9 真实评了输给 parent=合法无冠军，4 题空 bank smoke 预期）；**盖章耐久**：候选 bank manifest 里 completion_gate 组件带 `evidence_contract=e1_salvage`+salvage_problems、hypothesis 诚实为空——与 27B r6 smoke 同款绿色形态（组件名跟 packet 失败证据走 = 9B 基座口径提议者行为正常）。
+
+**9B×ALFWorld formal = t-20261203164622-**xiofa**（16:46 提交，无 TAG，一夜级）**。监视器 v3（bq8psdy19）覆盖 dk53w + m52en + fplj0 + xiofa。
+
+### 迭代 12（2026-12-03 傍晚，9B×WebShop smoke r2 实质全绿 → formal o4fp2 上车，WebShop 域链路打通）
+
+m52en = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 接线、selection=NO_SUPPORTED_IMPROVEMENT（候选 08653116 合法无冠军）、**盖章耐久**（候选 bank manifest 里 verify_and_plan 组件带 `evidence_contract=e1_salvage`、hypothesis 诚实空）——组件名跟 WebShop packet 失败证据走。**r12 依赖链 + round-A 机械在 WebShop 域全链路验证通过**。
+
+**9B×WebShop formal = t-20261203165207-**o4fp2**（16:52 提交，无 TAG，小时级）**。监视器 v4（b1tcx87g7）覆盖 dk53w + fplj0（27B WS smoke 在跑）+ xiofa + o4fp2。
+
+### 迭代 13（2026-12-03 傍晚，fplj0 实质绿 → 27B×WebShop formal kalzl 上车 = 矩阵四 formal 全在轨）
+
+fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 接线、候选 600fc358（constraint_guard 组件）合法无冠军、盖章耐久进候选 bank manifest（hypothesis 诚实空）。**至此矩阵四组合 smoke 全部实质绿**。
+
+**27B×WebShop formal = t-20261203165748-**kalzl**（16:57 提交，无 TAG，小时级）**。监视器 v5（b41wma4q8）只盯四辆 formal：dk53w（27B ALF）+ xiofa（9B ALF）+ o4fp2（9B WS）+ kalzl（27B WS）。
+
+### 迭代 14（2026-12-03 晚，首个 formal 终局：o4fp2 完整搜索、合法无冠军）
+
+**9B×WebShop formal（o4fp2）= succeed，完整搜索结束：stopped_reason=PLATEAU（3 代 plateau_patience 停机）、evaluated=6（cap 16 未触顶）、champion=None。** 实质核验：7 个候选 bank 全部带 `evidence_contract=e1_salvage` 耐久章（组件名七代各异：action_validator/plan_validator/product_id_extractor/constraint_verifier/action_tracker/iteration_guide/convergence_guard——搜索健康非退化）；结果 JSON 顶层 `/evidence_contract=e1_salvage`（此前误查不存在的 provenance 子块——**e1_salvage 章在 evolve_result.json 顶层**）；adapter env 接线在案。每代候选均真实上面板、均输给 parent 基线（NO_SUPPORTED_IMPROVEMENT，tolerance=0.01）。
+
+**科学定性**：M_F（已内化第一轮 harnessopd 训练）做进化对象、空 bank 起步，在 12+12 官方门禁面板上三代找不到超越基线 ±1% 的候选——与"第一轮训练已把进化层能提的东西内化"的假说一致（E1 时代同面板同基座**有过 champion**；变化的是起点从基座换成了 M_F）。**下游影响：webshop9b 无 champion → 无 T_A → 该组合无 round-A 训练臂**；no-champion 本身即该组合 round-2 进化层的正式结论（formal artifact）。三组合剩余 formal（dk53w/xiofa/kalzl）继续在轨。
+
+### 迭代 15（2026-12-03 晚，kalzl 收口 = WebShop 域双组合以"无改进空间"正式结题）
+
+**27B×WebShop formal（kalzl）= succeed，与 o4fp2 完全同构：stopped_reason=PLATEAU（3 代）、evaluated=6/cap16、champion=None**；结果 JSON 顶层 `/evidence_contract=e1_salvage`、adapter env 接线在案、6 个候选 bank 全带耐久章（constraint_verifier/constraint_validator/constraint_tracker×4——27B 提议跟着自身 packet 失败证据走，比 9B 的七名各异更集中但同样是真实多样提案），每代真实上面板均输 parent（tolerance=0.01）。
+
+**WebShop 域总结论（两组合 formal artifact）**：M_F 起点在 12+12 官方门禁面板上三代均无超越基线 ±1% 的候选——round-2 进化层对 WebShop 无供货，无 T_A、无 round-A 训练臂。与 E1 对照（同面板同基座当年有 champion）指向同一解释：第一轮 harnessopd 训练已内化该面板上进化层能提的改进。**矩阵剩 ALFWorld 两辆 formal（dk53w 27B / xiofa 9B，一夜级）在轨。**

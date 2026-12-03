@@ -1,0 +1,123 @@
+campaign_id: alfworld_v2_confirm
+evaluation:
+  compare_cells:
+  - old_min
+  - old_full
+  - new_min
+  - new_full
+  confirm_panel_per_domain: 4
+  final_test_access: after_campaign_freeze
+  statistics_mode: pilot_reused_dev
+evolution:
+  algorithm: archive_code_search
+  ast_near_duplicate_check: true
+  candidates_per_generation: 2
+  confirm_required_for_opd: true
+  dev_panel_per_domain: 0
+  editable_scope: bank_only
+  exact_cache: true
+  frozen_thresholds: false
+  max_candidate_evaluations: 16
+  max_generations: 8
+  max_unique_full_evaluations: 24
+  plateau_patience: 3
+  proposer_max_new_tokens: 4096
+  proposer_max_retries: 2
+  proposer_mode: self
+  proposer_policy: current
+  seed_mode: empty_each_round
+  selection: provisional_quality_then_cost
+execution:
+  candidate_isolation: subprocess
+  job_backend: local
+  mode: execute
+  panel_workers: 8
+  runs_root: runs
+max_rounds: 1
+opd:
+  gate_beta: 5.0
+  lambda: 0.01
+  max_shadow_events: 4
+  max_targets_per_decision: 1
+  min_real_support_policy: configs/probe_policy.json
+  objective: gated_projected_gap_v1
+  routes:
+  - explicit_map
+  - native_anchor
+  uncertain_realizability: skip
+policy:
+  adapter_mode: cumulative
+  cross_round_optimizer: reset
+  initial_artifact: null
+  model_path: /mnt/songzijun/models/Qwen3.5-9B
+  provider: hf_path
+  teacher_sync: batch_snapshot
+  trainable: false
+promotion:
+  allow_partial_internalization: true
+  policy: configs/promotion_policy.json
+runtime:
+  clock: real_monotonic
+  context_policy: deterministic_window_v1
+  contract: configs/h0_contract.json
+  environment_doc: configs/env_docs/alfworld_v1.md
+  harness: minimal
+  max_actions: 100
+  max_chars: 8000
+  max_extra_llm_calls: 2
+  max_new_tokens: 512
+  max_tool_calls: 64
+  max_wall_ms: 900000
+  profile: react_zero_shot_v1
+  rng_streams:
+  - environment
+  - actor
+  - auxiliary
+  - proposer
+  snapshot_mode: lazy_replay
+  temperature: 1.0
+  thinking: false
+schema_version: rsi_campaign_v2
+scoring:
+  auxiliary:
+  - partial_test_pass_rate
+  - declared_finish
+  - cost
+  evaluator_mode: offline_frozen_artifact
+  invalid_measurement: block
+  primary: appworld_strict_success
+seed: 17
+statistics:
+  cluster: scenario
+  final_test_access: after_campaign_freeze
+  selection_reuse: development_only
+suite:
+  aggregate: equal_domain_macro
+  domains:
+  - alfworld
+  evolution_domains:
+  - alfworld
+  evolution_role: work_train
+  manifest_is_authoritative: true
+  opd_domains:
+  - alfworld
+  opd_role: work_train
+  registry: configs/environments.yaml
+  sealed_eval_domains: []
+  selection_domains:
+  - alfworld
+  selection_role: harness_select
+  shared_bank: true
+  shared_model: true
+  split_manifest: data/splits/e1_alfworld_v2_confirm.json
+  statistics_mode: pilot_reused_dev
+tier: pilot
+training:
+  backend: hf_reference
+  batch_episodes: 2
+  budget: configs/train_budget.json
+  learning_rate: 0.001
+  max_optimizer_steps_per_round: 2
+  method: harness_opd_rl
+  reward: task_outcome
+  rollout_refresh: each_batch

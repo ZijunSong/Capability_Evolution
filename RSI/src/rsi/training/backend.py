@@ -47,6 +47,10 @@ class GlobalNormalizers:
     # so every rank makes the same update/skip decision.  0 when the caller
     # didn't compute it (single-process path back-fills from local rows).
     global_abs_advantage_sum: float = 0.0
+    # P2 §5.2: all-reduced count of rows with a VALID (guided, plain) pair —
+    # the |D_H| denominator of the aux term L_H.  0 ⇒ every rank skips the
+    # aux backward uniformly (also the zero-outcome-batch mask switch).
+    global_aux_decisions: float = 0.0
 
     @staticmethod
     def from_rows(rl_rows: Sequence[RLRow], opd_rows: Sequence[OPDRow], world_size: int = 1) -> "GlobalNormalizers":

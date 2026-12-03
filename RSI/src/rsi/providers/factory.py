@@ -4,10 +4,105 @@ from __future__ import annotations
 
 import hashlib
 
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from rsi.config import CampaignConfig
 from rsi.contracts.errors import ProtocolViolation
+
+
+def resolve_adapter_ref(ref: str, root: Any = None) -> Path:
+    """Resolve an adapter reference (export dir or ``adapter.pt``) to a path.
+
+    Round plan §6.1/§6.5: round entries and the evolution entrypoint receive a
+    parent/child adapter REF (config string, CLI arg or manifest field).
+    Relative refs resolve against ``root`` when given; a directory ref points
+    at its ``adapter.pt``.  Fail-fast on a missing target — a silently
+    unresolvable parent ref must never degrade into "train from scratch".
+    """
+    path = Path(ref)
+    if not path.is_absolute() and root is not None:
+        path = Path(root) / path
+    if path.is_dir():
+        path = path / "adapter.pt"
+    if not path.is_file():
+        raise ProtocolViolation(f"adapter ref points at a missing adapter: {path}")
+    return path
+
+
+# Round plan §5.3: the 27B ALFWorld LoRA geometry (matching the training
+# configs' target set) — used whenever an adapter is injected WITHOUT an
+# explicit geometry override.
+DEFAULT_ADAPTER_TARGETS = (
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "out_proj",
+    "in_proj_qkv",
+)
+
+
+def load_policy_adapter(
+    policy: Any,
+    adapter_ref: str,
+    *,
+    rank: int = 32,
+    alpha: float = 64.0,
+    targets: tuple[str, ...] | None = None,
+    root: Any = None,
+    strict: bool = True,
+) -> dict[str, Any]:
+    """Load a trained LoRA adapter into a policy in NATIVE adapter form.
+
+    Round plan §5.3/§6.5: rounds and the evolution entrypoint receive the
+    parent/accepted model as an adapter ref and inject it on the SAME base —
+    never a merged-model path.  Strict load (guide §7.5) by default; the
+    policy artifact identity is refreshed so provenance records the adapter
+    content digest (mirrors ``_maybe_load_trained_adapter`` without its env
+    gating — callers pass the ref explicitly).
+
+    LoRA A/B parameters are created on the base module's device by
+    :func:`rsi.training.lora.apply_lora`, so no device move is needed here.
+    """
+    import torch
+
+    from rsi.training.lora import LoRAConfig, adapter_digest, apply_lora, load_lora_state_dict
+
+    path = resolve_adapter_ref(str(adapter_ref), root=root)
+    state = torch.load(path, map_location="cpu", weights_only=False)
+    if not isinstance(state, Mapping) or not state:
+        raise ProtocolViolation(f"adapter payload at {path} is empty or not a state mapping")
+    lora_cfg = LoRAConfig(rank=rank, alpha=alpha, target_suffixes=targets or DEFAULT_ADAPTER_TARGETS)
+    replaced = apply_lora(policy.model, lora_cfg)
+    load_lora_state_dict(policy.model, state, strict=strict)
+    matched = sum(1 for k in state if k.endswith(".lora_A"))
+    if matched == 0:
+        raise ProtocolViolation(
+            f"no adapter keys matched the wrapped modules ({len(replaced)} wrapped, "
+            f"{len(state)} exported keys) — LoRA geometry mismatch; check the "
+            "adapter export and the rank/alpha/targets arguments"
+        )
+    _digest = adapter_digest(state)
+    try:
+        pa = policy.policy_artifact
+        policy.policy_artifact = type(pa)(
+            policy_id=hashlib.sha256((str(pa.policy_id) + "|" + _digest).encode()).hexdigest(),
+            base_model_id=f"{pa.base_model_id}+adapter",
+            kind="trained",
+            adapter_path=str(path),
+            adapter_digest=_digest,
+            parent_policy_id=str(pa.policy_id),
+        )
+    except Exception as _e:  # noqa: BLE001 - identity refresh must not block the load
+        print(f"[policy-adapter] artifact refresh skipped: {_e!r}", flush=True)
+    print(
+        f"[policy-adapter] loaded adapter {path} (rank={rank}, alpha={alpha}, "
+        f"wrapped={len(replaced)}, keys={len(state)}, digest={_digest[:12]}, strict={strict})",
+        flush=True,
+    )
+    return {"path": str(path), "keys": len(state), "digest": _digest, "wrapped": len(replaced)}
 
 
 def policy_identity_digest(cfg: CampaignConfig) -> str:

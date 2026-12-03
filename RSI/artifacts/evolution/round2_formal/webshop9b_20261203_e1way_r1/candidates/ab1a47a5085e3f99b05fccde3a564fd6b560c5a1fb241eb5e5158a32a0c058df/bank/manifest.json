@@ -1,0 +1,38 @@
+{
+  "bank_id": "candidate:30f81e775f7e",
+  "components": [
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.product_id_extractor:ProductIDExtractor",
+      "files": [
+        "components/product_id_extractor.py"
+      ],
+      "hook_order": 100,
+      "id": "product_id_extractor",
+      "kind": "other",
+      "provenance": {
+        "evidence_contract": "e1_salvage",
+        "salvage_problems": [
+          "hypothesis too short to name a mechanism",
+          "no failure_evidence_refs cited (guide §4.3)"
+        ]
+      },
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    }
+  ],
+  "extra": {
+    "hypothesis": "",
+    "note": "Initial empty advanced-component library. Production scaffolds and test fixtures must never auto-enter the active bank.",
+    "operation": "add"
+  },
+  "hooks": [],
+  "parent_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "schema_version": "rsi_bank_manifest_v1",
+  "skills": [],
+  "tools": []
+}

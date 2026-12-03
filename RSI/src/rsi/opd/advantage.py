@@ -148,3 +148,83 @@ def extreme_log_ratio_fraction(new_lp: torch.Tensor, old_lp: torch.Tensor, *, li
     with torch.no_grad():
         lr = (new_lp.float() - old_lp.detach().float()).abs()
         return float((lr > float(limit)).float().mean().item()) if lr.numel() else 0.0
+
+
+# ---------------------------------------------------------------------------
+# P2 §5.2: the two-term objective  L = L_R + lambda * L_H.
+#
+# L_R  — outcome-only CISPO (identical math to rl_only; per-token advantage =
+#        the centered episode outcome).  When a row ALSO has a validated pair
+#        the caller may fold d_bank into the advantage, but the FIRST-ROUND
+#        contract keeps the channels separate: outcome term per token, bank
+#        term per DECISION (see below).
+# L_H  — the bank-correction term, built ONLY from the paired frozen-teacher
+#        scores:  d_bank = guided - plain (§3.3 decomposition), normalized PER
+#        DECISION (1/|M_i|) with the GLOBAL paired-decision count |D_H| as the
+#        outer denominator.  w_it is the same stop-gradient CISPO ratio weight.
+#
+#   L_H = -(1/|D_H|) * Σ_{i∈D_H} (1/|M_i|) * Σ_{t∈M_i} w_it * clip(d_bank,it)
+#         * ℓ_θ,it
+# ---------------------------------------------------------------------------
+
+def paired_d_bank_vector(
+    guided_lp: torch.Tensor,
+    plain_lp: torch.Tensor,
+    pair_mask: torch.Tensor,
+    *,
+    gap_clip: float = DEFAULT_GAP_CLIP,
+) -> torch.Tensor:
+    """Per-token clamped bank effect, invalid slots forced to 0 contribution.
+
+    All inputs 1-D ``[T]``.  ``pair_mask`` is the AND of the guided and plain
+    valid masks — a slot missing EITHER score never enters d_bank (no fake
+    zeros, no half-pairs)."""
+    d = (guided_lp.float() - plain_lp.float()) * pair_mask.float()
+    return d.clamp(-float(gap_clip), float(gap_clip))
+
+
+def cispo_paired_aux_row_loss(
+    new_lp: torch.Tensor,
+    old_lp: torch.Tensor,
+    d_bank: torch.Tensor,
+    action_mask: torch.Tensor,
+    *,
+    aux_decisions_global: float,
+    aux_weight: float = 1.0,
+    clip_low: float = 0.8,
+    clip_high: float = 1.2,
+    capability_gate: float = 1.0,
+) -> torch.Tensor:
+    """One decision's L_H contribution (λ and 1/|D_H| folded in).
+
+    ``d_bank`` [T] is the clamped paired bank effect (stop-grad); ``new_lp``
+    [T] carries the gradient; ``action_mask`` [T] defines M_i.  The CISPO
+    ratio weight w_it = sg[clamp(exp(new-old))] matches the outcome term.
+
+    ``capability_gate`` (round-plan §5.2): the prefix gate g_i multiplies the
+    row's NUMERATOR only — ``L_H = -(1/|D_H|) Σ_i [g_i · mean_t(w_it d_it
+    new_lp_it)]``.  The |D_H| denominator is computed BEFORE the gate (all
+    valid paired decisions), so a gated-in row keeps the exact weight it had
+    under the ungated run — same semantics as the M2 family gate.  gate must
+    be 0.0 or 1.0 (a fractional gate would silently rescale the term).
+
+    Caller contract: ``aux_decisions_global`` is the GLOBAL all-reduced |D_H|
+    (never the local count).  <=0 is a caller bug — gate before backward.
+    """
+    if aux_decisions_global <= 0:
+        raise ProtocolViolation(
+            "cispo_paired_aux_row_loss called with aux_decisions_global<=0 — "
+            "gate aux-ineligible batches before backward (P2 §5.2)"
+        )
+    if float(capability_gate) not in (0.0, 1.0):
+        raise ProtocolViolation(
+            f"capability_gate must be 0.0 or 1.0 (prefix gate g_i), got {capability_gate!r}"
+        )
+    new = new_lp.float()
+    old = old_lp.detach().float()
+    mask = action_mask.float()
+    log_ratio = new - old
+    w = log_ratio.clamp(-20.0, 20.0).exp().clamp(float(clip_low), float(clip_high)).detach()
+    per_tok = -(w * d_bank.detach().float() * new * mask)
+    row_mean = per_tok.sum() / mask.sum().clamp_min(1.0)
+    return row_mean * float(capability_gate) / float(aux_decisions_global) * float(aux_weight)

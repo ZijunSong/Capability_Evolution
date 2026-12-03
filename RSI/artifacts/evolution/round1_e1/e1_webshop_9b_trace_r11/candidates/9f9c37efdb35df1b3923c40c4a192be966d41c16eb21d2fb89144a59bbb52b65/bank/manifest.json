@@ -1,0 +1,66 @@
+{
+  "bank_id": "candidate:6747fab4e903",
+  "components": [
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.completion_gate:CompletionGate",
+      "files": [
+        "components/completion_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "completion_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.verification_gate:VerificationGate",
+      "files": [
+        "components/verification_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "verification_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.context_compactor:ContextCompactor",
+      "files": [
+        "components/context_compactor.py"
+      ],
+      "hook_order": 100,
+      "id": "context_compactor",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    }
+  ],
+  "extra": {
+    "hypothesis": "",
+    "note": "Initial empty advanced-component library. Production scaffolds and test fixtures must never auto-enter the active bank.",
+    "operation": "add"
+  },
+  "hooks": [],
+  "parent_digest": "1eeac672fcc42958730ec0ff2e810fa511d2dca9ce2ed5db456625a03dd1838f",
+  "schema_version": "rsi_bank_manifest_v1",
+  "skills": [],
+  "tools": []
+}

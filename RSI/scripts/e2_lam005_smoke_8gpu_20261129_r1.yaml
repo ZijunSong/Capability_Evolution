@@ -1,0 +1,60 @@
+jobName: rsi-e2-lam005-smoke-8gpu-20261129-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E2 λ=0.005
+  敏感性重筛的烟测（军规：先烟测后正式）。同入口 SMOKE 模式：2 batch 训练 A2(λ=0.005) + 12 题烟测面板双臂评测（A0 复用真实 adapter、A2
+  用烟测新训 adapter）+ 全套 verifier 实跑，写 runs/e2_lam005_smoke_verdict.json。12 题上门禁数值天然噪严（单题差
+  8.3pp>2pp），判定看管线全绿+训练侧检查。通过后才发正式作业。FATAL 即停；幂等。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy entry + dep\
+    \ chain to /tmp (cmp byte-verified,\n# sentinel-checked, 5 retries) and exec the\
+    \ LOCAL copy (r2-proven pattern).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    for _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_e2_lam005_8gpu_20261129_r1.sh\"\
+    \ /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\"\
+    \ /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_e2_lam005_8gpu_20261129_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"e2\
+    \ lam005 END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh;\
+    \ then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_e2_lam005_scripts\ncp -f\
+    \ /tmp/_deps_alf.sh /tmp/rsi_e2_lam005_scripts/_deps_alfworld_chain.sh\nexport\
+    \ E2_LAM005_MODE=smoke\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

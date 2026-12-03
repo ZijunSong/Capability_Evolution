@@ -1,0 +1,60 @@
+jobName: rsi-audit27b-r2formal-2gpu-20261127-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：计划§6.3 27B 前置审计
+  r2 正式（64 任务）——v2 配对审计（pre_sample_v1 边界+配对冻结老师打分）双臂：veto=原 champion bank 7e1ee5ec
+  （烟测证实其文本不进决策前视图、gap≡0 结构性死）、guid=转换 bank alfworld_bank_adv_v1_27b（烟测 delta 0.0205≈6×对照）。
+  产出 formal audit_verdict.json。预估 1.5 小时；verdict ok 或 FATAL 即停。烟测已绿（校验器修复后重算 20/20）。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# 27B audit r2 FORMAL. JuiceFS-hardened shell:\
+    \ copy entry + dep chain\n# to /tmp (cmp byte-verified, sentinel-checked, 5 retries)\
+    \ and exec the\n# LOCAL copy.\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\n\
+    for _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_audit27b_r2codefix_2gpu_20261127_r1.sh\"\
+    \ /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\"\
+    \ /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_audit27b_r2codefix_2gpu_20261127_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"27B\
+    \ audit r2 END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh;\
+    \ then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_audit27b_r2_scripts\ncp -f\
+    \ /tmp/_deps_alf.sh /tmp/rsi_audit27b_r2_scripts/_deps_alfworld_chain.sh\nexec\
+    \ bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 2
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

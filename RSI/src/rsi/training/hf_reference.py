@@ -22,7 +22,14 @@ from typing import Any, Mapping, Sequence
 import torch
 
 from rsi.contracts.errors import NotImplementedCapability, ProtocolViolation
-from rsi.opd.advantage import ZERO_SIGNAL_EPS, build_advantage, cispo_adv_loss, extreme_log_ratio_fraction
+from rsi.opd.advantage import (
+    ZERO_SIGNAL_EPS,
+    build_advantage,
+    cispo_adv_loss,
+    cispo_paired_aux_row_loss,
+    extreme_log_ratio_fraction,
+    paired_d_bank_vector,
+)
 from rsi.opd.losses import (
     DEFAULT_CLIP_HIGH,
     DEFAULT_CLIP_LOW,
@@ -30,7 +37,7 @@ from rsi.opd.losses import (
     cispo_token_loss,
     gated_projected_gap_loss,
 )
-from rsi.opd.records import OPDRow, PolicyGradientRowV2, RLRow
+from rsi.opd.records import OPDRow, PolicyGradientRowV2, RLRow, aux_row_family_allowed
 from rsi.training.backend import GlobalNormalizers
 
 
@@ -70,6 +77,21 @@ class HFReferenceBackend:
     # = off.  Written by backward_token_adv: row id + gap stats + advantage
     # split — the data the collapse attribution lacked.
     decision_dump_dir: str = ""
+    # P2 §5.2: λ of the paired bank term L_H (the OLD single-term
+    # alpha_adv-folded advantage is retired for the two-term contract —
+    # outcome term and bank term now have SEPARATE normalizations).
+    aux_weight: float = 0.0
+    # M2 (family-conditional aux λ): task-id prefixes whose rows receive the
+    # bank term L_H (empty = uniform legacy behavior).  |D_H| normalization
+    # is NOT changed — eligible rows keep the exact uniform-run weight.
+    aux_task_id_prefixes: tuple[str, ...] = ()
+    # Round-plan §5.2: capability-gated aux — when True, a row enters L_H only
+    # when ``row.capability_applies == 1`` (the prefix gate g_i multiplies the
+    # row numerator; |D_H| stays the pre-gate global paired count).  Rows with
+    # capability_applies == -1 under a gated run are a CONTRACT FAILURE (the
+    # WebShop missing-key class: a gated run must never silently fall back to
+    # ungated behavior).
+    aux_capability_gated: bool = False
     device: str = "cpu"
     # PR-09 (guide §8.4): the ORIGINAL policy/tokenizer identity.  export_policy()
     # previously constructed HFPolicy(self.model) without a tokenizer, which
@@ -167,36 +189,53 @@ class HFReferenceBackend:
         }
 
     def backward_token_adv(self, rows: Sequence[PolicyGradientRowV2], normalizers: GlobalNormalizers) -> dict[str, float]:
-        """Signed-advantage CISPO backward (guide §4.3, one loss, one step).
+        """Two-term signed-advantage backward (P2 §5.2; one step).
+
+        Per row, ONE merged backward of L = L_R + λ·L_H (both terms read
+        ``new_lp`` from the SAME activation graph, so a second separate
+        ``.backward()`` would hit the freed graph — r1 smoke pytest gate):
+        gradients are additive, the merged backward equals the two-pass sum.
+
+        - ``L_R``: outcome-only CISPO — per-token advantage = the centered
+          episode outcome, global effective-token denominator.  Math identical
+          to ``rl_only``; the teacher gap is NOT folded in (the old
+          alpha_adv-broadcast form conflated the bank effect with the
+          frozen-base/numerics difference and mis-normalized both).
+        - ``L_H``: paired bank-correction term — d_bank = guided - plain from
+          the frozen teacher pair (§3.3), per-decision mean, GLOBAL paired
+          decision count |D_H| denominator, stop-gradient CISPO ratio weight.
+          Rows without a valid pair contribute ZERO aux gradient (legacy rows
+          replay the outcome term unchanged).
 
         Per-row backward keeps one activation graph resident (r3 OOM
-        postmortem); gradients are additive so the total matches the batched
-        loss.  The advantage vector is built under no_grad; only ``new_lp``
-        carries gradient (§12.1 stop-gradient contract).
+        postmortem); the advantage vectors are built under no_grad; only
+        ``new_lp`` carries gradient (§12.1 stop-gradient contract).
         """
         if not rows:
             return {"token_adv_loss": 0.0, "n_token_adv_rows": 0.0}
         Z = float(normalizers.global_action_tokens)
+        aux_D = float(getattr(normalizers, "global_aux_decisions", 0.0) or 0.0)
         loss_sum = 0.0
+        aux_loss_sum = 0.0
         n_tokens = 0
+        n_aux_rows = 0
+        n_aux_trigger = 0
+        n_aux_family_blocked = 0
+        n_aux_gate_blocked = 0
+        db_trig_abs_sum = 0.0
+        db_trig_n = 0
         pos_adv = 0.0
         neg_adv = 0.0
         clip_frac_sum = 0.0
         extreme_frac_sum = 0.0
+        d_bank_abs_sum = 0.0
+        d_bank_n = 0
+        d_base_abs_sum = 0.0
         for row in rows:
             row.validate()
             new_lp = self._token_logprobs(row.prompt_token_ids, row.action_token_ids)
             old_lp = torch.tensor(row.old_logprobs, dtype=torch.float32, device=self.device)
             mask = torch.tensor(row.action_mask, dtype=torch.float32, device=self.device)
-            teacher_lp = torch.tensor(
-                row.teacher_logprobs_on_student or row.old_logprobs,
-                dtype=torch.float32, device=self.device,
-            ).unsqueeze(0)
-            teacher_mask = torch.tensor(
-                row.teacher_valid_mask or tuple(0 for _ in row.action_token_ids),
-                dtype=torch.float32, device=self.device,
-            ).unsqueeze(0)
-            conf = torch.tensor([[float(row.teacher_confidence)]], device=self.device)
             outcome = torch.tensor([[float(row.outcome_advantage)]], device=self.device)
             ref_lp = (
                 torch.tensor(row.reference_logprobs, dtype=torch.float32, device=self.device).unsqueeze(0)
@@ -208,14 +247,17 @@ class HFReferenceBackend:
                     f"row {row.row_id}: reference_beta>0 but reference logprobs missing — "
                     "block the batch (guide §6.1), never fabricate scores"
                 )
+            # L_R: outcome-only (alpha forced 0 — the bank term is L_H below)
+            n_action = len(row.action_token_ids)
+            zero_teacher = torch.zeros(1, n_action, device=self.device)
             total_adv, learning_adv, raw_gap = build_advantage(
                 old_lp.unsqueeze(0),
-                teacher_lp,
-                teacher_mask,
-                conf,
+                zero_teacher,
+                torch.zeros(1, n_action, device=self.device),
+                torch.zeros(1, 1, device=self.device),
                 outcome,
                 ref_lp,
-                alpha=self.alpha_adv,
+                alpha=0.0,
                 beta=self.reference_beta,
                 gap_clip=self.gap_clip,
                 center=self.advantage_center,
@@ -223,9 +265,98 @@ class HFReferenceBackend:
                 opd_normalize=self.opd_normalize,
             )
             loss_tok = cispo_adv_loss(new_lp.unsqueeze(0), old_lp.unsqueeze(0), total_adv, mask.unsqueeze(0), Z)
-            loss_tok.backward()
+            # L_H: the paired bank term (rows without a valid pair: zero aux).
+            # Built BEFORE backward — it reuses new_lp's graph — then ONE
+            # merged backward per row (see docstring).
+            d_bank: torch.Tensor | None = None
+            plain: torch.Tensor | None = None
+            pm: torch.Tensor | None = None
+            loss_aux: torch.Tensor | None = None
+            _family_ok = aux_row_family_allowed(row.task_group_id, self.aux_task_id_prefixes)
+            # Round-plan §5.2: the prefix gate g_i enters the LOSS-ELIGIBILITY
+            # decision before any backward.  Under a gated run a paired row
+            # without explicit 0/1 applicability is a contract failure (the
+            # WebShop missing-key class — never silently treat as ungated).
+            _cap_gate: float = 1.0
+            if self.aux_capability_gated:
+                if row.capability_applies not in (0, 1):
+                    raise ProtocolViolation(
+                        f"row {row.row_id}: aux_capability_gated=True but "
+                        f"capability_applies={row.capability_applies!r} (must be 0/1) — "
+                        "the collector failed to record capability gating; refusing to "
+                        "train with an unknown-scope teacher signal"
+                    )
+                _cap_gate = float(row.capability_applies)
+            elif row.capability_applies not in (-1, 0, 1):
+                raise ProtocolViolation(
+                    f"row {row.row_id}: capability_applies={row.capability_applies!r} "
+                    "is outside the -1/0/1 contract"
+                )
+            if (
+                self.aux_weight > 0.0
+                and aux_D > 0.0
+                and row.has_valid_pair()
+                and _family_ok
+                and _cap_gate == 1.0
+            ):
+                guided = torch.tensor(row.teacher_logprobs_on_student, dtype=torch.float32, device=self.device)
+                plain = torch.tensor(row.teacher_plain_logprobs, dtype=torch.float32, device=self.device)
+                pm = torch.tensor(
+                    [
+                        1 if (g and p) else 0
+                        for g, p in zip(row.teacher_valid_mask, row.teacher_plain_valid_mask)
+                    ],
+                    dtype=torch.float32,
+                    device=self.device,
+                )
+                d_bank = paired_d_bank_vector(guided, plain, pm, gap_clip=self.gap_clip)
+                loss_aux = cispo_paired_aux_row_loss(
+                    new_lp,
+                    old_lp,
+                    d_bank,
+                    mask,
+                    aux_decisions_global=aux_D,
+                    aux_weight=self.aux_weight,
+                    clip_low=self.clip_low,
+                    clip_high=self.clip_high,
+                    capability_gate=_cap_gate,
+                )
+            elif (
+                self.aux_weight > 0.0
+                and aux_D > 0.0
+                and row.has_valid_pair()
+                and _family_ok
+                and _cap_gate == 0.0
+            ):
+                # valid pair, capability not triggered: the row still counts in
+                # |D_H| (denominator computed pre-gate) but contributes ZERO
+                # aux gradient — the g_i numerator gate (round-plan §5.2).
+                n_aux_gate_blocked += 1
+            elif (
+                self.aux_weight > 0.0
+                and aux_D > 0.0
+                and row.has_valid_pair()
+                and not _family_ok
+            ):
+                n_aux_family_blocked += 1
+            total_loss = loss_tok if loss_aux is None else loss_tok + loss_aux
+            total_loss.backward()
             loss_sum += float(loss_tok.detach().item())
             n_tokens += int(mask.sum().item())
+            if loss_aux is not None:
+                aux_loss_sum += float(loss_aux.detach().item())
+                n_aux_rows += 1
+                if self.aux_capability_gated:
+                    n_aux_trigger += 1
+                with torch.no_grad():
+                    pm_bool = pm > 0
+                    if pm_bool.any():
+                        d_bank_abs_sum += float(d_bank[pm_bool].abs().mean().item())
+                        d_bank_n += 1
+                        d_base_abs_sum += float((plain[pm_bool] - old_lp.detach()[pm_bool]).abs().mean().item())
+                        if self.aux_capability_gated:
+                            db_trig_abs_sum += float(d_bank[pm_bool].abs().mean().item())
+                            db_trig_n += 1
             with torch.no_grad():
                 vals = learning_adv[0]
                 pos_adv += float(vals[vals > 0].sum().item())
@@ -250,6 +381,16 @@ class HFReferenceBackend:
                             f"decisions_r{_os.environ.get('RANK', '0')}_{_time.strftime('%m%d')}.jsonl",
                         )
                         _v = vals[mask[0] > 0]
+                        _db_stats = (
+                            {
+                                "d_bank_mean": float(d_bank[pm > 0].mean().item()),
+                                "d_bank_min": float(d_bank[pm > 0].min().item()),
+                                "d_bank_max": float(d_bank[pm > 0].max().item()),
+                                "d_base_abs_mean": float((plain[pm > 0] - old_lp.detach()[pm > 0]).abs().mean().item()),
+                            }
+                            if d_bank is not None and pm is not None and bool((pm > 0).any())
+                            else {"d_bank_mean": 0.0, "d_bank_min": 0.0, "d_bank_max": 0.0, "d_base_abs_mean": 0.0}
+                        )
                         with open(_p, "a") as _f:
                             _f.write(_json.dumps({
                                 "row_id": row.row_id,
@@ -258,15 +399,17 @@ class HFReferenceBackend:
                                 "task_group_id": row.task_group_id,
                                 "outcome_advantage": row.outcome_advantage,
                                 "teacher_confidence": row.teacher_confidence,
+                                "teacher_status": row.teacher_status,
                                 "n_action_tokens": int(mask.sum().item()),
-                                "gap_mean": float(raw_gap[0][teacher_mask[0] > 0].mean().item()) if teacher_mask[0].any() else 0.0,
-                                "gap_min": float(raw_gap[0][teacher_mask[0] > 0].min().item()) if teacher_mask[0].any() else 0.0,
-                                "gap_max": float(raw_gap[0][teacher_mask[0] > 0].max().item()) if teacher_mask[0].any() else 0.0,
+                                **_db_stats,
                                 "learning_adv_mean": float(_v.mean().item()) if _v.numel() else 0.0,
                                 "learning_adv_min": float(_v.min().item()) if _v.numel() else 0.0,
                                 "learning_adv_max": float(_v.max().item()) if _v.numel() else 0.0,
                                 "opd_normalize": self.opd_normalize,
-                                "alpha_adv": self.alpha_adv,
+                                "aux_weight": self.aux_weight,
+                                "aux_family_allowed": aux_row_family_allowed(
+                                    row.task_group_id, self.aux_task_id_prefixes
+                                ),
                             }) + "\n")
                     except Exception:  # noqa: BLE001 - diagnostics never kill training
                         pass
@@ -278,6 +421,18 @@ class HFReferenceBackend:
             "adv_negative_sum": neg_adv,
             "ratio_clip_fraction_mean": clip_frac_sum / max(1, len(rows)),
             "extreme_log_ratio_fraction": extreme_frac_sum / max(1, len(rows)),
+            "aux_loss": aux_loss_sum,
+            # round-plan §5.2 funnel: n_aux_rows_used counts rows that passed
+            # the actual loss-eligibility gate (aux_weight>0, aux_D>0, valid
+            # pair, family allowed, g_i==1) and entered the merged backward.
+            "n_aux_rows": float(n_aux_rows),
+            "n_aux_rows_trigger": float(n_aux_trigger),
+            "n_aux_gate_blocked": float(n_aux_gate_blocked),
+            "n_aux_family_blocked": float(n_aux_family_blocked),
+            "aux_entered_backward": float(n_aux_rows > 0),
+            "d_bank_abs_mean": (d_bank_abs_sum / d_bank_n) if d_bank_n else 0.0,
+            "d_bank_abs_mean_trigger": (db_trig_abs_sum / db_trig_n) if db_trig_n else 0.0,
+            "d_base_abs_mean": (d_base_abs_sum / d_bank_n) if d_bank_n else 0.0,
         }
 
     def backward_opd(

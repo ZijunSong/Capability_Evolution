@@ -1,0 +1,61 @@
+jobName: rsi-e1-det-r2-8gpu-20261127-r2
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：E1-r2 固定批回放一致性
+  （诊断）——detprobe 已证实 plain 模式分歧在 step-0 更新（反传非确定性）、F12 确定性捆绑（RSI_DETERMINISTIC+
+  eager+CUBLAS workspace）恢复逐位复现；本作业在确定性数值域内重跑：在线 A2（3 批，真 bank）落盘新 rows→三臂回放，
+  门禁不变（A0==A1 逐位一致、A2 回放==在线逐位一致、A1 辅助结构性零、plan digest 一致）。产出 e1_det_verdict.json。
+  预估 1 小时；verdict ok 或 FATAL 即停。前置：detprobe verdict det_mode_works=true。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# E1-r2 replay under the F12 determinism bundle.\
+    \ JuiceFS-hardened shell:\n# copy entry + dep chain to /tmp (cmp byte-verified,\
+    \ sentinel-checked, 5 retries)\n# and exec the LOCAL copy.\nset -uo pipefail\n\
+    RSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f\
+    \ \"$RSI/scripts/entry_e1_replay_det_8gpu_20261127_r2.sh\" /tmp/_entry.sh 2>/dev/null\n\
+    \  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n\
+    \  if cmp -s \"$RSI/scripts/entry_e1_replay_det_8gpu_20261127_r2.sh\" /tmp/_entry.sh\
+    \ \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"E1-r2 det END\" /tmp/_entry.sh\
+    \ \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then break; fi\n\
+    \  sleep 3\ndone\nmkdir -p /tmp/rsi_e1_det_r2_scripts\ncp -f /tmp/_deps_alf.sh\
+    \ /tmp/rsi_e1_det_r2_scripts/_deps_alfworld_chain.sh\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 5
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

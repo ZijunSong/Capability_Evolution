@@ -141,6 +141,20 @@ KNOWN_TRAINING_KEYS = frozenset(
         "broadcast_initial_adapter", "strict_adapter_load",
         "alpha_adv", "advantage_center", "advantage_whiten", "gap_clip",
         "opd_normalize", "decision_dump_dir",
+        # P0/P2 paired-scoring keys (decision_scoring_paired_v1)
+        "aux_weight", "aux_skip_zero_outcome_batches", "actor_seed_namespace",
+        # M2 family-conditional aux (consumed in training/service.py -> HFReferenceBackend)
+        "aux_task_id_prefixes",
+        # fnw20 zero-reward watchdog horizon (training/service.py; 0 disables —
+        # 1ep9b onlyopd formal: teacher-only signal legitimately collapses reward,
+        # user-ordered full-budget run needs the watchdog off)
+        "stop_after_zero_reward_batches",
+        # E1 §6.1 fixed-batch replay + evidence dump
+        "dump_rows_dir", "replay_rows_glob", "replay_zero_guided",
+        # round plan 20261202 (§3/§5): role resolution + frozen schedule +
+        # capability-gated harness plan; all consumed in training/service.py
+        "batch_start", "episode_schedule", "init_adapter", "cli_bank",
+        "harness_plan", "aux_capability_gated",
     }
 )
 

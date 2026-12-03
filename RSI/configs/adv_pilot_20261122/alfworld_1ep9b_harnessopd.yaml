@@ -1,0 +1,161 @@
+schema_version: rsi_campaign_v2
+tier: pilot
+campaign_id: harnessopd_adv_alfworld_1ep9b_harnessopd_r1
+seed: 17
+max_rounds: 1
+policy:
+  initial_artifact: null
+  provider: hf_path
+  model_path: /tmp/rsi_models/Qwen3.5-9B
+  trainable: false
+  teacher_sync: frozen_initial
+  adapter_mode: cumulative
+  cross_round_optimizer: reset
+runtime:
+  contract: /mnt/songzijun/Capability_Evolution/RSI/configs/h0_contract.json
+  clock: real_monotonic
+  harness: minimal
+  context_policy: deterministic_window_v1
+  max_actions: 48
+  max_tool_calls: 64
+  max_extra_llm_calls: 2
+  max_chars: 8000
+  max_new_tokens: 512
+  max_wall_ms: 900000
+  temperature: 1.0
+  thinking: false
+  snapshot_mode: lazy_replay
+  rng_streams:
+  - environment
+  - actor
+  - auxiliary
+  - proposer
+  profile: react_zero_shot_v1
+  environment_doc: /mnt/songzijun/Capability_Evolution/RSI/configs/env_docs/alfworld_v1.md
+  top_p: 1.0
+suite:
+  registry: /mnt/songzijun/Capability_Evolution/RSI/configs/environments.yaml
+  evolution_domains:
+  - alfworld
+  opd_domains:
+  - alfworld
+  selection_domains:
+  - alfworld
+  sealed_eval_domains: []
+  domains:
+  - alfworld
+  split_manifest: /mnt/songzijun/Capability_Evolution/RSI/data/splits/e1_alfworld_v2_confirm.json
+  manifest_is_authoritative: true
+  evolution_role: work_train
+  selection_role: harness_select
+  opd_role: work_train
+  aggregate: equal_domain_macro
+  shared_model: true
+  shared_bank: true
+  statistics_mode: pilot_reused_dev
+evolution:
+  seed_mode: empty_each_round
+  proposer_mode: self
+  proposer_policy: current
+  proposer_max_new_tokens: 4096
+  proposer_max_retries: 2
+  algorithm: archive_code_search
+  max_generations: 8
+  candidates_per_generation: 2
+  max_unique_full_evaluations: 24
+  max_candidate_evaluations: 16
+  plateau_patience: 3
+  editable_scope: bank_only
+  dev_panel_per_domain: 0
+  frozen_thresholds: false
+  exact_cache: true
+  ast_near_duplicate_check: true
+  selection: provisional_quality_then_cost
+  confirm_required_for_opd: true
+scoring:
+  primary: appworld_strict_success
+  auxiliary:
+  - partial_test_pass_rate
+  - declared_finish
+  - cost
+  evaluator_mode: offline_frozen_artifact
+  invalid_measurement: block
+statistics:
+  cluster: scenario
+  selection_reuse: development_only
+  final_test_access: after_campaign_freeze
+opd:
+  routes:
+  - explicit_map
+  - native_anchor
+  max_shadow_events: 4
+  max_targets_per_decision: 1
+  uncertain_realizability: skip
+  objective: sampled_reverse_kl_adv_v1
+  lambda: 0.0
+  gate_beta: 5.0
+  min_real_support_policy: /mnt/songzijun/Capability_Evolution/RSI/configs/probe_policy.json
+  alpha_adv: 0.05
+  gap_clip: 2.0
+  advantage_center: false
+  advantage_whiten: false
+  gamma_opd: 0.0
+  teacher_context_mode: causal_public_guidance_v1
+  require_same_sampled_tokens: true
+  teacher_failure_policy: stop_on_systemic_failure
+  min_teacher_token_coverage: 0.6
+  legacy_projected_gap_weight: 0.0
+training:
+  method: harness_opd_adv_rl
+  backend: hf_reference
+  reward: task_outcome
+  max_optimizer_steps_per_round: 2
+  rollout_refresh: each_batch
+  batch_episodes: 2
+  budget: /mnt/songzijun/Capability_Evolution/RSI/configs/train_budget.json
+  learning_rate: 5.0e-06
+  require_teacher_readiness: false
+  readiness_ref: runs/alfworld_confirm_r1/teacher_readiness.json
+  episodes_per_rank_per_step: 2
+  weight_decay: 0.0
+  max_grad_norm: 0.5
+  target_optimizer_steps: 42
+  max_rollout_batches: 42
+  optimizer_epochs_per_batch: 1
+  checkpoint_every: 5
+  skip_globally_zero_signal: true
+  stop_after_zero_signal_batches: 3
+  resume_mode: explicit_strict
+  broadcast_initial_adapter: true
+  strict_adapter_load: true
+  alpha_adv: 0.05
+  outcome_advantage: official
+  reference_beta: 0.0
+  opd_normalize: action_mean
+  decision_dump_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_1ep9b_harnessopd_r1/decisions
+  aux_weight: 0.01
+  aux_skip_zero_outcome_batches: true
+  actor_seed_namespace: pair-seed-17
+  dump_rows_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_1ep9b_harnessopd_r1/rows
+promotion:
+  policy: configs/promotion_policy.json
+  allow_partial_internalization: true
+evaluation:
+  statistics_mode: pilot_reused_dev
+  final_test_access: after_campaign_freeze
+  compare_cells:
+  - old_min
+  - old_full
+  - new_min
+  - new_full
+  confirm_panel_per_domain: 4
+execution:
+  mode: execute
+  candidate_isolation: subprocess
+  job_backend: local
+  runs_root: /mnt/songzijun/Capability_Evolution/RSI/runs
+  panel_workers: 8
+reward:
+  outcome: official
+  harness_violation_weight: 0.0
+  potential_shaping_weight: 0.0

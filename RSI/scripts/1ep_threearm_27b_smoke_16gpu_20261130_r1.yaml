@@ -1,0 +1,47 @@
+jobName: rsi-1ep-threearm-27b-smoke-16gpu-20261130-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：ALFWorld 1 epoch 三臂×27B 烟测（16 卡=2 节点×8，多节点 rendezvous/屏障/OOM 首验）：单作业循环三臂×(2 batch 训练+134 题 seed42 评测)；episodes_per_rank=1 保全局 16 episodes/步；lr 2e-6（r7 塌零修复）+转换版 bank。判管线+多节点+训练健康。~3h。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy entry + dep chain to /tmp (cmp byte-verified,\n# sentinel-checked, 5 retries) and exec the LOCAL copy (r2/19:07-postmortem pattern).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_1ep_threearm_27B_16gpu_20261130_r1.sh\" /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_1ep_threearm_27B_16gpu_20261130_r1.sh\" /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"1ep threearm 27B END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_1ep_threearm_27b_scripts\ncp -f /tmp/_deps_alf.sh /tmp/rsi_1ep_threearm_27b_scripts/_deps_alfworld_chain.sh\nexport THREERARM_MODE=smoke\nexport MASTER_PORT=29850\nexport TORCHRUN_MASTER_PORT=29850\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 2
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 2
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

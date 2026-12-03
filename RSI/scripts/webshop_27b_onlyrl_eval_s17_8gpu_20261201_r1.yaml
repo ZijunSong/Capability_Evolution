@@ -1,0 +1,39 @@
+jobName: rsi-webshop-27b-onlyrl-eval-s17-8gpu-20261201-r1
+description: 场景标签 MemQA-General-V5；项目：Capability Evolution（RSI）。27B Only-RL 消融 trained-zero 评测 seed 17：merged 模型（adapter ccf7a567/policy 6e3a20dd/opt142 全绿，argmax=1.0 merge 门全过）跑 minimal+空 bank 冻结 500 题。identity 硬门：policy≠944c658d 基座 且≠870e4d4c t3am；merge 已 DONE 全部幂等跳过。campaign=eval_trained_onlyrl_webshop_27b_20261130。9B 对照：Only-RL 52.76(+30.1pp)；27B t3am(de-facto Only-RL) 74.10。三 job 验 t3am≈Only-RL 假设。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened wrapper: copy core entry to /tmp (cmp + sentinel verified)\n# then exec the local copy — bash reading a script\n# off JuiceFS can die mid-read on mount jitter (19:07/23:19 postmortems).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nexport SEED=17\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_trained_zero_eval_webshop_27B_onlyrl_8gpu_20261201_r1.sh\" /tmp/_27b_onlyrl_eval_entry.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_trained_zero_eval_webshop_27B_onlyrl_8gpu_20261201_r1.sh\" /tmp/_27b_onlyrl_eval_entry.sh \\\n     && bash -n /tmp/_27b_onlyrl_eval_entry.sh \\\n     && grep -qF \"trained zero eval END\" /tmp/_27b_onlyrl_eval_entry.sh; then break; fi\n  sleep 3\ndone\nexec bash /tmp/_27b_onlyrl_eval_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 3
+  policySets:
+  - JobFailed
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

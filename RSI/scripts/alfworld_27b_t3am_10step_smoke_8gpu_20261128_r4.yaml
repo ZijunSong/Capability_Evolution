@@ -1,0 +1,87 @@
+jobName: rsi-alfworld-27b-t3am-10step-smoke-8gpu-20261128-r4
+description: '场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。27B ALFWorld T3am 10步烟测 r4：r3(vn40i)六灭尸检=dep chain heredoc 误写 shell 行致 NameError；共享链已改 shadow-removal（tilelang 必须不可 import，fla 走 triton 3.8.0 后端）；entry 探针已对齐（tilelang 不可 import 为预期态；tripwire：triton<3.7.1 或 tilelang 可 import 即 FATAL）。验收：10步ok、优势正负并存、无OOM、奖励不塌零、gap非退化。停止条件：train_result.json ok 或 FATAL。'
+accessType: PRIVATE
+tags:
+    - MemQA-General-V5
+imageConfig:
+    imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+    imageCommand: |-
+        #!/usr/bin/env bash
+        # 27B T3am 10-step SMOKE r4 (shadow-removal state: tilelang unimportable,
+        # fla triton backend). JuiceFS-hardened shell: copy entry + dep chains to
+        # /tmp (cmp byte-verified, sentinel-checked, 5 retries, HARD-FAIL on
+        # sentinel failure — r3's silent fall-through removed).
+        set -uo pipefail
+        RSI=/mnt/songzijun/Capability_Evolution/RSI
+        _STAGE_OK=0
+        for _try in 1 2 3 4 5; do
+          cp -f "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_27B_20261127_r1.sh" /tmp/_entry.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_alfworld_chain.sh" /tmp/_deps_alf.sh 2>/dev/null
+          cp -f "$RSI/scripts/_deps_webshop_chain.sh" /tmp/_deps_ws.sh 2>/dev/null
+          if cmp -s "$RSI/scripts/entry_adv_pilot_t0t2t3_8gpu_27B_20261127_r1.sh" /tmp/_entry.sh \
+             && bash -n /tmp/_entry.sh \
+             && grep -qF "adv-pilot END" /tmp/_entry.sh \
+             && grep -qF "FLA_TILELANG=0" /tmp/_entry.sh \
+             && grep -qF "kernel backend provenance" /tmp/_entry.sh \
+             && grep -qF "tilelang unimportable as designed" /tmp/_entry.sh \
+             && grep -qF "ALFWORLD_DEPS_OK" /tmp/_deps_alf.sh \
+             && grep -qF "rsi_disabled" /tmp/_deps_alf.sh \
+             && grep -qF "shadow-removed" /tmp/_deps_alf.sh \
+             && grep -qF "triton==3.8.0" /tmp/_deps_alf.sh \
+             && grep -qF "SPLIT_OK + deps ready" /tmp/_deps_ws.sh \
+             && grep -qF "tilelang==0.1.15" /tmp/_deps_ws.sh; then _STAGE_OK=1; break; fi
+          sleep 3
+        done
+        if [ "$_STAGE_OK" != "1" ]; then
+          echo "FATAL: staging sentinel check failed after 5 tries — JuiceFS copy stale or scripts drifted"
+          exit 1
+        fi
+        mkdir -p /tmp/rsi_adv_pilot_scripts
+        cp -f /tmp/_deps_alf.sh /tmp/rsi_adv_pilot_scripts/_deps_alfworld_chain.sh
+        cp -f /tmp/_deps_ws.sh /tmp/rsi_adv_pilot_scripts/_deps_webshop_chain.sh
+        export ADV_DOMAIN=alfworld
+        export ADV_ARM=t3
+        export ADV_BANK=/mnt/songzijun/Capability_Evolution/RSI/runs/e1_alfworld_27b_r5/evolve/champion.json
+        export CFG_NAME=$RSI/configs/adv_pilot_20261122/alfworld_27b_t3am_10step_smoke.yaml
+        export RSI_TRAIN_RESUME=1
+        export TORCHRUN_MASTER_PORT=29779
+        exec bash /tmp/_entry.sh
+modelUri: ""
+juiceFsMountConfigs:
+    - volume: songzijun
+      juiceFsCluster: bj9-cloudml
+      subPath: /
+      mountPath: /mnt/songzijun
+      readOnly: false
+queueId: "2334"
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+    - nodeRole: worker
+      nodeNumber: 1
+      perNodeResourceSpec:
+        resourcePriority: GUARANTEED_PUBLIC
+        resourceName: cloudml.ng1gm402-8-8.20-224
+        resourceNumber: 8
+      elastic: false
+      preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+    enableRetry: true
+    maxRetryTimes: 5
+    policySets:
+        - JobFailed
+diagOptions:
+    - name: HangDetection
+      enable: false
+alertConfig:
+    enableAlert: true
+    alertItems:
+        - alertConditions:
+              - FAILED
+          alertLevel: P2
+          alertReceivers:
+              persons:
+                  - songzijun

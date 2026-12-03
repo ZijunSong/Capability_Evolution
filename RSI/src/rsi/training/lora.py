@@ -84,13 +84,59 @@ class LoRALinear(nn.Module):
         self.lora_B = nn.Parameter(torch.zeros(cfg.rank, base.out_features, device=dev, dtype=torch.float32))
         nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
         nn.init.zeros_(self.lora_B)
+        # P0 §3.2 (frozen_initial): teacher-side scoring temporarily disables
+        # the residual so the SAME module acts as the frozen base policy.
+        # Student rollout / gradient paths keep it enabled.
+        self.residual_enabled = True
 
     def forward(self, x: Any) -> Any:
         out = self.base(x)
+        if not getattr(self, "residual_enabled", True):
+            return out
         a = self.lora_A.to(dtype=x.dtype, device=x.device)
         b = self.lora_B.to(dtype=x.dtype, device=x.device)
         lora = (x @ a @ b) * self.cfg.scale
         return out + lora.to(out.dtype)
+
+
+def set_lora_residual_enabled(model: Any, enabled: bool) -> list[bool]:
+    """Toggle every LoRA residual; returns the PREVIOUS states (module order).
+
+    Paired with :func:`restore_lora_residual_states` in a try/finally —
+    teacher scoring must restore the student's residual state even when
+    scoring raises, or the following optimizer step trains the wrong policy.
+    """
+    prev: list[bool] = []
+    for module in model.modules():
+        if isinstance(module, LoRALinear):
+            prev.append(bool(module.residual_enabled))
+            module.residual_enabled = bool(enabled)
+    return prev
+
+
+def restore_lora_residual_states(model: Any, states: list[bool]) -> None:
+    for module in model.modules():
+        if isinstance(module, LoRALinear):
+            module.residual_enabled = bool(states.pop(0)) if states else True
+
+
+def count_lora_wrappers(model: Any) -> int:
+    return sum(1 for m in model.modules() if isinstance(m, LoRALinear))
+
+
+def lora_init_digest(model: Any) -> str:
+    """P1 §4: digest of the freshly-initialized adapter (A/B tensors).
+
+    Arms sharing one training seed must record the SAME value — it proves
+    they started from identical LoRA coordinates, not just the same seed."""
+    from rsi.contracts.common import digest_of
+
+    tensors: dict[str, list[float]] = {}
+    for name, module in model.named_modules():
+        if isinstance(module, LoRALinear):
+            tensors[f"{name}.A"] = module.lora_A.detach().float().flatten().tolist()[:64]
+            tensors[f"{name}.B"] = module.lora_B.detach().float().flatten().tolist()[:64]
+    return digest_of(tensors)
 
 
 def apply_lora(model: Any, cfg: LoRAConfig) -> dict[str, LoRALinear]:
@@ -187,6 +233,176 @@ def adapter_digest(state: Mapping[str, Any]) -> str:
         h.update(str(v.dtype).encode())
         h.update(raw)
     return h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# §5.3 (round plan 20261202): frozen_round_start teacher scoring.
+#
+# The round-start adapter is captured ONCE as a read-only CPU snapshot; the
+# frozen teacher scores through a scoped selector that swaps the snapshot
+# tensors in, disables gradients, and restores the live trainable tensors on
+# exit.  In-place overwrite is PERMITTED only inside this restore-guaranteed
+# scope — permanently overwriting training tensors to "become the teacher" is
+# forbidden (round plan §5.3: 禁止通过原地覆盖训练参数来切换教师).
+#
+# The original base round (B1) uses an EMPTY snapshot: teacher == the frozen
+# base, implemented exactly like the legacy frozen_initial path (residual
+# disabled), so B1's teacher identity carries no tensor payload.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RoundStartSnapshot:
+    """Read-only round-start adapter snapshot (CPU float32 clones).
+
+    ``state`` maps ``<module>.lora_A``/``.lora_B`` to detached CPU tensors.
+    ``state == {}`` is the VALID empty snapshot (round start == the base
+    model; teacher scoring disables the residual instead of swapping).
+    """
+
+    state: Mapping[str, Any]
+    digest: str
+    n_tensors: int
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.state
+
+
+def capture_round_start_snapshot(model: Any) -> RoundStartSnapshot:
+    """Snapshot every LoRA A/B tensor (CPU fp32 clones, read-only).
+
+    Call AFTER the round-start adapter state is fully assembled (LoRA apply +
+    init-adapter load + cross-rank broadcast + consistency verify) and BEFORE
+    the optimizer takes any step — the snapshot IS the round identity.
+    """
+    import torch as _torch
+
+    from rsi.contracts.common import digest_of as _digest_of
+
+    state = lora_state_dict(model)  # already detached CPU clones
+    if state:
+        frozen = {k: _torch.tensor(v, dtype=_torch.float32) for k, v in state.items()}
+    else:
+        frozen = {}
+    return RoundStartSnapshot(state=frozen, digest=adapter_digest(frozen), n_tensors=len(frozen))
+
+
+class round_start_teacher_scope:
+    """Context manager: score under the FROZEN round-start adapter.
+
+    - empty snapshot  -> residual disabled (identical to the legacy
+      ``set_lora_residual_enabled(False)`` frozen-base teacher);
+    - non-empty       -> save live A/B (GPU), load the snapshot tensors, run
+      the block, then RESTORE the live tensors in ``finally`` even when the
+      body raises — a teacher scope that leaks its restore would corrupt the
+      next optimizer step (same contract as set_lora_residual_enabled).
+
+    Geometry is validated on entry (strict load semantics): a snapshot whose
+    keys/shapes disagree with the wrapped modules is a round-identity failure,
+    never a silent partial swap.
+    """
+
+    def __init__(self, model: Any, snapshot: RoundStartSnapshot):
+        self._model = model
+        self._snapshot = snapshot
+        self._saved: dict[str, Any] | None = None
+        self._prev_residual: list[bool] | None = None
+        self._prev_training = False
+
+    def __enter__(self) -> "round_start_teacher_scope":
+        import torch as _torch
+
+        model = self._model
+        self._prev_training = bool(getattr(model, "training", False))
+        model.eval()
+        if self._snapshot.is_empty:
+            self._prev_residual = set_lora_residual_enabled(model, False)
+            return self
+        self._saved = lora_state_dict(model)  # live tensors (CPU clones)
+        # restore-guaranteed swap: load_snapshot raises BEFORE any partial
+        # state is left behind only if we swap per-module after full
+        # validation, so validate first, then copy.
+        wrapped = {
+            name: m for name, m in model.named_modules() if isinstance(m, LoRALinear)
+        }
+        missing = [
+            n for n in wrapped if f"{n}.lora_A" not in self._snapshot.state or f"{n}.lora_B" not in self._snapshot.state
+        ]
+        if missing:
+            raise ProtocolViolation(
+                f"round-start snapshot is missing keys for {len(missing)}/{len(wrapped)} "
+                f"wrapped modules (first: {missing[0]}) — round identity mismatch"
+            )
+        unknown = [
+            k
+            for k in self._snapshot.state
+            if not any(k == f"{n}.lora_A" or k == f"{n}.lora_B" for n in wrapped)
+        ]
+        if unknown:
+            raise ProtocolViolation(
+                f"round-start snapshot has {len(unknown)} keys matching no wrapped module "
+                f"(first: {unknown[0]}) — geometry mismatch"
+            )
+        for name, module in wrapped.items():
+            for suffix in ("lora_A", "lora_B"):
+                snap_t = self._snapshot.state[f"{name}.{suffix}"]
+                live_t = getattr(module, suffix)
+                if tuple(snap_t.shape) != tuple(live_t.shape):
+                    raise ProtocolViolation(
+                        f"round-start snapshot shape mismatch {name}.{suffix}: "
+                        f"{tuple(snap_t.shape)} vs live {tuple(live_t.shape)}"
+                    )
+                with _torch.no_grad():
+                    live_t.copy_(snap_t.to(device=live_t.device, dtype=live_t.dtype))
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        import torch as _torch
+
+        if self._snapshot.is_empty:
+            if self._prev_residual is not None:
+                restore_lora_residual_states(self._model, self._prev_residual)
+        elif self._saved is not None:
+            # restore the LIVE trainable tensors (bit-exact) before anything else
+            for name, module in self._model.named_modules():
+                if isinstance(module, LoRALinear):
+                    for suffix in ("lora_A", "lora_B"):
+                        saved_t = self._saved.get(f"{name}.{suffix}")
+                        if saved_t is not None:
+                            live_t = getattr(module, suffix)
+                            with _torch.no_grad():
+                                live_t.copy_(saved_t.to(device=live_t.device, dtype=live_t.dtype))
+            self._saved = None
+        if self._prev_training:
+            self._model.train()
+        return False  # never swallow the body's exception
+
+
+def load_init_adapter(model: Any, adapter_ref: str | Path, *, strict: bool = True) -> dict[str, Any]:
+    """Load the round-start (parent) adapter into freshly-wrapped LoRA modules.
+
+    ``adapter_ref`` is an export directory (``adapter.pt`` inside) or a .pt
+    file.  Strict load (guide §7.5): every wrapped module must receive both
+    keys, no unknown keys, exact shapes — a partial parent load would silently
+    start the round from random A matrices in the missing layers.
+    """
+    import torch
+
+    path = Path(adapter_ref)
+    if path.is_dir():
+        path = path / "adapter.pt"
+    if not path.is_file():
+        raise ProtocolViolation(f"init_adapter points at a missing adapter: {path}")
+    state = torch.load(path, map_location="cpu", weights_only=False)
+    if not isinstance(state, Mapping):
+        raise ProtocolViolation(f"init_adapter payload at {path} is not a state mapping")
+    load_lora_state_dict(model, state, strict=strict)
+    return {
+        "path": str(path),
+        "keys": len(state),
+        "digest": adapter_digest(state),
+    }
 
 
 def merge_lora_(model: Any) -> None:

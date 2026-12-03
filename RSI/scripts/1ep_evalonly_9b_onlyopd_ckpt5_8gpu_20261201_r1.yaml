@@ -1,0 +1,47 @@
+jobName: rsi-1ep-evalonly-9b-onlyopd-ckpt5-8gpu-20261201-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：ALFWorld 1ep 三臂 9B Only-OPD 臂塌缩处置（用户指令：必然崩塌则用崩塌前最后 ckpt 测评）——训练 18 步后停车，挂 step_0005 adapter 评测 134 题 final_test×3 seeds（串行）。专用塌缩溯源报告落 runs/1ep_threearm_9b_onlyopd_collapseckpt_step0005_report.json。~2.5h。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy eval-only entry + dep chain to /tmp\n# (cmp byte-verified, sentinel-checked, 5 retries) and exec the LOCAL copy\n# (r2/19:07-postmortem pattern, same as the threearm family).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_1ep_threearm_evalonly_9B_8gpu_20261201_r1.sh\" /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\" /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_1ep_threearm_evalonly_9B_8gpu_20261201_r1.sh\" /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"1ep threearm evalonly END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh; then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_1ep_threearm_scripts\ncp -f /tmp/_deps_alf.sh /tmp/rsi_1ep_threearm_scripts/_deps_alfworld_chain.sh\nexport EVAL_SEED=2024\nexport EVAL_ARM=onlyrl\nexport EVAL_SEEDS=\"42 123 2024\"\nexport EVAL_ARM=onlyopd\nexport EVAL_ADAPTER_DIR=/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_alfworld_1ep9b_onlyopd_r1/train/step_0005/adapter.pt\nexport EVAL_REPORT_TAG=collapseckpt_step0005\nexport MASTER_PORT=29806\nexport TORCHRUN_MASTER_PORT=29806\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 3
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

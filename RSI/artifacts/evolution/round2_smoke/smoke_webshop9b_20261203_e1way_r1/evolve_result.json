@@ -1,0 +1,83 @@
+{
+  "archive_root": "/mnt/songzijun/Capability_Evolution/RSI/runs/round_a_evolve_smoke_webshop9b_20261203_e1way_r1/evolve/archive",
+  "champion": null,
+  "command": "evolve",
+  "config_digest": "ded3302dc8601c974e5212174aae60ef115ecec88971001ff17aa5be5b9ad156",
+  "editor_policy_digest": "e2da0a8353d54ad51e04854a71fdb74c0dac10b525cf20cfcdc4283b4c40e47d",
+  "evaluated_candidates": 1,
+  "evidence_contract": "e1_salvage",
+  "generations": [
+    {
+      "candidate_ids": [
+        "0865311689ee804c6fda2f21223075a6cde4c71f6de14887e0d6bf1e4ec70a39"
+      ],
+      "champion_bank_digest": null,
+      "champion_id": null,
+      "diagnosis": {
+        "cost_stats": {},
+        "failure_categories": [
+          {
+            "count": 7,
+            "example_task_ids": [
+              "webshop:g00821",
+              "webshop:g00870",
+              "webshop:g02742"
+            ],
+            "kind": "env_done",
+            "mechanism_summary": "inspect example traces for the mechanism"
+          }
+        ],
+        "generation": 0,
+        "notes": "",
+        "regression_task_ids": [],
+        "success_sample_task_ids": [
+          "webshop:g05013",
+          "webshop:g07359",
+          "webshop:g07863"
+        ],
+        "trigger_stats": {
+          "_invalid_measurements": 0
+        }
+      },
+      "generation": 0,
+      "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+      "selection": {
+        "champion_id": "baseline:1beba6d6d709",
+        "ordered": [
+          "baseline:1beba6d6d709",
+          "0865311689ee804c6fda2f21223075a6cde4c71f6de14887e0d6bf1e4ec70a39"
+        ],
+        "reason": "NO_SUPPORTED_IMPROVEMENT: incumbent retained (tolerance=0.01)",
+        "tolerance": 0.01
+      },
+      "stopped_reason": null
+    }
+  ],
+  "history": [
+    {
+      "event": "evidence_contract_salvaged",
+      "generation": 0,
+      "problems": [
+        "hypothesis too short to name a mechanism",
+        "no failure_evidence_refs cited (guide §4.3)"
+      ],
+      "provenance_stamped": true
+    },
+    {
+      "candidate_id": "0865311689ee804c6fda2f21223075a6cde4c71f6de14887e0d6bf1e4ec70a39",
+      "generation": 0,
+      "hypothesis": "",
+      "macro_score": 0.7305555555555555
+    }
+  ],
+  "ok": false,
+  "parent_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "parent_bank_ref": "banks/empty",
+  "policy_adapter": {
+    "loaded_via": "RSI_POLICY_ADAPTER env (master proposer + run_panel_mp workers)",
+    "master_policy_artifact": "PolicyArtifact(policy_id='e2da0a8353d54ad51e04854a71fdb74c0dac10b525cf20cfcdc4283b4c40e47d', base_model_id='/tmp/rsi_models/Qwen3.5-9B+adapter', kind='trained', adapter_path='/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_webshop_v1_s17_t3am_1ep_fresh/train/export/adapter.pt', adapter_digest='4b66373603f7ce64d8420162054f44edd44626982bde97e92c7e0aa40d1632f7', parent_policy_id='63eea503707c6dc017bacc037614c5b50dd82a6cbacf98c44ee6167336ddfa06', extra={})",
+    "ref": "runs/harnessopd_adv_webshop_v1_s17_t3am_1ep_fresh/train/export",
+    "resolved_path": "/mnt/songzijun/Capability_Evolution/RSI/runs/harnessopd_adv_webshop_v1_s17_t3am_1ep_fresh/train/export"
+  },
+  "stopped_reason": "MAX_GENERATIONS"
+}

@@ -1,0 +1,44 @@
+{
+  "bank_id": "round_b1_residual",
+  "schema_version": "rsi_bank_manifest_v1",
+  "components": [
+    {
+      "id": "finish_owner_gate",
+      "version": "1",
+      "files": [
+        "components/finish_owner_gate.py"
+      ],
+      "entrypoint": "components.finish_owner_gate:FinishOwnerGate",
+      "depends_on": [],
+      "conflicts_with": [],
+      "hook_order": 100,
+      "required_capabilities": [],
+      "state_schema": {},
+      "resource_caps": {},
+      "provenance": {
+        "built_by": "scripts/build_round_banks.py",
+        "plan": "HarnessOPD_RSI_Code_and_Experiment_Plan.md §4.2",
+        "champion_bank": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_alfworld_27b_r5/candidates/83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8/bank",
+        "champion_files_digest": "48dac8fe0e5c142a6e6aa73efbbbd29e4d0b02f33861b7ecd37b7522fbb69c11",
+        "owner_mode": "residual",
+        "product": "residual",
+        "product_role": "student rollout bank R_r / deployment candidate",
+        "round_tag": "round_b1",
+        "capability_id": "finish_clear_pending"
+      },
+      "alignment_hints": {},
+      "kind": "other"
+    }
+  ],
+  "hooks": [],
+  "tools": [],
+  "skills": [],
+  "parent_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "extra": {
+    "operation": "compile_round_products",
+    "capability_id": "finish_clear_pending",
+    "owner_mode": "residual",
+    "champion_bank": "/mnt/songzijun/Capability_Evolution/RSI/runs/e1_alfworld_27b_r5/candidates/83ae9fdf670c70bd7cfbcc8a908d6a67309574d5735cc645f7a1d7b8e5d94bf8/bank",
+    "champion_files_digest": "48dac8fe0e5c142a6e6aa73efbbbd29e4d0b02f33861b7ecd37b7522fbb69c11"
+  }
+}

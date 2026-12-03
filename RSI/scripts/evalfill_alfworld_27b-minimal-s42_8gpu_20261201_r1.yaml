@@ -1,0 +1,62 @@
+jobName: rsi-evalfill-alfworld-27b-minimal-s42-8gpu-20261201-r1
+description: 场景标签 MemQA-General-V5；项目：长上下文记忆/Capability Evolution（RSI）。目的：补齐 /mnt/songzijun/实验结果.md
+  §标缺失格（用户指令 2026-12-01）——134 题 final_test×正式 seeds、base 模型无 adapter。口径：与三臂正式行同基座
+  yaml 同 seeds，仅 harness 不同；teacher 格=champion bank（confirm 面板同源）。seed42 车兼作入口烟测（产物即正式
+  seed 文件；3 seed 齐才行报告）。27B student 格烟测兼 formal seed42：base+minimal harness（27B 基线首考）。~3h。
+accessType: PRIVATE
+tags:
+- MemQA-General-V5
+imageConfig:
+  imageUrl: micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1
+  imageCommand: "#!/usr/bin/env bash\n# JuiceFS-hardened staging: copy eval-fill entry\
+    \ + dep chain to /tmp\n# (cmp byte-verified, sentinel-checked, 5 retries) and\
+    \ exec the LOCAL copy\n# (r2/19:07-postmortem pattern, same as the threearm/evalonly\
+    \ family).\nset -uo pipefail\nRSI=/mnt/songzijun/Capability_Evolution/RSI\nfor\
+    \ _try in 1 2 3 4 5; do\n  cp -f \"$RSI/scripts/entry_evalfill_alfworld_8gpu_20261201_r1.sh\"\
+    \ /tmp/_entry.sh 2>/dev/null\n  cp -f \"$RSI/scripts/_deps_alfworld_chain.sh\"\
+    \ /tmp/_deps_alf.sh 2>/dev/null\n  if cmp -s \"$RSI/scripts/entry_evalfill_alfworld_8gpu_20261201_r1.sh\"\
+    \ /tmp/_entry.sh \\\n     && bash -n /tmp/_entry.sh \\\n     && grep -qF \"evalfill\
+    \ END\" /tmp/_entry.sh \\\n     && grep -qF \"ALFWORLD_DEPS_OK\" /tmp/_deps_alf.sh;\
+    \ then break; fi\n  sleep 3\ndone\nmkdir -p /tmp/rsi_evalfill_scripts\ncp -f /tmp/_deps_alf.sh\
+    \ /tmp/rsi_evalfill_scripts/_deps_alfworld_chain.sh\nexport EVAL_MODEL=27b\nexport\
+    \ EVAL_HARNESS=minimal\nexport EVAL_SEEDS=\"42\"\nexport MASTER_PORT=29809\nexport\
+    \ TORCHRUN_MASTER_PORT=29809\nexec bash /tmp/_entry.sh"
+modelUri: ''
+juiceFsMountConfigs:
+- volume: songzijun
+  juiceFsCluster: bj9-cloudml
+  subPath: /
+  mountPath: /mnt/songzijun
+  readOnly: false
+queueId: '2334'
+priority: 5
+preemptible: false
+framework: pytorch
+resourceConfigs:
+- nodeRole: worker
+  nodeNumber: 1
+  perNodeResourceSpec:
+    resourcePriority: GUARANTEED_PUBLIC
+    resourceName: cloudml.ng1gm402-8-8.20-224
+    resourceNumber: 8
+  elastic: false
+  preemptible: false
+enableTensorboard: false
+enableMetrics: false
+retryConfig:
+  enableRetry: true
+  maxRetryTimes: 3
+  policySets:
+  - JobFailed
+diagOptions:
+- name: HangDetection
+  enable: false
+alertConfig:
+  enableAlert: true
+  alertItems:
+  - alertConditions:
+    - FAILED
+    alertLevel: P2
+    alertReceivers:
+      persons:
+      - songzijun

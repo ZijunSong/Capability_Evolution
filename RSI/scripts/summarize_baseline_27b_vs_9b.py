@@ -14,7 +14,10 @@ score = 每臂 500 题 mean task reward（官方口径）跨 seed mean±样本st
 """
 from __future__ import annotations
 
+import glob
 import json
+import os
+import re
 import statistics
 import sys
 
@@ -32,6 +35,28 @@ def load_rows(path: str) -> list[dict]:
         key = (r["harness"], r["seed"])
         seen[key] = r
     return [seen[k] for k in sorted(seen, key=lambda k: (k[0], k[1] or 0))]
+
+
+def load_rows_from_evals(eval_dir: str) -> list[dict]:
+    """20261128 fallback: icxb8 因 ProtocolViolation rc=1 提前退出，未写
+    baseline_summary.json（8 份原始 eval JSON 全部在盘且已独立复算验证）。
+    直接从原始产物复算行——不手工合成 summary 文件，保持 provenance 干净。"""
+    rows = []
+    for f in sorted(glob.glob(os.path.join(eval_dir, "eval_final_test_*.json"))):
+        base = os.path.basename(f)
+        d = json.load(open(f))
+        vals = [float(x["value"]) for x in d["result"]["records"]
+                if x["metric_name"] == "task_reward"]
+        harness = "bank" if "_bank_" in base else "minimal"
+        m = re.search(r"_(17|42|123|2024)_", base)
+        if not m or len(vals) != 500 or not d.get("ok"):
+            print(f"[warn] {base}: seed 解析失败 / n={len(vals)}!=500 / ok={d.get('ok')} — 跳过")
+            continue
+        rows.append({"harness": harness, "seed": int(m.group(1)),
+                     "score": sum(vals) / len(vals),
+                     "nonzero": sum(1 for v in vals if v > 0),
+                     "source_file": base})
+    return rows
 
 
 def arm_stats(rows: list[dict], harness: str) -> dict:
@@ -52,8 +77,16 @@ def main() -> int:
         try:
             rows = load_rows(path)
         except FileNotFoundError:
-            print(f"[skip] {label}: {path} 不存在（27B 可能未收官）")
-            continue
+            if "27B" in label:
+                rows = load_rows_from_evals(os.path.join(os.path.dirname(path), "eval"))
+                if not rows:
+                    print(f"[skip] {label}: summary 缺失且原始 eval JSON 不可复算")
+                    continue
+                print(f"[note] {label}: baseline_summary.json 缺失（icxb8 rc=1 提前退出）"
+                      f"— 从 {len(rows)} 份原始 eval JSON 复算")
+            else:
+                print(f"[skip] {label}: {path} 不存在")
+                continue
         z = arm_stats(rows, "minimal")
         b = arm_stats(rows, "bank")
         paired = {
