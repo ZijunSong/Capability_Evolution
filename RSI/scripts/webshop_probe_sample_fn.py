@@ -44,6 +44,18 @@ from pathlib import Path
 RSI_ROOT = Path(__file__).resolve().parent.parent
 _STATE: dict = {}
 
+# Soft-drift ledger: plain rebuilds that diverge from the recorded student
+# prompt (stateful residual hints not reproducible from a fresh-state dump
+# rebuild).  Reported by the entry's verdict block; NOT fatal — the recorded
+# ids are the sampling source, so drift only quantifies deployment-hint
+# frequency, never corrupts the probe.
+_PLAIN_REBUILD_DRIFT: list[dict] = []
+
+
+def plain_rebuild_drift() -> list[dict]:
+    """Return (a copy of) the plain-rebuild drift records collected so far."""
+    return list(_PLAIN_REBUILD_DRIFT)
+
 
 def _lazy():
     if _STATE:
@@ -135,21 +147,30 @@ def _rebuild_view(candidate: dict, *, guided: bool):
     if not guided:
         # Training's plain half: view + the STUDENT'S OWN rollout bank
         # (residual for B1) — decision_scoring._apply_bank_to_view with
-        # plain_bank; the identity check below is the same contract it
-        # enforces (student_prompt_hash / token-for-token).
+        # plain_bank.  The recorded student prompt IS the runtime truth the
+        # recorded action was sampled from, so the plain side samples from
+        # the recorded ids directly.  The from-dump rebuild is kept ONLY as
+        # a soft drift metric: residual's stateful before_model hints
+        # (loop_detector / error guidance) depend on component state built
+        # across the episode's EARLIER decisions — a fresh-state rebuild
+        # cannot reproduce those injections (formal probe v2 crash
+        # t-20261204052539-6o1nw: g02086#15 rebuilt 2103 vs recorded 2134;
+        # easy-task probe_dev/smoke never hit it because stateful hints
+        # rarely fire there).
+        recorded = list(candidate.get("student_prompt_token_ids") or [])
+        assert recorded, f"{tid}#{candidate['decision_index']}: no recorded student prompt ids"
         plain_view, _ = _apply_bank_to_view(
             view, st["residual"], int(candidate["decision_index"]),
             episode_id=f"probe-plain-{tid}-{candidate['decision_index']}",
         )
         prompt = st["context_policy"].render(plain_view)
         ids = list(st["policy"].encode(prompt))
-        recorded = list(candidate.get("student_prompt_token_ids") or [])
-        if recorded and ids != recorded:
-            raise AssertionError(
-                f"plain render mismatch for {tid}#{candidate['decision_index']}: "
-                f"{len(ids)} rebuilt vs {len(recorded)} recorded"
+        if ids != recorded:
+            _PLAIN_REBUILD_DRIFT.append(
+                {"task_id": tid, "decision_index": int(candidate["decision_index"]),
+                 "rebuilt_len": len(ids), "recorded_len": len(recorded)}
             )
-        return prompt, ids
+        return prompt, recorded
 
     # Training's guided half (decision_scoring:266): the OVERLAY bank on the
     # RAW decision-pre view — NOT residual+overlay.  The pair difference is

@@ -339,6 +339,14 @@ for row in r.get("rows", []):
         except Exception:
             _bad[f"{side}_error"] += 1
 print("bad_reason_breakdown:", json.dumps(dict(_bad), ensure_ascii=False))
+# Plain-rebuild drift (probe v2 formal crash t-6o1nw fix): stateful residual
+# hints are not reproducible from a fresh-state dump rebuild; the plain side
+# now samples the RECORDED student prompt ids and the rebuild divergence is
+# reported as a deployment-hint frequency metric.
+import webshop_probe_sample_fn as _wsf
+_drift = _wsf.plain_rebuild_drift()
+print(f"plain_rebuild_drift: {len(_drift)}/{len(r.get('rows', []))} candidates"
+      + (f" e.g. {_drift[:3]}" if _drift else " (identity held everywhere)"))
 PY
   ls -la "$WEBSHOP_PROBEV2_OUT_ROOT"
   echo "PROBE V2 COMPLETE: $WEBSHOP_PROBEV2_OUT_ROOT/probe_report.json"
