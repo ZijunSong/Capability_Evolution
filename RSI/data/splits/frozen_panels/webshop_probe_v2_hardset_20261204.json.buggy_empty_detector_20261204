@@ -1,0 +1,17 @@
+{
+  "schema": "webshop_probe_v2_hardset_v1",
+  "purpose": "probe v2 finish-prone hard-task set (pre-registered doc iteration 9)",
+  "scout_tasks_digest": "406a182fe33f5d6af5aeafcc31f5d8e7c669ac1f77250e1ba53c1cc3222c683a",
+  "scout_bank_digest": "1beba6d6d709b9b5f6918923d151604cf5c997709a4ce63f5dd49dda9e4f6130",
+  "scout_manifest_digest": "f9f08bad58b2e95682f590c3eb5b83aec7f99d384cd77f856f9991db4f2d4e6a",
+  "scout_seed": 42,
+  "stats": {
+    "episodes": 64,
+    "purchased": 64,
+    "ended_by_finish": 0,
+    "budget_ended_unpurchased": 0,
+    "avg_decisions": 8.39
+  },
+  "hard_task_ids": [],
+  "budget_ended_task_ids": []
+}

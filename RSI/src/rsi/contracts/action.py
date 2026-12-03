@@ -68,6 +68,41 @@ def _strip_wrappers(text: str) -> str:
     return out
 
 
+def has_unclosed_outer_object(text: str) -> bool:
+    """True when the first ``{`` opens an object that never closes by the end
+    of the text (string-aware depth scan).
+
+    ``extract_json_object`` legitimately returns a balanced *inner* object of
+    a still-open outer object (e.g. ``{"query": ...}`` inside an unfinished
+    ``{"type": "tool_call", "arguments": {...}``) — correct for parse recovery
+    after prose, but catastrophically wrong as a *generation-completeness*
+    signal: stopping there truncates the outer object mid-flight and the
+    resulting proposal parses to the inner dict ("unknown action type None").
+    This check is the completeness guard for the generation stopper.
+    """
+    depth = 0
+    in_str = False
+    esc = False
+    started = False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+            started = True
+        elif ch == "}":
+            depth -= 1
+    return started and depth > 0
+
+
 def extract_json_object(text: str) -> dict:
     """Find the single action JSON object inside model output.
 

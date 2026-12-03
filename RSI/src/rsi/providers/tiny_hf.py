@@ -180,14 +180,26 @@ def generation_complete(text: str) -> bool:
     inner brace close (e.g. ``"arguments": {...}``), producing unparseable
     actions.  Complete-parse is the correct terminator for the one-JSON-object
     action/patch protocol.
+
+    WebShop census post-mortem (2026-12-04): complete-parse alone still
+    truncates *pretty-printed* JSON — ``extract_json_object`` succeeds on the
+    balanced INNER object (``"arguments": {...}``) while the outer object is
+    still open, so generation stops mid-object and the proposal later parses
+    to the inner dict ("unknown action type None"; 19/34 guided + 18/34 plain
+    v1-probe proposals were this artifact, invalidating the four-count as a
+    capability signal).  ``has_unclosed_outer_object`` is the guard: if the
+    first ``{`` never closes, the object is still being written — keep
+    generating.
     """
-    from rsi.contracts.action import extract_json_object
+    from rsi.contracts.action import extract_json_object, has_unclosed_outer_object
 
     s = text.strip()
     if not s:
         return False
     if s.endswith("```") and s.count("```") >= 2:
         return True
+    if has_unclosed_outer_object(s):
+        return False
     try:
         extract_json_object(s)
         return True

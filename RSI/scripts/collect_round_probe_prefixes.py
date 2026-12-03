@@ -133,10 +133,33 @@ def main() -> int:
                     if getattr(_ev, "action", None) is not None:
                         _last_action = _ev.action
                         break
+                # Truth recovery (2026-12-04 census post-mortem, doc iteration
+                # 16): ``final_artifact`` is ALWAYS a non-None ArtifactRef —
+                # webshop_env.final_artifact() writes the scorer record and
+                # returns a ref unconditionally — so ``is not None`` meant
+                # every episode was labelled purchased and every finish
+                # ending was hidden.  ``bought`` in the official
+                # final_artifact.json is the only authoritative purchase
+                # signal (env done fired = official click[buy now]); a Finish
+                # ending never lands in the official ``actions`` list (the
+                # Finish path returns before _actions.append), so the executed
+                # Finish action on the trace is the ending signal.
+                _purchased = False
+                _artifact_missing = False
+                _artifact_path = getattr(result.final_artifact, "path", None)
+                if _artifact_path:
+                    try:
+                        with open(_artifact_path, encoding="utf-8") as _af:
+                            _purchased = bool(json.load(_af).get("bought"))
+                    except Exception:
+                        _artifact_missing = True
+                else:
+                    _artifact_missing = True
                 sum_fh.write(json.dumps({
                     "task_id": tid,
-                    "purchased": result.final_artifact is not None,
-                    "ended_by_finish": isinstance(_last_action, _Finish) and result.final_artifact is None,
+                    "purchased": _purchased,
+                    "ended_by_finish": isinstance(_last_action, _Finish),
+                    "artifact_truth_missing": _artifact_missing,
                     "n_decisions": len(result.trace.decisions),
                     "seconds": round(time.time() - t0, 1),
                     "shard": args.shard,
@@ -178,7 +201,8 @@ def main() -> int:
                 n_records += 1
             print(
                 f"[collect] {tid}: {len(result.trace.decisions)} decisions "
-                f"({time.time() - t0:.1f}s, purchased={result.final_artifact is not None})",
+                f"({time.time() - t0:.1f}s, purchased={_purchased})"
+                + (" ARTIFACT_TRUTH_MISSING" if _artifact_missing else ""),
                 flush=True,
             )
     if sum_fh is not None:

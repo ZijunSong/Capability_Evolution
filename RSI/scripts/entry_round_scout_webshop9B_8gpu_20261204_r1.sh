@@ -276,9 +276,10 @@ assert len(seen) == len(expected), f"unexpected extra summaries: {len(seen)} vs 
 n_eps = len(rows)
 n_purchased = sum(1 for r in rows if r["purchased"])
 n_finish = sum(1 for r in rows if r["ended_by_finish"])
-n_budget = n_eps - n_purchased - n_finish
+n_other = n_eps - n_purchased - n_finish
+n_truth_missing = sum(1 for r in rows if r.get("artifact_truth_missing"))
 hard = sorted(r["task_id"] for r in rows if r["ended_by_finish"])
-budget_ended = sorted(r["task_id"] for r in rows if not r["purchased"] and not r["ended_by_finish"])
+other_unpurchased = sorted(r["task_id"] for r in rows if not r["purchased"] and not r["ended_by_finish"])
 avg_dec = round(sum(r["n_decisions"] for r in rows) / max(n_eps, 1), 2)
 
 # provenance from the shard prefix records themselves
@@ -291,30 +292,36 @@ if _pref:
         bank_digest, manifest_digest = rec.get("bank_digest"), rec.get("manifest_digest")
 
 payload = {
-    "schema": "webshop_probe_v2_hardset_v1",
-    "purpose": "probe v2 finish-prone hard-task set (pre-registered doc iteration 9)",
+    # schema v2 (doc iteration 16): summary rows are truth-based (collector
+    # reads bought from the official final_artifact.json; ended_by_finish =
+    # executed Finish on the trace) — the v1 detector was doubly blind.
+    "schema": "webshop_probe_v2_hardset_v2",
+    "purpose": "probe v2 finish-prone hard-task set (pre-registered doc iteration 9; truth-based detection doc iteration 16)",
     "scout_tasks_digest": tasks_payload["digest"],
     "scout_bank_digest": bank_digest,
     "scout_manifest_digest": manifest_digest,
     "scout_seed": 42,
     "stats": {
         "episodes": n_eps,
-        "purchased": n_purchased,
-        "ended_by_finish": n_finish,
-        "budget_ended_unpurchased": n_budget,
+        "purchased_truth": n_purchased,
+        "finish_ended": n_finish,
+        "other_unpurchased": n_other,
+        "artifact_truth_missing": n_truth_missing,
         "avg_decisions": avg_dec,
     },
     # PRIMARY set for v2 collection: minimal bank ended the episode by a Finish
     # action without a purchase = finish-prone hard tasks (W1's behavior pool).
     "hard_task_ids": hard,
-    "budget_ended_task_ids": budget_ended,
+    "finish_ended_task_ids": hard,
+    "other_unpurchased_task_ids": other_unpurchased,
 }
+assert n_truth_missing == 0, f"FATAL: {n_truth_missing} episodes could not read artifact truth"
 json.dump(payload, open(hardset_path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 json.dump(rows, open(f"{out_root}/scout_summary.jsonl", "w", encoding="utf-8"),
           ensure_ascii=False)
-print(f"  scout: episodes={n_eps} purchased={n_purchased} ended_by_finish={n_finish} budget_ended={n_budget} avg_decisions={avg_dec}")
+print(f"  scout: episodes={n_eps} purchased={n_purchased} ended_by_finish={n_finish} other_unpurchased={n_other} avg_decisions={avg_dec}")
 print(f"  hard set (ended_by_finish, PRIMARY for v2): {len(hard)} tasks")
-print(f"  budget-ended (recorded, secondary): {len(budget_ended)} tasks")
+print(f"  other unpurchased (recorded, secondary): {len(other_unpurchased)} tasks")
 print(f"  hardset frozen: {hardset_path}")
 PY
   ls -la "$WEBSHOP_SCOUT_OUT_ROOT"

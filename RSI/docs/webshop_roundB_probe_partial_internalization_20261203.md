@@ -136,7 +136,7 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 
 **formal 探针 t-20261203234404-5y6ut succeed（1935 秒）**：32 题采集 290 决策点（288 trigger + 2 对照，全部如实）；选中 32 trigger + 2 对照覆盖 32 题；**counts good_plain=16 / good_guided=15 / bad_to_good=7 / good_to_bad=8 → selection_hint_ok=False**（预登记规则 bad_to_good ≥ good_to_bad+2 未满足）。
 
-**逐行解剖（判读的关键）**：15 个翻转**全部是格式翻转，零语义翻转**——8 个 good_to_bad 的 guided 提议全部是合法 JSON 字典 `{"type":"tool_call","name":"search",...}`（内容就是继续动作，只是 parse_action 只认 `search[...]` 字符串形式）；7 个 bad_to_good 的 plain 侧也全是 unparseable。**没有任何 finish 提议参与任何翻转**。
+**逐行解剖（判读的关键）**：15 个翻转**全部是格式翻转，零语义翻转**——8 个 good_to_bad 的 guided 提议全部是合法 JSON 字典 `{"type":"tool_call","name":"search",...}`（内容就是继续动作，只是 parse_action 只认 `search[...]` 字符串形式）；7 个 bad_to_good 的 plain 侧也全是 unparseable。**没有任何 finish 提议参与任何翻转**。（**迭代 16 更正**：机制归因错误——parse_action 本就接受 JSON 字典；这些 bad 全是 stopper 提前截断的 pretty-printed JSON 伪影，见迭代 16 ⑤。）
 
 **根因（测量设计缺口）**：提示注入后模型更容易改用 JSON 字典形式输出（格式扰动），而更重要的是——采集的 32 题 probe_dev episode 在 residual harness 下 **32/32 全部购买成功**（均值 9.1 决策），290 个决策点里 **0 个 finish 提议**。champion 的 311 次拦截/minimal 的 332 次未购买收尾发生在**更难的任务**上；probe_dev 均匀冻结面板采到的都是"容易买"的任务，**触发态（会提议 finish 的状态）根本不在样本里**——四元计数实际测的是提示的格式稳定性，不是能力语义。
 
@@ -167,7 +167,7 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - 提交链：be26638（scout 五件套）→ 4a68c85（MERGE 范围修复+迭代 10）→ e759dd3（argparse 修复+迭代 11）。
 - **formal 发车**：64 题 × 8 分片（每分片 8 题，minimal bank，seed 42）。车号 **t-20261204011458-h9fjc**（rsi-roundb-scout-webshop9b-8gpu-20261204-r1，01:14 建）。预期：minimal 66% 未购买收尾先验 → 难集 ~40 题；产出 `webshop_probe_v2_hardset_20261204.json` 后按预登记规则决定 v2 探针车。
 
-### 迭代 13（2026-12-04 凌晨，formal scout 结果与先验剧烈矛盾——weight_dev 无 W1 行为池；口径取证后 v2 池重登记到 harness_select 全量普查）
+### 迭代 13（2026-12-04 凌晨，formal scout 结果与先验剧烈矛盾——weight_dev 无 W1 行为池；口径取证后 v2 池重登记到 harness_select 全量普查）（**标题结论被迭代 16 全盘更正：W1 行为池一直存在，"剧烈矛盾"是检测链 bug 而非分布事实；池迁 harness_select 的决定与普查执行仍然有效且必要——2181 题全量普查给出的 1439 题难集正是 v2 的输入**）
 
 **formal scout t-20261204011458-h9fjc succeed（931 秒）：64/64 全部购买成功，ended_by_finish=0，budget_ended=0，537 个决策点零 finish 执行**。与先验（minimal 在 final_test 340/500 未购买收尾，seed 17）剧烈矛盾。
 
@@ -176,7 +176,7 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 2. **同 bank 同模型**：评测 minimal 臂 bank_digest=1beba6d6…=banks/empty，模型同为 Qwen3.5-9B。
 3. **scout 侧数据形态健康**：64 题决策数 3…29（中位 7，均值 8.39），与评测侧 minimal 未购买局决策分布（均值 8.8）同形——不是预算或循环差异。
 
-**结论：唯一活假设=任务分布**——W1 行为（未购买提前 finish）在 weight_dev 上不存在（64 minimal + 此前 32 residual episodes、合计 827 决策点零 finish），它住在别的池里。
+**结论：唯一活假设=任务分布**——W1 行为（未购买提前 finish）在 weight_dev 上不存在（64 minimal + 此前 32 residual episodes、合计 827 决策点零 finish），它住在别的池里。（**迭代 16 全盘更正**：此结论是 collector 检测链 bug 的伪像——purchased 恒真、finish 收尾不可见。真相重判：64 局=25 购买+**39 局以可解析 JSON 字典 finish 提议收尾（60.9%）**，W1 触发态在 weight_dev 同样大量存在；"827 决策点零 finish 执行"部分仍然成立（residual 32 局全购买是易任务真象），但"weight_dev 无 W1 行为池"不成立。）
 
 **行为池定位**：E1（runs/e1_webshop_9b_trace_r11 evolve_result.json）fitness 诊断的 failure_categories kind="finish" 各代计数 7,1,2,1,1,1、5 个唯一任务（g00821/g02742/g05013/g05234/g07863）——**全部属于 harness_select role，无一在 weight_dev**。split role 两两不相交已核实（harness_select ∩ final_test/weight_dev/work_train 全 =0），final_test 500 与 weight_dev 2153 也互斥。
 
@@ -199,5 +199,34 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - **formal 普查发车**：车号 **t-20261204020324-fkgtu**（rsi-roundb-scout-hsel-webshop9b-8gpu-20261204-r1，02:03 建，2181 题 / 8 分片 273×5+272×3，watcher 带 30 分钟心跳）。
 - **v2 探针栈预建**（等普查落盘后发车）：`entry_round_probev2_webshop9B_8gpu_20261204_r1.sh` + submit——四阶段（prepare → 8 分片 residual 前缀采集 → MERGE+finish 提议普查 → cmd_probe 四元 32/16/8 规则逐字不变）。硬集 provenance 链断言（hardset.scout_tasks_digest=3ead8674、scout_bank_digest=1beba6d6）在 GPU 工作前 fail-fast；smoke 根隔离 probe_v2_smoke/。collector 补 `hard_task_ids` 键支持（hardset 文件直读）+ 三条 parse 路径本机实测（合成 hardset 分片切片 ✓、residual digest eba4106e ✓）。
 - 提交链：092ca2e（--env 军规）→ 本迭代（v2 栈）。
+- **（迭代 16 更正）**：本迭代预建的 v2 栈里有两处真空判据——MERGE 普查读 `executed_action_text`（持久化记录里恒为 None，判读恒 0）；硬集冻结按 collector 的 purchased/ended_by_finish 字段（见迭代 16 的检测链 bug）。两者已在迭代 16 修复后才发车。
+
+### 迭代 16（2026-12-04 早晨，检测链 bug 全链翻案：census 真相 = 1439/2181（66%）finish 提议收尾；W1 行为池巨大存在；stopper 截断 bug 修复）
+
+**一句话：迭代 13 的"内部池无 W1 行为"结论是检测 bug 的伪像，全部推翻重判——W1 触发态在所有已测池上大量存在，v2 探针资格以 90 倍余量满足。**
+
+**① 检测 bug（一切的源头）**：`webshop_env.final_artifact()`（webshop_env.py:524）**无条件**写 scorer 记录并返回 ArtifactRef——无论是否购买。于是 collector summary 的 `purchased = result.final_artifact is not None` 恒真、`ended_by_finish = Finish and final_artifact is None` 恒假。64 局 wdev scout（64/64 "购买"）、2181 局 hsel census（2181/2181 "购买"）、v1 探针 32 局的 purchased 字段全部无效；两份硬集冻结产物被冻成空集。
+
+**② 官方 actions 列表的盲区（我自己的第二重坑）**：恢复真相时用 `actions[-1].startswith("finish")` 判 finish 收尾得 0——也是错的。`Finish` 动作在 webshop_env.py:334-344 直接 return done=True，**先于** `self._actions.append(official)`，所以 finish 收尾的局在官方 actions 里末元素永远是普通动作。"finish_ended=0、budget_ended=1470" 的第二版判读同样无效。
+
+**③ 终局机制判定（三证据合围）**：未购买局中位只有 5 步官方动作、最多 26——远不到 30 步上限；census summary 的 seconds 分布 p50=17s/max=145s——毫无墙钟钉死特征（预算截断假设死亡）；唯一剩余机制=运行时 Finish 收尾。**本地解码 census 全部 18603 个决策点的采样 token + parse_action 判型**：**1439/2181（66.0%）局以可解析的 JSON 字典 finish 提议收尾**（每局恰 1 个 finish 提议=minimal 无 veto，首次提议即终局），705 购买，29 局末决策为普通 tool_call、8 局末决策不可解析。wdev scout 64 局同法重判：25 购买 + **39 finish 收尾（60.9%）**。与 final_test minimal 340/500（68%）未购买的先验终于对齐——那个 66-68% 从头到尾都是真的。
+
+**④ 原生输出格式发现（判读口径纠偏）**：模型动作输出**全部是 JSON 字典形式**（`{"type": "finish"/"tool_call", ...}`），字符串形式 `finish`/`search[...]` 在 18603 个决策点里出现 0 次；`parse_action` 原生接受两种字典形式（contracts/action.py:144-169，含 finish.answer 的 null/"null" 宽容）。我第一版全量解码脚本用 `startswith("finish")` 又得 0——同一盲区第三重踩踏，改为 parse_action→Finish isinstance 才判对。
+
+**⑤ v1 探针四元计数翻案（截断噪声，非语义）**：bad 提议（19 guided+18 plain）全是 **pretty-printed 多行 JSON 被截断**——`extract_json_object` 的"从每个 `{` 找平衡区域"候选逻辑在**外层对象未闭合时返回内层 arguments 对象**，这同时毒害两端：stopper `generation_complete` 在内层闭合处提前停（生成截断）+ parse 时返回内层 dict（`unknown action type None`）。census 全量影响：**3969/18603（21.3%）决策点是截断伪影**。迭代 9 的机制归因（"parse_action 只认字符串形式"）错误，予以更正——四元翻转全部是此 bug 的采样噪声，v1 数字不作为任何能力证据。
+
+**⑥ 修复（全部落地并验证）**：
+1. `contracts/action.py` 新增 `has_unclosed_outer_object`（字符串感知深度扫描）；`providers/tiny_hf.generation_complete` 加守卫——外层对象未闭合不停。新单测 `tests/unit/test_generation_stopper.py` 6 用例（含 census 截断原例回归）；全套件 **254 passed**。parse_action 语义不动（截断产物仍应报错）。
+2. collector summary 改真相判据：purchased 读 final_artifact.json 的 `bought` 字段、ended_by_finish=末事件 action 是 Finish、新增 `artifact_truth_missing` 旗标。
+3. v2 入口 MERGE 普查改解码判据（废字段 executed_action_text 弃用），分析 schema 升 v2（含 unparseable/episodes_with_finish_proposal）；终判读块加 **bad 原因分解**（finish vs unparseable，规则逐字不动、噪声如实分列）。
+4. 两份硬集从真相重冻结（schema v2，带完整 provenance：census 车号、判据脚本、bug 说明）：**hsel hard=1439（66.0%）**、wdev 39（60.9%，分布记录）；旧空集归档为 `*.buggy_empty_detector_20261204` 不删除。v2 入口门升 v2 断言（hard_task_ids==finish_ended_task_ids 一致性校验）。
+
+**⑦ v2 资格判定（预登记规则对照）**：迭代 13 预登记"若 harness_select 上 residual 仍几乎不提议 finish → W1 如实否决"——真相是 minimal 在 hsel 上 66% 局提议 finish；v2 前缀池=1439 局的 finish-prone 触发态，资格条件（≥16 触发态）以 90 倍余量满足。**v2 探针车（烟测先行）随即发车**；B1 训练调度是否重冻结，等 v2 探针给出 residual 侧 finish 率后再按预登记原则公开决定（work_train 池的 finish 率未测，是调度决定的输入之一）。
+
+**⑧ 新军规**：
+- **恒真/恒假检测链必须对照 env adapter 源码验证**——`final_artifact is not None` 恒真这类检测，smoke 数据"全 8 题购买"恰好掩盖；formal 2181/2181 百分之百均匀结果与 66% 先验剧烈矛盾时应立即怀疑检测链而非急着改池。
+- **官方 artifact 的 actions 列表不含 Finish**（Finish 不进 `_actions`）——从官方文件判读收尾机制必须解码运行时采样 token 或查事件 trace，不能看官方 actions 末元素。
+- **判 finish 提议的唯一判据=parse_action→Finish isinstance**；字符串 startswith 在 JSON 字典原生格式下恒 0（本线三重踩踏：collector 恒假、真相恢复判据、全量解码脚本）。
+- 修复记录：stopper 截断修复落地于 census 之后（census 数据在旧 stopper 下采集，已在 provenance 注明；硬集判据用的是已正确解析的收尾决策，不受影响）。
 
 （后续迭代按时间追加）

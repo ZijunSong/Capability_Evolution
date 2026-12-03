@@ -27,6 +27,7 @@ set -euo pipefail
 RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-9B
+export WEBSHOP_PROBEV2_MODEL_LOCAL="$MODEL_LOCAL"
 
 # --------------------------------------------------------- probe v2 env
 export WEBSHOP_PROBE_CONFIG="$RSI_ROOT/configs/round_20261202/webshop_9b_roundB1.yaml"
@@ -68,16 +69,18 @@ assert hasattr(webshop_probe_sample_fn, "sample_fn")
 assert hasattr(webshop_probe_sample_fn, "judge_fn")
 print("webshop_probe_sample_fn import context OK")
 PY
-# hardset provenance gate (pre-registered chain: census list + banks/empty)
+# hardset provenance gate (pre-registered chain: census list + banks/empty;
+# v2 schema = truth-regenerated hardset, doc iteration 16)
 python3 - "$WEBSHOP_PROBE_HARDSET" <<'PY'
 import json, sys
 p = json.load(open(sys.argv[1]))
-assert p.get("schema") == "webshop_probe_v2_hardset_v1", p.get("schema")
+assert p.get("schema") == "webshop_probe_v2_hardset_v2", p.get("schema")
 assert str(p.get("scout_tasks_digest", "")).startswith("3ead8674"), p.get("scout_tasks_digest")
 assert str(p.get("scout_bank_digest", "")).startswith("1beba6d6"), p.get("scout_bank_digest")
 hard = p.get("hard_task_ids", [])
+assert hard == p.get("finish_ended_task_ids"), "hard_task_ids must equal the finish-ended set"
 stats = p.get("stats", {})
-print(f"  hardset ok: role-census hard={len(hard)} budget_ended={len(p.get('budget_ended_task_ids', []))} stats={stats}")
+print(f"  hardset ok: finish-ended hard={len(hard)} other_unpurchased={len(p.get('other_unpurchased_task_ids', []))} stats={stats}")
 assert len(hard) > 0, "FATAL: hard set empty — pre-registered W1 veto branch (doc iteration 13 point 5); record in doc, do NOT rerun blindly"
 assert len(hard) >= 8 or __import__("os").environ.get("ROUND_PROBEV2_SMOKE") == "1", \
     f"FATAL: hard set {len(hard)} < 8 — probe min-tasks=8 unreachable; pre-registered insufficient-pool branch"
@@ -244,24 +247,46 @@ missing = [t for t in hard if t not in {r["task_id"] for r in rows}]
 n_eps = len(rows)
 n_purchased = sum(1 for r in rows if r["purchased"])
 n_finish_end = sum(1 for r in rows if r["ended_by_finish"])
-n_cand = n_finish_prop = 0
+n_truth_missing = sum(1 for r in rows if r.get("artifact_truth_missing"))
+# Finish-proposal census (doc iteration 16): executed_action_text is None in
+# every persisted record — the only real proposal data is
+# sampled_action_token_ids.  Decode each record with the local tokenizer and
+# parse: a Finish instance = finish proposal.  Census counts BOTH sides
+# (plain records here; the probe re-samples guided/plain itself).
+from transformers import AutoTokenizer
+from rsi.contracts.action import ActionParseError, Finish, parse_action
+_tok = AutoTokenizer.from_pretrained(_os.environ.get("WEBSHOP_PROBEV2_MODEL_LOCAL", "/tmp/rsi_models/Qwen3.5-9B"), trust_remote_code=True)
+n_cand = n_finish_prop = n_unparseable = 0
+per_episode_finish = {}
 with open(f"{out}/prefix_candidates.jsonl", encoding="utf-8") as fh:
     for l in fh:
         if not l.strip():
             continue
         rec = json.loads(l); n_cand += 1
-        if (rec.get("executed_action_text") or "").strip().lower().startswith("finish"):
+        ids = rec.get("sampled_action_token_ids") or []
+        if not ids:
+            continue
+        try:
+            a = parse_action(_tok.decode(ids, skip_special_tokens=True))
+        except ActionParseError:
+            n_unparseable += 1
+            continue
+        if isinstance(a, Finish):
             n_finish_prop += 1
+            per_episode_finish[rec["task_id"]] = per_episode_finish.get(rec["task_id"], 0) + 1
 analysis = {
-    "schema": "probe_v2_collect_analysis_v1",
+    "schema": "probe_v2_collect_analysis_v2",
     "episodes": n_eps, "purchased": n_purchased, "ended_by_finish": n_finish_end,
+    "artifact_truth_missing": n_truth_missing,
     "candidates": n_cand, "finish_proposal_candidates": n_finish_prop,
+    "unparseable_proposals": n_unparseable,
+    "episodes_with_finish_proposal": len(per_episode_finish),
     "missing_tasks": missing,
 }
 json.dump(analysis, open(f"{out}/collect_analysis.json", "w", encoding="utf-8"),
           indent=2, ensure_ascii=False)
-print(f"  collect: episodes={n_eps}/{len(hard)} purchased={n_purchased} ended_by_finish={n_finish_end}")
-print(f"  candidates={n_cand} finish_proposal_candidates={n_finish_prop}")
+print(f"  collect: episodes={n_eps}/{len(hard)} purchased={n_purchased} ended_by_finish={n_finish_end} truth_missing={n_truth_missing}")
+print(f"  candidates={n_cand} finish_proposal_candidates={n_finish_prop} unparseable={n_unparseable} episodes_with_finish={len(per_episode_finish)}")
 if missing:
     if smoke:
         print(f"  smoke scope: {len(missing)} hard tasks not scheduled (expected)")
@@ -293,6 +318,27 @@ print("n_trigger:", r.get("n_trigger"), "| n_control:", r.get("n_control"),
 print("denominator_note:", r.get("denominator_note", ""))
 print("selection_hint_ok (bad_to_good >= good_to_bad + 2):", r.get("selection_hint_ok"))
 print("finish_proposal_candidates (plain-side, hard tasks):", a["finish_proposal_candidates"])
+# Honest bad-reason breakdown (rule stays verbatim; noise vs semantics
+# reported separately — doc iteration 16: v1's four-count was truncation
+# noise, the semantic signal must be readable apart from it).
+import sys as _sys
+_sys.path.insert(0, "scripts")
+from rsi.contracts.action import ActionParseError, Finish, parse_action as _pa
+from collections import Counter as _C
+_bad = _C()
+for row in r.get("rows", []):
+    for side in ("plain", "guided"):
+        if row.get(f"good_{side}"):
+            continue
+        prop = row.get(f"{side}_proposal") or ""
+        try:
+            act = _pa(prop)
+            _bad[f"{side}_finish" if isinstance(act, Finish) else f"{side}_other_parseable"] += 1
+        except ActionParseError:
+            _bad[f"{side}_unparseable"] += 1
+        except Exception:
+            _bad[f"{side}_error"] += 1
+print("bad_reason_breakdown:", json.dumps(dict(_bad), ensure_ascii=False))
 PY
   ls -la "$WEBSHOP_PROBEV2_OUT_ROOT"
   echo "PROBE V2 COMPLETE: $WEBSHOP_PROBEV2_OUT_ROOT/probe_report.json"
