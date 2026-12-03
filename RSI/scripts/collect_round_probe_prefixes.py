@@ -39,9 +39,17 @@ def main() -> int:
     ap.add_argument("--bank", required=True, help="residual bank dir (student rollout view)")
     ap.add_argument("--panel", required=True, help="frozen round panels JSON")
     ap.add_argument("--panel-name", default="probe_dev")
+    ap.add_argument("--tasks-json", default="",
+                    help="explicit task list (bare [ids] or {\"task_ids\": [...]}) — overrides --panel/--panel-name; "
+                         "with --n-shards the list is sliced deterministically for multi-process sharding")
+    ap.add_argument("--shard", type=int, default=0)
+    ap.add_argument("--n-shards", type=int, default=1)
+    ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-episodes", type=int, default=32)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--summary-out", default="",
+                    help="optional per-episode ending jsonl (task_id, purchased, ended_by_finish, n_decisions, seconds)")
     ap.add_argument("--seed-namespace", default="roundb-webshop-probe")
     args = ap.parse_args()
 
@@ -50,17 +58,29 @@ def main() -> int:
     budgets, sampling, context_policy = parts.budgets, parts.sampling, parts.context_policy
 
     bank = load_bank_ref(args.bank)
-    print(f"residual bank digest: {bank.bank_digest[:16]} components={[c.manifest.id for c in bank.components]}")
+    print(f"bank digest: {bank.bank_digest[:16]} components={[c.manifest.id for c in bank.components]}")
 
-    panels = json.loads(Path(args.panel).read_text(encoding="utf-8"))
-    panel = panels["panels"].get(args.panel_name)
-    if not panel:
-        raise SystemExit(f"FATAL: panel {args.panel_name!r} missing from {args.panel}")
-    task_ids = list(panel["task_ids"])[: args.max_episodes]
-    print(f"panel {args.panel_name}: {len(panel['task_ids'])} tasks, using {len(task_ids)}")
+    if args.tasks_json:
+        raw = json.loads(Path(args.tasks_json).read_text(encoding="utf-8"))
+        ids = raw["task_ids"] if isinstance(raw, dict) else raw
+        all_ids = [str(t) for t in ids]
+        if args.n_shards > 1:
+            if args.shard < 0 or args.shard >= args.n_shards:
+                raise SystemExit(f"FATAL: --shard {args.shard} outside [0,{args.n_shards})")
+            all_ids = all_ids[args.shard :: args.n_shards]
+            print(f"shard {args.shard}/{args.n_shards}: {len(all_ids)} tasks")
+        task_ids = all_ids[: args.max_episodes]
+        print(f"explicit task list: {len(all_ids)} tasks, using {len(task_ids)}")
+    else:
+        panels = json.loads(Path(args.panel).read_text(encoding="utf-8"))
+        panel = panels["panels"].get(args.panel_name)
+        if not panel:
+            raise SystemExit(f"FATAL: panel {args.panel_name!r} missing from {args.panel}")
+        task_ids = list(panel["task_ids"])[: args.max_episodes]
+        print(f"panel {args.panel_name}: {len(panel['task_ids'])} tasks, using {len(task_ids)}")
 
     domain = "webshop"
-    device = "cuda:0"
+    device = args.device
     policy = build_policy(cfg, device=device)
     print("policy ready", flush=True)
 
@@ -77,6 +97,7 @@ def main() -> int:
     n_legacy = 0
     n_finish_sampled = 0
     n_episodes_done = 0
+    sum_fh = Path(args.summary_out).open("w", encoding="utf-8") if args.summary_out else None
     with out.open("w", encoding="utf-8") as fh:
         for tid in task_ids:
             task = provider.materialize_task_id(tid)
@@ -98,6 +119,23 @@ def main() -> int:
                 env.close()
             n_episodes_done += 1
             events = result.trace.events
+            if sum_fh is not None:
+                from rsi.contracts.action import Finish as _Finish
+
+                _last_action = None
+                for _ev in reversed(events):
+                    if getattr(_ev, "action", None) is not None:
+                        _last_action = _ev.action
+                        break
+                sum_fh.write(json.dumps({
+                    "task_id": tid,
+                    "purchased": result.final_artifact is not None,
+                    "ended_by_finish": isinstance(_last_action, _Finish) and result.final_artifact is None,
+                    "n_decisions": len(result.trace.decisions),
+                    "seconds": round(time.time() - t0, 1),
+                    "shard": args.shard,
+                }, ensure_ascii=False) + "\n")
+                sum_fh.flush()
             for di, dec in enumerate(result.trace.decisions):
                 end = int(getattr(dec, "public_event_end", -1))
                 if end < 0:
@@ -137,6 +175,12 @@ def main() -> int:
                 f"({time.time() - t0:.1f}s, purchased={result.final_artifact is not None})",
                 flush=True,
             )
+    if sum_fh is not None:
+        sum_fh.close()
+        _rows = [json.loads(l) for l in Path(args.summary_out).read_text(encoding="utf-8").splitlines() if l.strip()]
+        _p = sum(1 for r in _rows if r["purchased"])
+        _f = sum(1 for r in _rows if r["ended_by_finish"])
+        print(f"summary: episodes={len(_rows)} purchased={_p} ended_by_finish={_f} -> {args.summary_out}")
     print(
         json.dumps(
             {
