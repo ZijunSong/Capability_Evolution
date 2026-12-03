@@ -138,12 +138,71 @@ def _build_assignments(
 _role_tasks_cache: dict[tuple[str, str, Any], tuple] = {}
 
 
+def _worker_stall_minutes() -> float:
+    """Worker stall-watchdog threshold in minutes (0 disables the watchdog).
+
+    Sized for 2026-12-03 dk53w/xiofa postmortem: healthy inter-assignment gaps
+    are seconds (one episode ≈ 20-240s); a 30min silent gap can only be a
+    wedge (provider load / env build / policy build / a stuck episode).
+    """
+    return float(os.environ.get("RSI_PANEL_WORKER_STALL_MINUTES") or 30)
+
+
+def _payload_timeout_minutes() -> float:
+    """Master-side per-payload (per-worker-batch) wall budget in minutes."""
+    return float(os.environ.get("RSI_PANEL_PAYLOAD_TIMEOUT_MINUTES") or 480)
+
+
 def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     gpu_id = payload["gpu_id"]
     if gpu_id is not None:
         # Before any lazy torch import: the child sees exactly one device.
         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+    # Worker-level stall watchdog (2026-12-03 dk53w/xiofa postmortem): the
+    # per-episode watchdog in MinimalLoop.run_episode covers only episode
+    # execution, but both round-A formals froze BETWEEN episodes — in the
+    # unwatched provider-load / env-build / policy-build gaps (last log lines
+    # were task loads, exactly one GPU alive at low SM, zero progress for 4-5h,
+    # no watchdog fire, no BrokenProcessPool).  A daemon thread arms a deadline
+    # refreshed at every assignment completion; any silent gap longer than
+    # RSI_PANEL_WORKER_STALL_MINUTES (default 30, 0=off) hard-exits this worker
+    # so the master surfaces the failure loudly instead of hanging.  The STALL
+    # line deliberately carries the `panel_worker` token — the entry scripts'
+    # stream filter passes it through to the visible log.
+    _stall_min = _worker_stall_minutes()
+    if _stall_min > 0:
+        import threading
+
+        _last_progress = [time.monotonic()]
+        _stall_deadline_s = _stall_min * 60.0
+
+        def _bump_progress() -> None:
+            _last_progress[0] = time.monotonic()
+
+        def _worker_stall_watchdog() -> None:
+            while True:
+                time.sleep(30.0)
+                idle = time.monotonic() - _last_progress[0]
+                if idle < _stall_deadline_s:
+                    continue
+                print(
+                    f"[panel_worker gpu={gpu_id}] STALL: no assignment finished for "
+                    f"{idle / 60.0:.0f}min (limit {_stall_min:g}min) — hard-exiting so "
+                    f"the master fails loudly; the last log line before this STALL is "
+                    f"the wedge site (provider load / env build / policy build gap).",
+                    flush=True,
+                )
+                os._exit(70)
+
+        threading.Thread(
+            target=_worker_stall_watchdog, daemon=True, name="panel-stall-watchdog"
+        ).start()
+    else:
+
+        def _bump_progress() -> None:  # watchdog disabled: keep the loop uniform
+            return None
 
     from rsi.config import load_config
     from rsi.contracts.observation import ArtifactRef
@@ -224,6 +283,7 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "component_errors": {},
                 }
             )
+            _bump_progress()
             continue
         try:
             bundle = registry.get(spec["domain"])
@@ -306,6 +366,7 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 flush=True,
             )
             env.close()
+            _bump_progress()
         except Exception as e:  # noqa: BLE001 - one task must not kill the pool
             out.append(
                 {
@@ -328,6 +389,7 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "component_errors": {"task_error": repr(e)},
                 }
             )
+            _bump_progress()
     return out
 
 
@@ -409,14 +471,40 @@ def run_panel_mp(
     # Task-error records carry policy_digest="" and are excluded from the
     # check but still keep their own identity slot empty (fail-loud per task).
     ctx = mp.get_context("spawn")
+    # 2026-12-03 dk53w/xiofa postmortem: ex.map waits per-future forever when a
+    # worker wedges OUTSIDE the per-episode watchdog (provider load / env build
+    # / policy build gaps) — the master then hangs silently for hours with one
+    # GPU alive and zero output.  Bound the whole panel with
+    # RSI_PANEL_PAYLOAD_TIMEOUT_MINUTES (default 480 = 8h; sized for a 27B
+    # ALFWorld 95-task batch at ~4min/episode ≈ 6h worst healthy case).  On
+    # breach: cancel what we can and os._exit(70) — a plain raise would run the
+    # executor's atexit join, which blocks on the wedged child forever.
+    from concurrent.futures import ALL_COMPLETED, ProcessPoolExecutor
+    from concurrent.futures import wait as _fut_wait
+
+    _payload_timeout_min = _payload_timeout_minutes()
     try:
         # ProcessPoolExecutor (unlike mp.Pool.map) raises BrokenProcessPool when
         # a child is SIGKILLed (e.g. OOM), instead of waiting on it forever —
         # the kygt9 hang was Pool.map spinning on dead workers with zero output.
-        from concurrent.futures import ProcessPoolExecutor
-
         with ProcessPoolExecutor(max_workers=len(payloads), mp_context=ctx) as ex:
-            results = list(ex.map(_panel_worker, payloads))
+            _futs = {ex.submit(_panel_worker, p): w for w, p in enumerate(payloads)}
+            _done, _not_done = _fut_wait(
+                set(_futs), timeout=_payload_timeout_min * 60.0, return_when=ALL_COMPLETED
+            )
+            if _not_done:
+                for _f in _not_done:
+                    _f.cancel()
+                _stuck_w = sorted(_futs[_f] for _f in _not_done)
+                _finished_w = sorted(_futs[_f] for _f in _done)
+                print(
+                    f"[panel_master] STALL: payload timeout {_payload_timeout_min:g}min — "
+                    f"stuck worker slots {_stuck_w}, finished {_finished_w}; hard-exiting so "
+                    f"the failure is loud (pod log tail before this line = the wedge site).",
+                    flush=True,
+                )
+                os._exit(70)
+            results = [_f.result() for _f in _futs]  # BrokenProcessPool surfaces here, loudly
     except Exception as e:  # noqa: BLE001 - surface worker crashes loudly
         raise InfraError(f"panel worker failed: {e!r}") from e
 

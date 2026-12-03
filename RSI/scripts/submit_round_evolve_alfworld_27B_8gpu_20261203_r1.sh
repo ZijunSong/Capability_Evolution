@@ -16,7 +16,7 @@ esac
 test -f "${ENTRY}"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
-  --description "RSI round A evolution (2026-12-03, plan §3.1): M_F adapter (harnessopd 42-step export) + parent bank banks/empty, archive_code_search bank_only on the FROZEN search_dev panel (48 tasks, seed 42, panels digest 62f9b00c). One generation x 2 candidates = 144 search episodes exactly (plan cap); analysis pass OFF (panel telemetry feeds the packet). Champion -> T_A projection -> 42-step training (decision_dev gate before final). OUT runs/round_a_evolve_27b_20261203_r1." \
+  --description "RSI round A evolution E1-way, matrix arm 27B x ALFWorld (2026-12-03 user directive): M_F adapter (harnessopd 1ep27b export), parent banks/empty, analysis ON (work_train 664), full harness_select 662 panel, 8 gens x 2 cands, caps 16/24, seed 42, evidence_contract=e1_salvage (E1 ran 11-05, before the 11-07 contract). r2: adds panel stall watchdogs after r1/dk53w froze 5h between episodes. Champion -> T_A projection -> 42-step training. OUT runs/round_a_evolve_27b_20261203_e1way_r1." \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \

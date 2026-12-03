@@ -251,7 +251,7 @@ python -m rsi.cli evolve --config $RUNTIME_CFG 2>&1 | tee /tmp/round_a_evolve_we
 import sys
 for line in sys.stdin:
     if any(k in line for k in ('generation', 'champion', 'stopped', 'candidate', 'error', 'Error',
-                               'panel_worker', 'webshop', 'prewarm', 'packet', 'propose')):
+                               'panel_worker', 'webshop', 'prewarm', 'packet', 'propose', 'watchdog', 'STALL')):
         sys.stdout.write(line)
         sys.stdout.flush()
 "
