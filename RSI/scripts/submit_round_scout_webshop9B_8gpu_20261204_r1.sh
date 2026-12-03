@@ -23,14 +23,12 @@ case "$POOL" in
     TASKS="data/splits/frozen_panels/webshop_scout64_20261204.json"
     HARDSET="data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json"
     OUTROOT="runs/round_20261203_webshop9b/scout"
-    EXPECT_N=64; MAX_EP=64
     POOL_DESC="weight_dev冻结64题(406a182f,排除三面板,seed42,8卡分片)"
     ;;
   hsel)
     TASKS="data/splits/frozen_panels/webshop_scout_hsel_all_20261204.json"
     HARDSET="data/splits/frozen_panels/webshop_probe_v2_hardset_hsel_20261204.json"
     OUTROOT="runs/round_20261203_webshop9b/scout_hsel"
-    EXPECT_N=2181; MAX_EP=999
     POOL_DESC="harness_select全量普查2181题(全role无抽样,seed42,8卡分片)"
     ;;
   *) echo "FATAL: ROUND_SCOUT_POOL must be wdev|hsel"; exit 1;;
@@ -51,11 +49,7 @@ cml custom_train submit \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":1,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --env ROUND_SCOUT_SMOKE="${SMOKE}" \
-  --env ROUND_SCOUT_EXPECT_N="${EXPECT_N}" \
-  --env ROUND_SCOUT_MAX_EPISODES="${MAX_EP}" \
-  --env ROUND_SCOUT_TASKS="${SCRIPT_DIR}/../${TASKS}" \
-  --env ROUND_SCOUT_HARDSET="${SCRIPT_DIR}/../${HARDSET}" \
-  --env ROUND_SCOUT_OUT_ROOT="${SCRIPT_DIR}/../${OUTROOT}" \
+  --env ROUND_SCOUT_POOL="${POOL}" \
   --retry_config '{"enableRetry":true,"maxRetryTimes":2,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \
   --alert_config '{"enableAlert":true,"alertItems":[{"alertConditions":["FAILED"],"alertLevel":"P2","alertReceivers":{"persons":["songzijun"]}}]}' \

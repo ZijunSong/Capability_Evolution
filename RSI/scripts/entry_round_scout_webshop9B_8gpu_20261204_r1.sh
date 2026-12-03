@@ -29,14 +29,28 @@ MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-9B
 
 # ------------------------------------------------------- scout env (stage 4)
-# Task list / hardset / out-root are POOL-SPECIFIC: the submit wrapper injects
-# them via --env (ROUND_SCOUT_POOL=wdev|hsel); these defaults reproduce the
-# wdev frame and are overridden when the platform env carries explicit values.
+# POOL-SPECIFIC frame resolved HERE, not via --env: the platform relays only
+# the first few --env flags (census smoke t-20261204014238-jvskp autopsy —
+# ROUND_SCOUT_TASKS silently dropped, EXPECT_N relayed → cross-frame assert
+# fired).  Only ROUND_SCOUT_SMOKE / ROUND_SCOUT_POOL travel as env.
 export WEBSHOP_SCOUT_CONFIG="${WEBSHOP_SCOUT_CONFIG:-$RSI_ROOT/configs/round_20261202/webshop_9b_roundB1.yaml}"
-export WEBSHOP_SCOUT_TASKS="${WEBSHOP_SCOUT_TASKS:-$RSI_ROOT/data/splits/frozen_panels/webshop_scout64_20261204.json}"
 export WEBSHOP_SCOUT_BANK="${WEBSHOP_SCOUT_BANK:-$RSI_ROOT/banks/empty}"
-export WEBSHOP_SCOUT_OUT_ROOT="${WEBSHOP_SCOUT_OUT_ROOT:-$RSI_ROOT/runs/round_20261203_webshop9b/scout}"
-export WEBSHOP_SCOUT_HARDSET="${WEBSHOP_SCOUT_HARDSET:-$RSI_ROOT/data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json}"
+case "${ROUND_SCOUT_POOL:-wdev}" in
+  wdev)
+    WEBSHOP_SCOUT_TASKS="$RSI_ROOT/data/splits/frozen_panels/webshop_scout64_20261204.json"
+    WEBSHOP_SCOUT_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/scout"
+    WEBSHOP_SCOUT_HARDSET="$RSI_ROOT/data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json"
+    ROUND_SCOUT_EXPECT_N=64
+    ;;
+  hsel)
+    WEBSHOP_SCOUT_TASKS="$RSI_ROOT/data/splits/frozen_panels/webshop_scout_hsel_all_20261204.json"
+    WEBSHOP_SCOUT_OUT_ROOT="$RSI_ROOT/runs/round_20261203_webshop9b/scout_hsel"
+    WEBSHOP_SCOUT_HARDSET="$RSI_ROOT/data/splits/frozen_panels/webshop_probe_v2_hardset_hsel_20261204.json"
+    ROUND_SCOUT_EXPECT_N=2181
+    ;;
+  *) echo "FATAL: ROUND_SCOUT_POOL must be wdev|hsel"; exit 1;;
+esac
+export WEBSHOP_SCOUT_TASKS WEBSHOP_SCOUT_OUT_ROOT WEBSHOP_SCOUT_HARDSET
 if [ "${ROUND_SCOUT_SMOKE:-0}" = "1" ]; then
   export WEBSHOP_SCOUT_OUT_ROOT="${WEBSHOP_SCOUT_OUT_ROOT}_smoke"
   export WEBSHOP_SCOUT_HARDSET="$WEBSHOP_SCOUT_OUT_ROOT/probe_v2_hardset_smoke.json"
@@ -44,7 +58,11 @@ fi
 
 SEED=42
 SHARDS=8
-MAX_EP="${ROUND_SCOUT_MAX_EPISODES:-64}"
+MAX_EP=64
+case "${ROUND_SCOUT_POOL:-wdev}" in
+  wdev) ;;
+  hsel) MAX_EP=999;;   # full census: shard slices ~273 tasks, no cap
+esac
 if [ "${ROUND_SCOUT_SMOKE:-0}" = "1" ]; then MAX_EP=1; fi
 
 export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
@@ -62,7 +80,7 @@ trap 'step "EXIT rc=$? line=$LINENO (round B scout webshop9b smoke=${ROUND_SCOUT
 # scout task list digest + provenance assert (frozen artifact, not regenerable here):
 # recompute the digest from the payload and require internal consistency; the
 # expected size comes from WEBSHOP_SCOUT_EXPECT_N (per-pool, set by submit).
-python3 - "$WEBSHOP_SCOUT_TASKS" "${ROUND_SCOUT_EXPECT_N:-64}" <<'PY'
+python3 - "$WEBSHOP_SCOUT_TASKS" "$ROUND_SCOUT_EXPECT_N" <<'PY'
 import hashlib, json, sys
 path, expect_n = sys.argv[1], int(sys.argv[2])
 p = json.load(open(path))
