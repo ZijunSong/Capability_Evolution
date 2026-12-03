@@ -226,9 +226,10 @@ print(min(len(ids[$i::$SHARDS]), $MAX_EP))
   grep -h "^\[collect\]" "$WEBSHOP_SCOUT_OUT_ROOT"/shard_*.log | sed 's/^/  /' || true
 
   echo "== STAGE MERGE: merged summary + finish-prone hard-set freeze =="
-  python3 - "$WEBSHOP_SCOUT_OUT_ROOT" "$WEBSHOP_SCOUT_TASKS" "$WEBSHOP_SCOUT_HARDSET" "$SHARDS" <<'PY'
+  python3 - "$WEBSHOP_SCOUT_OUT_ROOT" "$WEBSHOP_SCOUT_TASKS" "$WEBSHOP_SCOUT_HARDSET" "$SHARDS" "$MAX_EP" <<'PY'
 import glob, json, sys
-out_root, tasks_path, hardset_path, n_shards = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+out_root, tasks_path, hardset_path, n_shards, max_ep = (
+    sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
 
 rows = []
 for f in sorted(glob.glob(f"{out_root}/shard_*_summary.jsonl")):
@@ -236,8 +237,15 @@ for f in sorted(glob.glob(f"{out_root}/shard_*_summary.jsonl")):
 tasks_payload = json.load(open(tasks_path))
 all_ids = tasks_payload["task_ids"]
 seen = {r["task_id"] for r in rows}
-missing = [t for t in all_ids if t not in seen]
-assert not missing, f"FATAL: {len(missing)} scout tasks missing summaries: {missing[:5]}"
+# expected scope = what THIS run actually scheduled: shard i runs
+# all_ids[i::n_shards][:max_ep] (mirrors the collector's slice-then-cap) —
+# in smoke that is 1 task per shard, NOT all 64.
+expected = []
+for i in range(n_shards):
+    expected.extend(all_ids[i::n_shards][:max_ep])
+missing = [t for t in expected if t not in seen]
+assert not missing, f"FATAL: {len(missing)} scheduled scout tasks missing summaries: {missing[:5]}"
+assert len(seen) == len(expected), f"unexpected extra summaries: {len(seen)} vs {len(expected)}"
 
 n_eps = len(rows)
 n_purchased = sum(1 for r in rows if r["purchased"])

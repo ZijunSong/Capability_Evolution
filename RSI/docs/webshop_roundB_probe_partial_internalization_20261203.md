@@ -146,4 +146,12 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 3. **v2 判读**：四元计数与选择规则**逐字不变**（bad_to_good ≥ good_to_bad+2）。若难任务上 residual 仍产生 ≥16 个 finish-proposal 触发态 → 探针有资格测 W1；若 residual 在难任务上也几乎不提议 finish → (M_1,R_1) 部署形态本无提前 finish 可内化，**如实否决 W1 并转 W2 评估或收线**。
 4. 对照组仍按迭代 4 口径如实落盘。
 
+### 迭代 10（2026-12-04 凌晨，v2 scout 阶段实现）
+
+- **scout 任务表冻结**：`data/splits/frozen_panels/webshop_scout64_20261204.json`，digest **406a182f**，schema webshop_scout_tasks_v1——weight_dev 2153 排除三个已冻结面板（probe_dev/decision_dev/search_dev 全部不得被 scout 触碰，decision_dev 是 B1 验收面板）后 pool 1977，固定 sha256 组序取 64 题（group-intact，组不拆分；无 RNG 纯确定性），与面板重叠=0。脚本 `scripts/freeze_webshop_scout_tasks.py`（manifest 三 API 核实后使用：SplitManifest.role_tasks/groups/digest，data_prep.load_split_manifests 按 domain 键）。
+- **采集器扩容**（提交于本迭代）：`collect_round_probe_prefixes.py` 新增 `--tasks-json`（裸 [ids] 或 {"task_ids":[...]}，覆盖 --panel）、`--shard`/`--n-shards`（确定性 `all_ids[shard::n]` 切片）、`--device`（默认 cuda:0）、`--summary-out`（逐 episode 增量 flush 的收尾 jsonl：task_id/purchased/ended_by_finish（末事件是 Finish 且未购买）/n_decisions/seconds/shard）。
+- **scout 入口** `scripts/entry_round_scout_webshop9B_8gpu_20261204_r1.sh` + submit wrapper：三阶段（data prepare → SCOUT → MERGE），dep 链/模型预拷贝/OPENAI 占位逐字沿用 probe 入口已验证块。**八卡并行规范落地**：8 个采集进程 × 每 GPU 一个（分片 i 跑 cuda:i），修正 probe formal 单进程只用 cuda:0 的利用率缺口。minimal bank=`banks/empty`（load_bank_ref 实测 digest 1beba6d6 零组件）。分片幂等按"summary 行数==期望值"跳过（summary 逐 episode flush，非空≠完成——防崩溃重提时误跳部分文件）。MERGE 读 8 分片 summary 合并 + 冻结难任务集：**PRIMARY=ended_by_finish**（minimal 未购买且以 Finish 收尾=W1 行为池），budget-ended（30 步耗尽）如实记录为 secondary 不进 v2；产物 `data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json`（含 scout digest/bank digest/manifest digest/seed/统计全链 provenance）。
+- **飞行前抓 bug**：MERGE 初版 missing 断言拿全部 64 题对照——smoke 每分片只跑 1 题（共 8 题）必然断言炸。修复：按本 run 实际调度范围断言（分片 i 跑 `all_ids[i::8][:max_ep]`，与采集器 slice-then-cap 逐字同口径）。
+- 平台件：description 403 字符（≤500）；队列 2334/优先级 5/retry 2/告警 songzijun 与 probe submit 同拓扑。烟测先行（ROUND_SCOUT_MODE=smoke，8 题×1 GPU）。
+
 （后续迭代按时间追加）
