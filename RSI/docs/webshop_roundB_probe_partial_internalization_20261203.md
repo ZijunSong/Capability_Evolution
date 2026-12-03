@@ -126,4 +126,24 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 3. probe 入口烟测/正式产出根隔离（`probe_smoke/`）——原实现共用根，COLLECT 幂等跳过会让 formal 拿 2 题烟测候选集跑"正式探针"。
 4. 单测断言补"评论文本 purchased 不得否定触发"回归；全套件 248 绿。
 
+### 迭代 8（2026-12-04 凌晨，r2 烟测绿 + formal 探针发车）
+
+- **r2 烟测 t-20261203233006-tzsdc succeed（715 秒）**：修复实证——n_control 2→0（假对照清除，7 候选全 trigger，denominator 如实 0/0），隔离根 probe_smoke/ 生效，counts smoke 规模不作判读。
+- 发现并处理隔离修复前的遗留隐患：正式根 `probe/` 里残留 r1 烟测的 2 题候选——COLLECT 幂等跳过会让 formal 用 5 条候选冒充正式探针。**整体改名归档为 probe_smoker1_legacy/（无删除，保留取证）**。
+- **formal 探针发车**（32 题、--n-trigger 32 --n-control 16 --min-tasks 8；对照组按迭代 4 说明预计 0/16 如实落盘）。车号 **t-20261203234404-5y6ut**（23:44 建，rsi-roundb-probe-webshop9b-8gpu-20261203-r1）。
+
+### 迭代 9（2026-12-04 凌晨，formal 探针结果判读 + v2 预登记——测量设计缺口，非能力否决）
+
+**formal 探针 t-20261203234404-5y6ut succeed（1935 秒）**：32 题采集 290 决策点（288 trigger + 2 对照，全部如实）；选中 32 trigger + 2 对照覆盖 32 题；**counts good_plain=16 / good_guided=15 / bad_to_good=7 / good_to_bad=8 → selection_hint_ok=False**（预登记规则 bad_to_good ≥ good_to_bad+2 未满足）。
+
+**逐行解剖（判读的关键）**：15 个翻转**全部是格式翻转，零语义翻转**——8 个 good_to_bad 的 guided 提议全部是合法 JSON 字典 `{"type":"tool_call","name":"search",...}`（内容就是继续动作，只是 parse_action 只认 `search[...]` 字符串形式）；7 个 bad_to_good 的 plain 侧也全是 unparseable。**没有任何 finish 提议参与任何翻转**。
+
+**根因（测量设计缺口）**：提示注入后模型更容易改用 JSON 字典形式输出（格式扰动），而更重要的是——采集的 32 题 probe_dev episode 在 residual harness 下 **32/32 全部购买成功**（均值 9.1 决策），290 个决策点里 **0 个 finish 提议**。champion 的 311 次拦截/minimal 的 332 次未购买收尾发生在**更难的任务**上；probe_dev 均匀冻结面板采到的都是"容易买"的任务，**触发态（会提议 finish 的状态）根本不在样本里**——四元计数实际测的是提示的格式稳定性，不是能力语义。
+
+**v2 预登记（先于重跑，规则不变防挪门柱）**：
+1. **scout**：minimal bank（banks/empty）在 weight_dev 采 64 题（seed 42，8 卡分片），逐题记录收尾形态（purchased / n_decisions），产出 finish-prone 难任务集（未购买收尾的任务）。
+2. **v2 采集**：residual bank 在难任务子集上采决策前缀（plain 侧口径不变）。
+3. **v2 判读**：四元计数与选择规则**逐字不变**（bad_to_good ≥ good_to_bad+2）。若难任务上 residual 仍产生 ≥16 个 finish-proposal 触发态 → 探针有资格测 W1；若 residual 在难任务上也几乎不提议 finish → (M_1,R_1) 部署形态本无提前 finish 可内化，**如实否决 W1 并转 W2 评估或收线**。
+4. 对照组仍按迭代 4 口径如实落盘。
+
 （后续迭代按时间追加）
