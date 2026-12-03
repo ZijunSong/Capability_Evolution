@@ -229,4 +229,19 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - **判 finish 提议的唯一判据=parse_action→Finish isinstance**；字符串 startswith 在 JSON 字典原生格式下恒 0（本线三重踩踏：collector 恒假、真相恢复判据、全量解码脚本）。
 - 修复记录：stopper 截断修复落地于 census 之后（census 数据在旧 stopper 下采集，已在 provenance 注明；硬集判据用的是已正确解析的收尾决策，不受影响）。
 
+### 迭代 17（2026-12-04 清晨，v2 探针烟测车发车——修正判据后的重启）
+
+- 提交链：9017d0f（迭代 16 全部修正：stopper 修复+单测、collector/v2/scout 入口判据、硬集 v2 重冻结+归档、文档更正；11 文件 +3329）。
+- **v2 烟测车发车**：车号 **t-20261204045838-g3t7e**（rsi-roundb-probev2-smoke-webshop9b-8gpu-20261204-r1，04:58 建）。烟测范围：8 分片 × 1 硬题（1439 硬集分片首题，shard7=g00592 即 census 解码确认的 finish 收尾局）、探针 2/2/1、输出根隔离 probe_v2_smoke/。本烟测验证三件事：①修正后的 collector truth summary（purchased=bought 字段、ended_by_finish=Finish instance）在硬题上产生非零 ended_by_finish；②MERGE 解码普查（finish 提议数>0、unparseable 数应较 census 的 21.3% 大幅下降——stopper 修复生效）；③cmd_probe 四元在真触发态上贯通。
+- 烟测绿→formal（1439 硬题全采，预估 ~2-3h + 探针）→四元判读（规则逐字不变，bad 原因分解如实分列）→B1 调度重冻结决定。
+
+### 迭代 18（2026-12-04 清晨，v2 烟测绿——修正判据全部实证生效 + formal 发车）
+
+- **v2 烟测 t-20261204045838-g3t7e succeed（770 秒）**，三项判据全过：
+  1. **collector 真值 summary 非退化**：8 硬题局 = 3 购买 + **5 ended_by_finish** + 0 真值缺失——被翻案的检测器现在如实看见行为（5/8=62.5% 与普查 66% 吻合）。
+  2. **stopper 修复生效**：50 决策点解码普查 = 5 个 finish 提议（每 finish 局恰 1 个，与 minimal 同构）+ **仅 2 个不可解析（4.0%，census 旧 stopper 下 21.3%）**。
+  3. **四元管线贯通**：counts good_plain=2/good_guided=2/bad_to_good=0/good_to_bad=0，bad_reason_breakdown 空（smoke 规模不作判读）；denominator 2/50 触发、0/0 对照如实落盘。
+- **重要副证**：residual bank（W2 提示在位）在硬题上照样提议 finish（5/8 局收尾）——W2 提示不抑制 finish 提议，v2 探针的预登记前提（触发态存在于 residual 部署形态）实证成立。
+- **formal 发车**：车号 **t-20261204052539-6o1nw**（rsi-roundb-probev2-webshop9b-8gpu-20261204-r1，05:25 建；1439 硬题全采 + 四元 32/16/8，规则逐字不变 + bad 原因分解）。
+
 （后续迭代按时间追加）
