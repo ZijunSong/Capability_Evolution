@@ -23,12 +23,14 @@ case "$POOL" in
     TASKS="data/splits/frozen_panels/webshop_scout64_20261204.json"
     HARDSET="data/splits/frozen_panels/webshop_probe_v2_hardset_20261204.json"
     OUTROOT="runs/round_20261203_webshop9b/scout"
+    RUNTIME_EST="1.5h"
     POOL_DESC="weight_dev冻结64题(406a182f,排除三面板,seed42,8卡分片)"
     ;;
   hsel)
     TASKS="data/splits/frozen_panels/webshop_scout_hsel_all_20261204.json"
     HARDSET="data/splits/frozen_panels/webshop_probe_v2_hardset_hsel_20261204.json"
     OUTROOT="runs/round_20261203_webshop9b/scout_hsel"
+    RUNTIME_EST="10h"
     POOL_DESC="harness_select全量普查2181题(全role无抽样,seed42,8卡分片)"
     ;;
   *) echo "FATAL: ROUND_SCOUT_POOL must be wdev|hsel"; exit 1;;
@@ -42,7 +44,7 @@ test -f "${ENTRY}"
 test -f "${SCRIPT_DIR}/../${TASKS}"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
-  --description "场景标签: MemQA-General-V5。项目: RSI round B WebShop 9B。目的: 探针v2预登记scout(doc迭代9/13)——minimal bank在${POOL_DESC}逐题记录收尾形态,产出finish-prone难任务集供v2采residual前缀;smoke=每分片1题。预估: 5h(smoke 25min)。产出: ${OUTROOT}/{shard_*_summary.jsonl,scout_summary.jsonl}+${HARDSET}。停止: 数据准备/SCOUT/MERGE 任一非零rc即FATAL;难任务集落盘并打印统计后收车。" \
+  --description "场景标签: MemQA-General-V5。项目: RSI round B WebShop 9B。目的: 探针v2预登记scout(doc迭代9/13)——minimal bank在${POOL_DESC}逐题记录收尾形态,产出finish-prone难任务集供v2采residual前缀;smoke=每分片1题。预估: ${RUNTIME_EST}(smoke 25min)。产出: ${OUTROOT}/{shard_*_summary.jsonl,scout_summary.jsonl}+${HARDSET}。停止: 数据准备/SCOUT/MERGE 任一非零rc即FATAL;难任务集落盘并打印统计后收车。" \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \

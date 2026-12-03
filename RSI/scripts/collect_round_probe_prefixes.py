@@ -65,7 +65,10 @@ def main() -> int:
 
     if args.tasks_json:
         raw = json.loads(Path(args.tasks_json).read_text(encoding="utf-8"))
-        ids = raw["task_ids"] if isinstance(raw, dict) else raw
+        if isinstance(raw, dict):
+            ids = raw["task_ids"] if "task_ids" in raw else raw["hard_task_ids"]
+        else:
+            ids = raw
         all_ids = [str(t) for t in ids]
         if args.n_shards > 1:
             if args.shard < 0 or args.shard >= args.n_shards:

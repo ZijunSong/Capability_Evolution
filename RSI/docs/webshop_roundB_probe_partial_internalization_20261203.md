@@ -187,4 +187,17 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 4. 入口/submit 参数化（ROUND_SCOUT_POOL=wdev|hsel；digest 断言改为"重算=存储"自洽校验，expected size 走 env）。
 5. v2 探针车照旧：难任务集上采 residual 前缀 → 四元计数 + `bad_to_good ≥ good_to_bad+2` 逐字不变。若 harness_select 上 residual 仍几乎不提议 finish → W1 如实否决。
 
+### 迭代 14（2026-12-04 凌晨，census smoke r1 秒死——平台 --env 中继只有前几个生效，军规化收窄）
+
+- **census smoke t-20261204014238-jvskp failed（135 秒，重试 2 次同死）**：入口日志都没建（死在 tee 之前的 preflight）。平台 pod 日志取证：`AssertionError: n_tasks 64 != expected 2181`——submit 传了 6 个 `--env`，**`ROUND_SCOUT_EXPECT_N=2181` 传到了但 `ROUND_SCOUT_TASKS` 被静默丢弃**（入口回落默认=wdev 表），跨框架断言正确拒跑。
+- **修复（军规化）**：submit 的 `--env` 面收窄到 2 个已验证的简单词旗标（ROUND_SCOUT_SMOKE / ROUND_SCOUT_POOL）；任务表/hardset/输出根/期望规模全部收进入口按 `ROUND_SCOUT_POOL` 分支解析。本地模拟 hsel 分支：任务表解析 + digest 重算 + 2181 断言全绿。
+- **新军规**：平台 `--env` 只可靠中继前几个旗标——多参数一律收进入口按单一模式词解析，不靠 env 传路径/数值。
+
+### 迭代 15（2026-12-04 凌晨，census smoke r2 绿 + formal 普查在跑 + v2 探针栈预建）
+
+- **census smoke r2 t-20261204014914-syhuq succeed（718 秒）**：pool 框架入口内解析正确（hsel 表、2181 断言、digest 重算全过 preflight），8 分片 × 1 GPU 并行、MERGE 冻结贯通。smoke 8 题全购买（规模不作判读）；hsel 任务实测 ~125s/episode（wdev formal ~66s）→ formal 普查实际预估 ~10h，submit 预估时长按池修正（hsel=10h）。
+- **formal 普查发车**：车号 **t-20261204020324-fkgtu**（rsi-roundb-scout-hsel-webshop9b-8gpu-20261204-r1，02:03 建，2181 题 / 8 分片 273×5+272×3，watcher 带 30 分钟心跳）。
+- **v2 探针栈预建**（等普查落盘后发车）：`entry_round_probev2_webshop9B_8gpu_20261204_r1.sh` + submit——四阶段（prepare → 8 分片 residual 前缀采集 → MERGE+finish 提议普查 → cmd_probe 四元 32/16/8 规则逐字不变）。硬集 provenance 链断言（hardset.scout_tasks_digest=3ead8674、scout_bank_digest=1beba6d6）在 GPU 工作前 fail-fast；smoke 根隔离 probe_v2_smoke/。collector 补 `hard_task_ids` 键支持（hardset 文件直读）+ 三条 parse 路径本机实测（合成 hardset 分片切片 ✓、residual digest eba4106e ✓）。
+- 提交链：092ca2e（--env 军规）→ 本迭代（v2 栈）。
+
 （后续迭代按时间追加）
