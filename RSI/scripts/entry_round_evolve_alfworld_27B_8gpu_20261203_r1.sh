@@ -6,17 +6,18 @@
 # (bwozi hang fix), RSI_PANEL_WORKERS=7 + proposer on cuda:7, evolve stream
 # filter.
 #
-# A-line shape (plan §3.1):
-#   - policy adapter  = M_F export (the 42-step harnessopd 27B model)
-#   - parent bank     = banks/empty   (fresh search on the new model)
-#   - selection panel = frozen search_dev (48 tasks, seed 42)
-#   - budget          = ONE generation x 2 candidates: 3 x 48 = 144 episodes
-#     exactly (the plan's cap).  No same-identity rollout-reuse layer exists
-#     (evolution.exact_cache is an unconsumed doc key), so the plan's
-#     16->48 screen with reuse is mapped onto the budget-exact direct-48 run;
-#     suite.evolution_role is EMPTY -> the analysis pass is OFF (it would
-#     re-roll the parent and blow the cap); the packet still quotes REAL
-#     act/obs steps from the panel's per-task telemetry.
+# A-line shape (2026-12-03 user decision: E1-identical protocol — coherent RSI
+# round 2; supersedes the §3.1 budget-mapping deviation):
+#   - policy adapter  = M_F export (the 42-step harnessopd 27B model) — the
+#     ONE semantic delta vs E1; everything else mirrors configs/
+#     rsi_alfworld_react_27b_v3.yaml exactly
+#   - proposer_policy = base (faithfully recreates E1's proposer_policy:
+#     "current" state = base weights; M_F voice degenerates, 3 smoke cars)
+#   - parent bank     = banks/empty (seed_mode empty_each_round, as E1)
+#   - analysis pass   = ON (evolution_role work_train → rich packet with real
+#     failure windows — the condition under which the E1 proposer complied)
+#   - selection panel = harness_select full (662; E1 actual: 8 candidate
+#     evals, 4 generations to plateau, champion in gen 0)
 #
 # Modes (env ROUND_EVOLVE_MODE): formal | smoke
 #   smoke — 4-task search_dev_smoke panel, 1 candidate, short episodes;
@@ -29,11 +30,11 @@ MODE="${ROUND_EVOLVE_MODE:-formal}"
 case "$MODE" in
   formal)
     SRC_CFG=$RSI_ROOT/configs/evolve_round_a_formal_20261203.yaml
-    EXPECT_CID="round_a_evolve_27b_20261203_r1"
-    MAX_EVALS=2;;
+    EXPECT_CID="round_a_evolve_27b_20261203_e1way_r1"
+    MAX_EVALS=16;;   # E1 way: max_candidate_evaluations (E1 actual run used 8)
   smoke)
     SRC_CFG=$RSI_ROOT/configs/evolve_round_a_smoke_20261203.yaml
-    EXPECT_CID="round_a_evolve_smoke_20261203_r1"
+    EXPECT_CID="round_a_evolve_smoke_20261203_e1way_r1"
     MAX_EVALS=1;;
   *) echo "FATAL: ROUND_EVOLVE_MODE must be formal|smoke, got '$MODE'"; exit 1;;
 esac
@@ -128,14 +129,17 @@ cfg["execution"]["runs_root"] = "/mnt/songzijun/Capability_Evolution/RSI/runs"
 evo = cfg["evolution"]
 suite = cfg["suite"]
 assert suite["manifest_is_authoritative"] is True
-assert suite["selection_role"] in ("search_dev", "search_dev_smoke"), suite["selection_role"]
-assert suite["evolution_role"] == "", "analysis pass must be OFF for the 144-episode budget"
+# E1 way (2026-12-03 user decision): analysis pass ON + full harness_select
+# panel; smoke exercises the same paths on 4-task roles.
+assert suite["selection_role"] in ("harness_select", "search_dev_smoke"), suite["selection_role"]
+assert suite["evolution_role"] in ("work_train", "search_dev_smoke"), suite["evolution_role"]
+assert suite["evolution_role"] != "", "E1 way requires the analysis pass ON (rich packet)"
 assert evo["policy_adapter"] == "runs/harnessopd_adv_alfworld_1ep27b_harnessopd_r1/train/export"
 assert evo["parent_bank"] == "banks/empty"
 # attempt-1 事故②: an M_F-voiced proposer degenerates (bare flat-file envelope,
 # §4.3 contract rejection 3/3) — the round A configs MUST propose in base voice.
 assert evo.get("proposer_policy") == "base", evo.get("proposer_policy")
-assert int(evo["max_generations"]) == 1
+assert int(evo["max_generations"]) in (1, 8)  # 8 = E1 way (formal); 1 = smoke
 assert int(evo["max_candidate_evaluations"]) == int(max_evals), evo["max_candidate_evaluations"]
 assert cfg["seed"] == 42, cfg["seed"]
 yaml.safe_dump(cfg, open(out, "w"), sort_keys=False, allow_unicode=True)

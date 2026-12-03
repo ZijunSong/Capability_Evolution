@@ -1,6 +1,6 @@
 schema_version: rsi_campaign_v2
 tier: pilot
-campaign_id: round_a_evolve_27b_20261203_r1
+campaign_id: round_a_evolve_27b_20261203_e1way_r1
 seed: 42
 max_rounds: 1
 policy:
@@ -45,8 +45,8 @@ suite:
   - alfworld
   split_manifest: data/splits/round_20261202_alfworld_split.json
   manifest_is_authoritative: true
-  evolution_role: ''
-  selection_role: search_dev
+  evolution_role: work_train
+  selection_role: harness_select
   opd_role: work_train
   aggregate: equal_domain_macro
   shared_model: true
@@ -59,10 +59,10 @@ evolution:
   proposer_max_new_tokens: 4096
   proposer_max_retries: 2
   algorithm: archive_code_search
-  max_generations: 1
+  max_generations: 8
   candidates_per_generation: 2
-  max_unique_full_evaluations: 2
-  max_candidate_evaluations: 2
+  max_unique_full_evaluations: 24
+  max_candidate_evaluations: 16
   plateau_patience: 3
   editable_scope: bank_only
   dev_panel_per_domain: 0

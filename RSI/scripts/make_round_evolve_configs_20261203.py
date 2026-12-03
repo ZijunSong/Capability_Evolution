@@ -1,30 +1,28 @@
 #!/usr/bin/env python3
-"""Generate the round-A evolution configs (plan 20261202 §3.1 / §9.2).
+"""Generate the round-A evolution configs — E1-identical protocol (2026-12-03 用户指示).
 
-Mother: configs/rsi_alfworld_react_27b_v3.yaml (the E1 27B evolution runtime
-template).  Outputs under configs/round_20261202/:
+用户决策（2026-12-03，覆盖计划 §3.1 的预算映射偏离）：第二轮进化**回 E1 完全相同
+的方式**推进（连贯 RSI 迭代），只换两样东西——
 
-- evolve_round_a_20261203.yaml       — formal A-line evolution
-- evolve_round_a_smoke_20261203.yaml — full-path smoke (4-task panel)
+1. policy_adapter = M_F export（第二轮的本质：进化对象从基座换成第一轮训练产物）
+2. proposer_policy = base（忠实复刻 E1 的 proposer_policy: current 在"无 adapter"
+   时的实际状态 = 基座权重做提议者；M_F 口径已被三辆 smoke 车证实格式退化）
 
-Budget mapping (§3.1: "筛选上限 4 个候选 … 最多 144 个搜索 episode … 复用相同
-身份 rollout"):
-- The runtime has NO same-identity rollout reuse across panel runs
-  (evolution.exact_cache is an unconsumed legacy doc key), so the 16→48
-  two-stage screen cannot reuse stage-1 episodes in stage 2.  The budget-exact
-  mapping is ONE generation on the FULL frozen 48-task search_dev panel:
-  parent 48 + 2 candidates × 48 = 144 episodes exactly, with the parent
-  measured on the SAME 48 tasks (§3.1's paired selection metric).  The
-  4-candidate cap stays a cap (2 ≤ 4); the screen-at-16 triage stage is
-  replaced by the candidate cap itself.  Deviation recorded in the experiment
-  doc.
-- suite.evolution_role is set EMPTY: the separate analysis pass would re-roll
-  the parent on a second panel (+48 episodes → 192 > 144).  The packet still
-  carries REAL action/observation steps from the panel's per-task telemetry
-  (evolution/service.py analysis gate).
-- seed 42 per plan §2.2 ("search_dev，seed 42").
-- policy_adapter = M_F export (plan §3.1 "加载实评的 M_F adapter"); parent
-  bank = banks/empty; archive_code_search + bank_only unchanged.
+其余全部与 E1 母配置一致：evolution_role=work_train（analysis pass ON，packet
+带真实失败窗口——E1 提议者合规的条件）、selection_role=harness_select 全面板、
+max_generations=8、candidates_per_generation=2、max_candidate_evaluations=16、
+max_unique_full_evaluations=24、plateau_patience=3、seed_mode=empty_each_round、
+editable_scope=bank_only、archive_code_search。split_manifest 沿用轮次冻结面板
+（plan §2.2：search_dev/probe_dev/decision_dev 角色保留供下游，harness_select/
+work_train 任务集与 E1 完全一致）。seed 42（plan §2.2 轮次种子，协议不变量不受
+影响）。
+
+E1 实测画像（runs/e1_alfworld_27b_r5）：4 代 plateau 收敛、8 次候选评测、
+champion 首代产出 → 预算 ≈ parent 662 + analysis 664 + ≤16×662（E1 实际
+~6.6k episode，一夜级）。
+
+smoke 变体：selection_role=search_dev_smoke（4 题）、evolution_role=search_dev_smoke
+（analysis pass 同路径但 4 题，2-3 分钟级）、1 代 × 1 候选、caps=1、短 episode。
 """
 
 from __future__ import annotations
@@ -55,33 +53,34 @@ def _set(d: dict, path: tuple, value) -> None:
 
 
 def make_formal(mother: dict) -> dict:
+    """E1-identical protocol; the ONLY semantic deltas are the adapter (M_F —
+    round 2's essence) and proposer_policy=base (recreates E1's base-weights
+    proposer on an adapter-carrying policy)."""
     cfg = copy.deepcopy(mother)
-    _set(cfg, ("campaign_id",), "round_a_evolve_27b_20261203_r1")
+    _set(cfg, ("campaign_id",), "round_a_evolve_27b_20261203_e1way_r1")
     _set(cfg, ("seed",), 42)
     _set(cfg, ("suite", "split_manifest"), "data/splits/round_20261202_alfworld_split.json")
-    _set(cfg, ("suite", "selection_role"), "search_dev")
-    _set(cfg, ("suite", "evolution_role"), "")  # analysis pass OFF (144 budget)
-    _set(cfg, ("evolution", "max_generations"), 1)
-    _set(cfg, ("evolution", "candidates_per_generation"), 2)
-    _set(cfg, ("evolution", "max_candidate_evaluations"), 2)
-    _set(cfg, ("evolution", "max_unique_full_evaluations"), 2)
+    # E1 way: analysis pass ON (work_train packet carries real failure
+    # windows — the condition under which the E1 proposer complied) and
+    # candidate evaluation on the FULL harness_select panel.
+    _set(cfg, ("suite", "selection_role"), "harness_select")
+    _set(cfg, ("suite", "evolution_role"), "work_train")
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
-    _set(cfg, ("evolution", "parent_bank"), "banks/empty")
-    # Proposer edits in BASE-model voice: the M_F adapter is RL-tuned for
-    # ALFWorld actions and its proposer-format output degenerates (2026-12-03
-    # smoke: 3/3 attempts emitted a bare flat-file envelope, failing the
-    # §4.3 evidence contract).  E1's proven proposer was the base 27B.
+    _set(cfg, ("evolution", "parent_bank"), "banks/empty")  # seed_mode empty_each_round
     _set(cfg, ("evolution", "proposer_policy"), "base")
     return cfg
 
 
 def make_smoke(mother: dict) -> dict:
+    """Same E1-way mechanisms on tiny panels: selection 4 tasks, analysis
+    role = the 4-task smoke role (E1-way formal uses the full 664-task
+    work_train — far too heavy for a smoke)."""
     cfg = copy.deepcopy(mother)
-    _set(cfg, ("campaign_id",), "round_a_evolve_smoke_20261203_r1")
+    _set(cfg, ("campaign_id",), "round_a_evolve_smoke_20261203_e1way_r1")
     _set(cfg, ("seed",), 42)
     _set(cfg, ("suite", "split_manifest"), "data/splits/round_20261202_alfworld_smoke.json")
     _set(cfg, ("suite", "selection_role"), "search_dev_smoke")
-    _set(cfg, ("suite", "evolution_role"), "")  # same gate path exercised
+    _set(cfg, ("suite", "evolution_role"), "search_dev_smoke")  # analysis ON, 4 tasks
     _set(cfg, ("evolution", "max_generations"), 1)
     _set(cfg, ("evolution", "candidates_per_generation"), 1)
     _set(cfg, ("evolution", "max_candidate_evaluations"), 1)
@@ -89,7 +88,7 @@ def make_smoke(mother: dict) -> dict:
     _set(cfg, ("evolution", "policy_adapter"), M_F_ADAPTER)
     _set(cfg, ("evolution", "parent_bank"), "banks/empty")
     _set(cfg, ("evolution", "proposer_policy"), "base")  # same rationale as formal
-    # bound smoke wall time: 4 tasks x (rollout + 1 candidate), short episodes
+    # bound smoke wall time: 4 tasks x (parent + analysis + 1 candidate), short episodes
     _set(cfg, ("runtime", "max_actions"), 12)
     _set(cfg, ("runtime", "max_tool_calls"), 8)
     _set(cfg, ("runtime", "max_wall_ms"), 300000)
@@ -124,7 +123,11 @@ def main() -> int:
             "policy_adapter": evo["policy_adapter"],
             "parent_bank": evo["parent_bank"],
             "proposer_policy": evo.get("proposer_policy", "current"),
-            "episode_budget": "parent 48 + 2x48 = 144" if name == "formal" else "parent 4 + 1x4 = 8",
+            "episode_budget": (
+                "E1-way: parent 662 + analysis 664 + <=16x662 (E1 actual ~6.6k, plateau ~4 gens)"
+                if name == "formal"
+                else "smoke: parent 4 + analysis 4 + 1x4 = 12"
+            ),
             "out": str(out),
         }
     print(json.dumps(summary, indent=2, ensure_ascii=False))

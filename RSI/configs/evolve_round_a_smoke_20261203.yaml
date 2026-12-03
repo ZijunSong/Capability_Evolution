@@ -1,6 +1,6 @@
 schema_version: rsi_campaign_v2
 tier: pilot
-campaign_id: round_a_evolve_smoke_20261203_r1
+campaign_id: round_a_evolve_smoke_20261203_e1way_r1
 seed: 42
 max_rounds: 1
 policy:
@@ -45,7 +45,7 @@ suite:
   - alfworld
   split_manifest: data/splits/round_20261202_alfworld_smoke.json
   manifest_is_authoritative: true
-  evolution_role: ''
+  evolution_role: search_dev_smoke
   selection_role: search_dev_smoke
   opd_role: work_train
   aggregate: equal_domain_macro
