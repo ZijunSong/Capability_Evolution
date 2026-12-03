@@ -361,6 +361,15 @@ class SelfProposer:
                 sample = self.policy.sample(
                     prompt_ids, SamplingParams(temperature=0.7, max_new_tokens=self.max_new_tokens)
                 )
+                # Ground truth for contract failures: the coercion funnel
+                # unifies any malformed output into a bare flat-file envelope,
+                # so rejection messages alone cannot distinguish format
+                # degeneration from truncation.  Log a short raw preview.
+                print(
+                    f"[proposer] raw preview ({len(sample.text)} chars): "
+                    f"{sample.text[:200]!r}",
+                    flush=True,
+                )
                 try:
                     return parse_candidate_patch(
                         sample.text, parent_bank_digest=packet.parent_bank_digest

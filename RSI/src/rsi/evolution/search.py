@@ -444,7 +444,33 @@ class EvolutionSearch:
             )
             if hq:
                 last_err = CandidateInvalid("evidence contract violated: " + "; ".join(hq))
-                retry_notes.append("evidence contract violated: " + "; ".join(hq))
+                # 2026-12-03 smoke r2 事故: an abstract restatement does not
+                # move the model — 3/3 attempts kept emitting bare flat-file
+                # envelopes (a DIFFERENT component name each time, so the
+                # generation itself was healthy).  The note must carry the
+                # LITERAL missing pieces: a full-envelope example and real
+                # task ids to copy from THIS packet's failure fragments.
+                # (E1's proposer complied only because its packet was rich;
+                # a thin packet needs the contract spelled out concretely.)
+                frag_ids = [f.task_id for f in packet.failure_fragments[:2] if getattr(f, "task_id", "")]
+                id_hint = ""
+                if frag_ids:
+                    id_hint = (
+                        " Copy an evidence ref VERBATIM from this packet's failure fragments, "
+                        f"e.g. {frag_ids[0]!r}."
+                    )
+                retry_notes.append(
+                    "evidence contract violated: " + "; ".join(hq)
+                    + " Your patch JSON MUST be a FULL envelope, not a bare flat-file object. "
+                    'Required shape: {"path": "components/<name>.py", "entrypoint": "<name>", '
+                    '"hypothesis": "<one sentence naming the failure mechanism AND the fix mechanism>", '
+                    '"evidence_refs": ["<task id copied from the failure fragments above>", ...], '
+                    '"content": "<full component source>"}.'
+                    " The hypothesis must be at least 24 characters and name a concrete mechanism"
+                    " (e.g. 'the actor repeats budget-consuming actions because no guard tracks "
+                    "the tool budget; a before_model component that counts tool calls and forces "
+                    "an early finish restores success')." + id_hint
+                )
                 print(f"[proposer] gen{packet.generation} attempt{_repair} evidence-rejected: {hq}", flush=True)
                 continue
             try:
