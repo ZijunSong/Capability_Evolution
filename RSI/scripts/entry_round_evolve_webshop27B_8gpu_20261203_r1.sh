@@ -59,7 +59,19 @@ def pip(*args, limit=900):
     r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-i", MIRROR, *args], timeout=limit)
     return r.returncode
 
-# fast GPU gate BEFORE the long chain (round-A hardening; E1 checked late)
+# torch/transformers install guard FIRST (fresh nodes ship without torch —
+# xbfin r1 事故: an early `import torch` GPU gate crashed 3 attempts in ~40s
+# each with ModuleNotFoundError before anything could install it; the E1/E0
+# need-loop order is load-bearing).  GPU gate comes only AFTER the guard.
+need = []
+for mod, pkg in (("yaml", "pyyaml"), ("numpy", "numpy"), ("torch", "torch==2.10.0"),
+                 ("transformers", "transformers==5.17.0")):
+    try:
+        importlib.import_module(mod)
+    except ImportError:
+        need.append(pkg)
+if need:
+    pip(*need)
 import torch as _t0
 n0 = _t0.cuda.device_count() if _t0.cuda.is_available() else 0
 print("torch", _t0.__version__, "devices", n0, flush=True)
