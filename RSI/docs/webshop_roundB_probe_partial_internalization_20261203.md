@@ -154,4 +154,11 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - **飞行前抓 bug**：MERGE 初版 missing 断言拿全部 64 题对照——smoke 每分片只跑 1 题（共 8 题）必然断言炸。修复：按本 run 实际调度范围断言（分片 i 跑 `all_ids[i::8][:max_ep]`，与采集器 slice-then-cap 逐字同口径）。
 - 平台件：description 403 字符（≤500）；队列 2334/优先级 5/retry 2/告警 songzijun 与 probe submit 同拓扑。烟测先行（ROUND_SCOUT_MODE=smoke，8 题×1 GPU）。
 
+### 迭代 11（2026-12-04 凌晨，scout 烟测 r1 快速失败 + 修复——argparse 契约遗漏）
+
+- **烟测车 t-20261204003235-4tphe failed（runTime 1495s）**：三阶段走到 SCOUT，8 分片**全部在同一秒级错误**死掉：`collect_round_probe_prefixes.py: error: the following arguments are required: --panel`。根因：迭代 10 给采集器加 `--tasks-json` 时只让它覆盖 panel 路径，**argparse 里 `--panel` 仍是 `required=True`**——scout 入口只传 tasks-json 不传 panel，8 进程全在 parse 阶段死。dep 链/模型预拷贝/data prepare 均已绿（prepare frozen f9f08bad 11783 题），失败点在模型加载之前，浪费的只是队列分钟。
+- **修复**：`--panel` 改可选（default=""），parse 后加"二者必居其一"校验（`ap.error("either --tasks-json or --panel must be given")`）。本机三条路径实测：tasks-json 过 parse 到预期 CUDA ProtocolViolation ✓；panel+panel-name 老路径回归绿（probe_dev 32 tasks 正常解析）✓；两者皆缺时干净报错 ✓。
+- 教训：扩参时 required 参数的"被覆盖"必须同步降级为可选——`--help` 只显示用法不显示 required 失败，烟测/本地 dry-run 要跑**真实参数组合**的 parse 层，不是只看 --help。
+- 修复与文档提交后重提 smoke（r2 tag）。
+
 （后续迭代按时间追加）

@@ -37,7 +37,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     ap.add_argument("--bank", required=True, help="residual bank dir (student rollout view)")
-    ap.add_argument("--panel", required=True, help="frozen round panels JSON")
+    ap.add_argument("--panel", default="",
+                    help="frozen round panels JSON (required unless --tasks-json is given)")
     ap.add_argument("--panel-name", default="probe_dev")
     ap.add_argument("--tasks-json", default="",
                     help="explicit task list (bare [ids] or {\"task_ids\": [...]}) — overrides --panel/--panel-name; "
@@ -52,6 +53,8 @@ def main() -> int:
                     help="optional per-episode ending jsonl (task_id, purchased, ended_by_finish, n_decisions, seconds)")
     ap.add_argument("--seed-namespace", default="roundb-webshop-probe")
     args = ap.parse_args()
+    if not args.tasks_json and not args.panel:
+        ap.error("either --tasks-json or --panel must be given")
 
     cfg = load_config(args.config)
     parts = build_runtime_parts(cfg.section("runtime"))
