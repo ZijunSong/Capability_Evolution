@@ -294,7 +294,13 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 
 **四、GREEN 分支准备（与烟测排队并行完成，提交 410c86c）**：B1 训练入口此前从未以本形态执行过一步（骨架 proven 自 27B round train 入口，但 WebShop B1 接线是新的）——补 `ROUND_TRAIN_SMOKE` 烟测模式（2 optimizer 步、smoke-only cid `round_b1_webshop9b_20261203_r1_smoke`、decision/rows 产物目录全部隔离进 smoke run dir，烟测产物永不混入正式目录）；launch 替换→烟测重写→冻结断言链已本地 CPU 干跑全通（student_bank=round_b1_residual、batches=2、全部断言绿）。探针 GREEN 后先发训练烟测车，绿了再发 21 步 formal。
 **五、运行记录**（发车后回填）：
-- 探针烟测 **t-20261204132752-p0dk9：14:47 succeed（584s），全绿**。帧选择精确落位（2/939 trigger，plain_finish frame: 939 of 11362 trigger-pool states；2/348 controls），reused_inputs_provenance sha256=84de9ef9… 落盘；**首个触发态即打出机制信号：g00515 plain 提 finish、guided 在提示下改提 search 继续（bad_to_good=1，v2 中结构性恒零的计数首次可测）**；good_to_bad=0；plain_rebuild_drift=0/4 从进程内报告真实读出（取证修复生效）；采样栈与 v2 formal r2 同栈可比。烟测判据全过 → formal 发车。本地 dry 全链验证：n_trigger_available=939、n_control_available=348、denominator_note="32/939 trigger candidates used (plain_finish frame: 939 of 11362 trigger-pool states); 16/348 controls used"。
+- 探针烟测 **t-20261204132752-p0dk9：14:47 succeed（584s），全绿**。帧选择精确落位（2/939 trigger，plain_finish frame: 939 of 11362 trigger-pool states；2/348 controls），reused_inputs_provenance sha256=84de9ef9… 落盘；**首个触发态即打出机制信号：g00515 plain 提 finish、guided 在提示下改提 search 继续（bad_to_good=1，v2 中结构性恒零的计数首次可测）**；good_to_bad=0；plain_rebuild_drift=0/4 从进程内报告真实读出（取证修复生效）；采样栈与 v2 formal r2 同栈可比。烟测判据全过 → formal 发车。
+- 探针 formal **t-20261204145953-y33sn：16:xx succeed（2537s），判读落盘**。帧选择 32/939（plain_finish frame: 939 of 11362 trigger-pool states）+ 16/348 对照，48 任务。
+- **四元计数：good_plain=41、good_guided=41、bad_to_good=6、good_to_bad=6 → 6 ≥ 6+2 不成立，selection_hint_ok=False，判 RED。B1 部分内化训练按预登记不排期。**
+- 与 v2 RED 的性质区别（关键判读）：**v2 是仪器问题（采样功率不足，bad_to_good 结构性归零）；v3 是真实测量结果**。v3 里 bad_to_good=6——overlay 提示对 6 个 plain-bad 触发态**全部修正成功**（6/6：finish 被掰回 search/click 继续），W1 的修正力真实存在；但 good_to_bad 也=6——提示把 6 个本来好的提议弄坏（bad_reason_breakdown：guided_finish=4，提示没拦住 finish 4 次；guided_unparseable=2，提示扰动后 512 token 截断解析失败）。**净效应为零，双侧抵消型 RED**。这不是"提示无用"，是"提示净收益不够开训"。
+- 翻转明细落盘：bad_to_good = g00515/g00649/g00700/g00703/g00836/g00955；good_to_bad = g00554/g00584/g00603/g00730/g00821/g00833。
+- plain_rebuild_drift=4/48 **首次真实非零**（g00603#6 2286vs2317、g00767#17 1833vs1864、g02086#15 2103vs2134 等，~31 token 差=有状态 residual 提示真实触发）——同时闭环了 v2 那行"0/48 恒等成立"实为空证的取证漏洞（见本迭代第三节）。
+- 按预登记分支执行：RED → W1 内化如实判死并记录，不排期 B1，不挪门。**residual 侧（W2）内化转向仍是用户决策项**（26.8% 硬题买下证据不变；探针规则测的是 overlay，未给 residual 开门，转向=改预登记目标须拍板）。本地 dry 全链验证：n_trigger_available=939、n_control_available=348、denominator_note="32/939 trigger candidates used (plain_finish frame: 939 of 11362 trigger-pool states); 16/348 controls used"。
 
 **三、运行记录**（发车后回填）：
 
