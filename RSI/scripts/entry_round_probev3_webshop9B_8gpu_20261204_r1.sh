@@ -284,10 +284,11 @@ for row in r.get("rows", []):
             _bad[f"{side}_error"] += 1
 print("bad_reason_breakdown (trigger rows):", json.dumps(dict(_bad), ensure_ascii=False))
 print("flip task_ids:", json.dumps(_flip, ensure_ascii=False))
-# Plain-rebuild drift (soft metric, v2 contract kept).
-import webshop_probe_sample_fn as _wsf
-_drift = _wsf.plain_rebuild_drift()
-print(f"plain_rebuild_drift: {len(_drift)}/{len(r.get('rows', []))} candidates"
+# Plain-rebuild drift (soft metric, v2 contract kept) — read from the REPORT
+# (persisted in-process by cmd_probe).  A fresh-process module import here
+# would read an empty ledger and print a vacuous "0/48" (v2 t-xqprv lesson).
+_drift = r.get("plain_rebuild_drift", [])
+print(f"plain_rebuild_drift: {r.get('plain_rebuild_drift_n', len(_drift))}/{len(r.get('rows', []))} candidates"
       + (f" e.g. {_drift[:3]}" if _drift else " (identity held everywhere)"))
 PY
   ls -la "$WEBSHOP_PROBEV3_OUT_ROOT"

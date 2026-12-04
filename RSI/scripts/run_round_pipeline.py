@@ -201,6 +201,16 @@ def cmd_probe(args) -> int:
     sample_fn = getattr(importlib.import_module(mod_name), fn_name)
     judge_fn = getattr(importlib.import_module(args.judge_fn_module), args.judge_fn) if args.judge_fn_module else (lambda c, p, g: bool(p))
     report = run_probe(selected=selected, sample_fn=sample_fn, judge_fn=judge_fn)
+    # Persist the plain-rebuild drift ledger from the SAME process that sampled
+    # (the ledger lives inside the sample_fn module; reading it from a fresh
+    # process — as the entry summary blocks did in v2 — is structurally zero
+    # and proved vacuous provenance: t-xqprv printed "0/48" that never measured
+    # anything).
+    sample_mod = sys.modules.get(mod_name)
+    if sample_mod is not None and hasattr(sample_mod, "plain_rebuild_drift"):
+        _drift = sample_mod.plain_rebuild_drift()
+        report["plain_rebuild_drift_n"] = len(_drift)
+        report["plain_rebuild_drift"] = _drift[:50]
     out = write_probe_report(report, args.out or (ROUND_ROOT / "probe" / "probe_report.json"))
     print(json.dumps({"report": str(out), "counts": report["counts"], "selection_hint_ok": report["selection_hint_ok"]}, indent=2))
     return 0

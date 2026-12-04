@@ -37,3 +37,14 @@ def test_plain_rebuild_drift_helper_contract() -> None:
     drift = wsf.plain_rebuild_drift()
     assert isinstance(drift, list)
     assert drift is not wsf._PLAIN_REBUILD_DRIFT  # copy, not the live ledger
+
+
+def test_drift_persisted_into_probe_report_in_process() -> None:
+    # v2 t-xqprv lesson: the entry summary block imported the sample_fn module
+    # in a FRESH process, so its drift ledger was always empty and the printed
+    # "0/48" measured nothing.  cmd_probe must attach the ledger (same process
+    # that sampled) into the report before write_probe_report.
+    src = (Path(__file__).resolve().parents[2] / "scripts" / "run_round_pipeline.py").read_text(encoding="utf-8")
+    assert 'report["plain_rebuild_drift_n"]' in src
+    assert 'report["plain_rebuild_drift"]' in src
+    assert src.index("report = run_probe(") < src.index('report["plain_rebuild_drift_n"]')
