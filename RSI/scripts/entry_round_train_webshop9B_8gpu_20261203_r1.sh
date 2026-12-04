@@ -42,6 +42,17 @@ MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-9B
 BATCHES=21                      # B1 = 21 optimizer steps (continues to B2 at batch 21)
 EXPECT_CID="round_b1_webshop9b_20261203_r1"
+# 烟测铁律 (2026-12-04): the B1 train entry had NEVER executed one step in
+# this exact form (skeleton proven from the 27B round train entry, but the
+# WebShop B1 wiring — launch substitution, harness_plan bank routing, funnel
+# keys — is fresh).  ROUND_TRAIN_SMOKE=1 runs 2 optimizer steps under a
+# SMOKE-ONLY cid so smoke artifacts can never mix into the formal run dir
+# (results discipline); the formal submit stays gated on smoke green.
+TRAIN_SMOKE="${ROUND_TRAIN_SMOKE:-0}"
+if [ "$TRAIN_SMOKE" = "1" ]; then
+  BATCHES=2
+  EXPECT_CID="round_b1_webshop9b_20261203_r1_smoke"
+fi
 SRC_CFG="$RSI_ROOT/configs/round_20261202/webshop_9b_roundB1.yaml"
 OVERLAY_BANK="$RSI_ROOT/banks/webshop_round_20261203/round_b1_overlay"
 RESIDUAL_BANK="$RSI_ROOT/banks/webshop_round_20261203/round_b1_residual"
@@ -49,7 +60,7 @@ SCHEDULE="$RSI_ROOT/data/schedules/round_webshop_20261203_42batch.jsonl"
 RUN_DIR="$RSI_ROOT/runs/$EXPECT_CID"
 LAUNCH_DIR="$RUN_DIR/launch"
 LAUNCH_CFG="$LAUNCH_DIR/webshop_9b_roundB1.yaml"
-CFG_RUNTIME="/tmp/rsi_round_b1_webshop9b_20261203_r1.yaml"
+CFG_RUNTIME="/tmp/rsi_${EXPECT_CID}.yaml"
 export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 export FLA_TILELANG=0
@@ -187,6 +198,25 @@ fi
 # per-node /tmp copy (multinode rule 2, single-node form): every rank of THIS
 # node reads the SAME /tmp file; fix model path + runs root on the copy.
 cp -f "$LAUNCH_CFG" "$CFG_RUNTIME"
+if [ "$TRAIN_SMOKE" = "1" ]; then
+  # Smoke-only runtime rewrite — the pristine launch resolution stays in the
+  # smoke run dir; the /tmp runtime copy gets: 2 optimizer steps, the smoke
+  # cid, and artifact dirs under the smoke run dir, so smoke artifacts can
+  # never mix into the formal run dir (results discipline).
+  python3 - "$CFG_RUNTIME" "$EXPECT_CID" "$BATCHES" << 'PYEOF'
+import sys, yaml
+p, cid, batches = sys.argv[1], sys.argv[2], int(sys.argv[3])
+cfg = yaml.safe_load(open(p))
+cfg["campaign_id"] = cid
+cfg["training"]["target_optimizer_steps"] = batches
+cfg["training"]["max_rollout_batches"] = batches
+base = f"/mnt/songzijun/Capability_Evolution/RSI/runs/{cid}"
+cfg["training"]["decision_dump_dir"] = f"{base}/decisions"
+cfg["training"]["dump_rows_dir"] = f"{base}/rows"
+yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, allow_unicode=True)
+print(f"smoke rewrite: cid={cid} batches={batches} dirs -> {base}")
+PYEOF
+fi
 python3 - "$CFG_RUNTIME" "$EXPECT_CID" "$BATCHES" "$RESIDUAL_BANK" "$OVERLAY_BANK" "$SCHEDULE" "$MODEL_LOCAL" << 'PYEOF'
 import sys, yaml
 p, cid, batches, residual, overlay, schedule, model_local = \
@@ -274,7 +304,7 @@ except Exception:
     --max-restarts="${TORCHRUN_MAX_RESTARTS:-3}" \
     --master_addr=127.0.0.1 --master_port="${TORCHRUN_MASTER_PORT:-29833}" \
     -m rsi.cli train --config "$CFG_RUNTIME" --bank "$RESIDUAL_BANK" 2>&1 \
-    | tee "/tmp/rsi_round_b1_webshop9b_20261203_r1_train_full.log" \
+    | tee "/tmp/rsi_${EXPECT_CID}_train_full.log" \
     | tee "$RUN_DIR/train_full.log" | tail -150
   RC=${PIPESTATUS[0]}
   set -e
