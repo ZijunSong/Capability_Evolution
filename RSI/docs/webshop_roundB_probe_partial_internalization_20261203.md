@@ -341,5 +341,17 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 
 **七、运行记录**（发车后回填）：
 
-- 烟测：待发。
-- formal：待发。
+- 烟测 **t-20261204173335-ofvjc：17:41 succeed（9m34s），全绿**。帧选择精确落位（2/1281 trigger，hint_fired frame: 1281 of 11362 trigger-pool states；2/348 controls）；**全池帧 census 首次实测落盘：rendered=11362、hint_fired=1281（11.3%）、identity=10081、no_recorded_ids=0**——功率充足（预登记估计 ~900+，实测更高），军规⑩同进程持久化在真实运行中验证生效（census 从报告读出，非新进程空账本）；judge 恒等复用 v3。**首个机制信号：g00603 上 plain 提新搜索（好）、guided 提 finish("unable_to_find_exact_match")（坏）**——正是预登记第五.3 条担心的情形：提示文本自己写着 "conclude that the task is impossible"，把模型推向放弃式收尾；该任务在 v3（overlay 弄坏它）与 v3 drift（提示注入态）中同样出现，是提示扰动敏感案例。烟测判据全过 → formal 发车。
+- formal **t-20261204220231-wtyql：22:02 发车（32/16/8，帧 1281 态）**，在途。
+
+### 迭代 24-27B（2026-12-04 晚，27B 轨（本轨号独立于 W2 线，避免撞号）：champion 缺 W1 组件发现 → 移植决策 + 27B 探针 v3 栈预登记落地 + 烟测发车）
+
+- 用户指令"继续推进27B的实验即可"；本轨由 27B 会话专责推进（9B 轨见迭代 22/23）。
+- **27B champion 结构发现**：runs/e1_webshop_27b_r12 champion bank（0f84b107）**只有 1 个组件 goal_constraint_tracker——没有任何 W1 finish 组件**。这解释了 +0.59pp（27B round A 自进化没有进化出 finish 拦截），也推翻了迭代 20 预登记中"census 显著 → 从 0f84b107 编译 27B 三件 bank"的可行性——从无 W1 的 champion 编不出 W1 bank。**决策：移植 9B 已编译三件 bank**（full/residual/overlay；组件为纯 before_model 文本提示，模型无关，仅 docstring 带 9B provenance 字样）；移植 provenance 由探针入口落盘 transplant_provenance.json。
+- **候选池设计（免 ~15h 采集）**：27B census 产物（t-soylr，minimal bank，harness_select 2181 题，seed 42）的 prefix 记录带全量探针 schema（view/events/student_prompt_token_ids/sampled_action_token_ids 已核实）→ 探针完全复用 census 产物，**零新 GPU 采集**。census 是 minimal 部署，其记录正是"裸模型运行时真值"。
+- **27B 线 plain 侧组成预登记（与 9B v3 的差异，先于任何运行落盘）**：plain = census 记录 ids（minimal 真值；residual 提示双侧都不在场 → 四元计数隔离 overlay 单一效应）；guided = raw + 移植 overlay（e5caf6bb）。drift 账本（重建=raw+residual vs 记录=raw）在采样态上量化 residual 提示触发率，把 residual 贡献从 overlay 效应中诚实分离。若探针过门且 drift 显示 residual 在采样态有实质触发，再决定是否需要 residual 校正重测（预登记为应急分支，非默认路径）。四元规则逐字不动：bad_to_good ≥ good_to_bad + 2。
+- **栈落地（三件套，验证全绿）**：configs/round_20261202/webshop_27b_roundB1.yaml（对 9B roundB1 逐字段 diff 恰 6 处预期置换：campaign_id/model_path/两个 dump 目录/round_id/readiness_ref；runtime 块完全一致；load_config 构造绿）；entry_round_probev3_webshop27B_8gpu_20261204_r1.sh（**单模式词 ROUND_PROBEV3_MODE=smoke|formal 入口自解析**——军规⑧ census 开关失误的直接应用；pool 构建带 sha256 pin + 27B tokenizer 解码普查 → pool_census.json；移植 provenance 落盘；partial=烟测仅验栈无完备门 / full=formal 门 census 2181 完备 + 27B 硬集 v2；PROBE 调用与 verdict 块逐字沿用 9B v3——drift 从 report 进程内读，不重蹈 v2 空证）；submit_round_probev3_webshop27B_8gpu_20261204_r1.sh（拓扑逐字同 9B v3：queue 2334 / priority 5 / retry 2 / 8 卡；desc 413 字）。bash -n ×2 绿。
+- **烟测发车**：**t-20261204220250-xpesl**（22:02 建，ROUND_PROBEV3_MODE=smoke，partial census 池快照 sha256 pin，2/2/1 仅验栈不作判读）。绿 → 等 census 完车（投影 12-05 凌晨）后发 formal（32/16/8，帧=记录 finish 态 ∩ capability_applies）。
+- 预登记决策分支：GREEN → 27B B1 训练排期决策（与 9B v3 RED 后的 W2 转向并列汇报用户）；RED → 27B W1 内化如实判死，27B 线以 census truth + 散文发现 + 探针判读记录性收口。无论结果，denominator/帧普查/bad_reason_breakdown/flip 明细/drift 全落盘。
+
+（后续迭代按时间追加）
