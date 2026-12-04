@@ -342,7 +342,12 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 **七、运行记录**（发车后回填）：
 
 - 烟测 **t-20261204173335-ofvjc：17:41 succeed（9m34s），全绿**。帧选择精确落位（2/1281 trigger，hint_fired frame: 1281 of 11362 trigger-pool states；2/348 controls）；**全池帧 census 首次实测落盘：rendered=11362、hint_fired=1281（11.3%）、identity=10081、no_recorded_ids=0**——功率充足（预登记估计 ~900+，实测更高），军规⑩同进程持久化在真实运行中验证生效（census 从报告读出，非新进程空账本）；judge 恒等复用 v3。**首个机制信号：g00603 上 plain 提新搜索（好）、guided 提 finish("unable_to_find_exact_match")（坏）**——正是预登记第五.3 条担心的情形：提示文本自己写着 "conclude that the task is impossible"，把模型推向放弃式收尾；该任务在 v3（overlay 弄坏它）与 v3 drift（提示注入态）中同样出现，是提示扰动敏感案例。烟测判据全过 → formal 发车。
-- formal **t-20261204220231-wtyql：22:02 发车（32/16/8，帧 1281 态）**，在途。
+- formal **t-20261204220231-wtyql：22:02 发车，23:34 succeed（1h30m，32/16/8，帧 1281 态，47 任务），判读落盘**。
+- **四元计数：good_plain=43、good_guided=41、bad_to_good=4、good_to_bad=6 → 4 ≥ 6+2 不成立，selection_hint_ok=False，判 RED。按预登记分支：W2 内化在本设计下不排期，9B 线转入收线归档决策（总汇总第五节 D）。**
+- 与 v3 同属**真实双侧抵消型 RED**（帧=能力自身触发条件、功率充足 1281/11362=11.3%、零缺记录，非仪器问题）：提示对 plain-bad 态的修正力真实（4/5 修复），但同一批 32 态上弄坏 6 个好提议。**bad_reason_breakdown 给出新机制成分：good_to_bad 的构成 = guided_finish 4 次 + guided_unparseable 2 次（+1 双坏行）——提示文本自带的放弃性建议（"conclude that the task is impossible" / "consider that the item may not be available"）在硬题上恰好把 4 个态推向放弃式收尾**；硬集上 26.8% 的题其实买得下来，提示的"可能没有货"建议校准错位。另 plain_unparseable=5（4 修复 + 1 双坏行）：raw 模型在提示触发态上有真实垃圾输出率，提示也修不稳它。
+- 翻转明细落盘：bad_to_good = g01562/g02201/g02364/g02523；good_to_bad = **g00603**/g01151/g01244/g01741/g01913/g02258（g00603 在 v3/drift/W2 三台仪器上连续出现，提示扰动敏感案例实锤）。
+- **测量层级边界（预登记第五.2 条执行）**：RED = "proposal 级净收益不达标、本设计下不开训"；26.8% episode 级副证照实存档不推翻，episode 级仪器须另立新预登记（本轮不做）。
+- 诚实性输入全落盘：denominator_note（32/1281 + hint_fired frame: 1281 of 11362 trigger-pool states; 16/348 controls）、hint_frame_census（rendered=11362/hint_fired=1281/identity=10081/no_recorded_ids=0，烟测与 formal 两次运行逐字节一致）、bad_reason_breakdown、flip task_ids 全进 probe_report.json（runs/round_20261203_webshop9b/probe_w2/）。
 
 ### 迭代 24-27B（2026-12-04 晚，27B 轨（本轨号独立于 W2 线，避免撞号）：champion 缺 W1 组件发现 → 移植决策 + 27B 探针 v3 栈预登记落地 + 烟测发车）
 
