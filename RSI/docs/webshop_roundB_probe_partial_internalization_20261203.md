@@ -294,7 +294,7 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 
 **四、GREEN 分支准备（与烟测排队并行完成，提交 410c86c）**：B1 训练入口此前从未以本形态执行过一步（骨架 proven 自 27B round train 入口，但 WebShop B1 接线是新的）——补 `ROUND_TRAIN_SMOKE` 烟测模式（2 optimizer 步、smoke-only cid `round_b1_webshop9b_20261203_r1_smoke`、decision/rows 产物目录全部隔离进 smoke run dir，烟测产物永不混入正式目录）；launch 替换→烟测重写→冻结断言链已本地 CPU 干跑全通（student_bank=round_b1_residual、batches=2、全部断言绿）。探针 GREEN 后先发训练烟测车，绿了再发 21 步 formal。
 **五、运行记录**（发车后回填）：
-- 探针烟测 t-20261204132752-p0dk9：13:27 建车，队列中（27B census soylr 占用同队列一个 8 卡节点）。本地 dry 全链验证：n_trigger_available=939、n_control_available=348、denominator_note="32/939 trigger candidates used (plain_finish frame: 939 of 11362 trigger-pool states); 16/348 controls used"。
+- 探针烟测 **t-20261204132752-p0dk9：14:47 succeed（584s），全绿**。帧选择精确落位（2/939 trigger，plain_finish frame: 939 of 11362 trigger-pool states；2/348 controls），reused_inputs_provenance sha256=84de9ef9… 落盘；**首个触发态即打出机制信号：g00515 plain 提 finish、guided 在提示下改提 search 继续（bad_to_good=1，v2 中结构性恒零的计数首次可测）**；good_to_bad=0；plain_rebuild_drift=0/4 从进程内报告真实读出（取证修复生效）；采样栈与 v2 formal r2 同栈可比。烟测判据全过 → formal 发车。本地 dry 全链验证：n_trigger_available=939、n_control_available=348、denominator_note="32/939 trigger candidates used (plain_finish frame: 939 of 11362 trigger-pool states); 16/348 controls used"。
 
 **三、运行记录**（发车后回填）：
 
