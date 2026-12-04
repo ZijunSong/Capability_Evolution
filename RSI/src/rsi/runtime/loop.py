@@ -90,8 +90,6 @@ class MinimalLoop:
     # ------------------------------------------------------------------
     def run_episode(self, task: PublicTask, seed: int) -> EpisodeResult:
         ledger = BudgetLedger(spec=self.budgets)
-        catalog = self.env.tool_catalog()
-        init_obs = self.env.reset(task, seed)
 
         # Episode watchdog (jsrku/2os96 postmortem): a stalled episode inside a
         # non-interruptible call (env.step C layer, generate kernel, disk-full
@@ -103,6 +101,11 @@ class MinimalLoop:
         # checkpoint, <=checkpoint_every steps lost). This is the only kill
         # path that works from inside the parent-process episode architecture
         # (spawn/fork isolation are proven impossible in this stack).
+        #
+        # rj7qp postmortem (2026-12-04): the arm point used to sit AFTER
+        # env.reset — the env-build region (tool_catalog / reset / scenario
+        # init) was unwatched, and that is exactly where the round-A analysis
+        # panel wedged.  Arm BEFORE any env call.
         import os
         import threading
 
@@ -129,6 +132,9 @@ class MinimalLoop:
 
         _wd_thread = threading.Thread(target=_episode_watchdog, daemon=True, name="episode-watchdog")
         _wd_thread.start()
+
+        catalog = self.env.tool_catalog()
+        init_obs = self.env.reset(task, seed)
 
         api = MeteredAPI(
             tool_runner=self._component_tool_runner,

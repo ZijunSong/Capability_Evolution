@@ -131,6 +131,21 @@ def run_evolve(
     # char caps — the proposer reads evidence, not whole trajectories.
     def analysis_runner(bank) -> dict[str, Any]:
         analysis_role = str(cfg.section("suite").get("evolution_role", "work_train"))
+        # xiofa/rj7qp postmortem (2026-12-04): E1's analysis pool was the
+        # provider's default 64-task work_train slice (task_providers.py
+        # ``dev_pool[:64]``), so the serial in-master analysis pass cost 64
+        # episodes per generation — overnight-feasible.  In the frozen-panel
+        # era ``evolution_role: work_train`` resolves to the FULL 664-task
+        # frozen panel, i.e. 664 SERIAL master-process episodes per
+        # generation (policy is injected → the parallel routing in run_eval
+        # is bypassed): xiofa ground through one SILENTLY for ~11h (parent
+        # panel done 18:38 → gen0 proposal 05:42), looking exactly like a
+        # hard hang in the logs (only rare provider cache-hit lines), and was
+        # misdiagnosed as frozen and killed at gen1; rj7qp replayed the same
+        # signature.  NOT a wedge — a geometry bug: 8 generations × 11h serial
+        # is infeasible AND indistinguishable from a hang.  Cap it back to
+        # E1's geometry; ``RSI_ANALYSIS_MAX_TASKS`` overrides.
+        analysis_max = int(os.environ.get("RSI_ANALYSIS_MAX_TASKS") or 64)
         result = run_panel(
             cfg,
             policy=policy,
@@ -138,6 +153,7 @@ def run_evolve(
             role=analysis_role,
             seed=cfg.seed,
             campaign_id=f"{cfg.campaign_id}-analysis",
+            max_per_domain=analysis_max,
         )
         # capture real steps from the traces via per-task telemetry only —
         # run_panel does not persist traces; the fragment therefore quotes the
@@ -205,6 +221,11 @@ def run_evolve(
             "success_cases": success_cases[:4],
             "invalid_cases": invalid_cases,
             "failure_windows": failure_windows[:12],
+            # rj7qp postmortem provenance: the analysis pool geometry must be
+            # auditable (E1 = 64-task slice; the unbounded 664-serial variant
+            # is what wedged the round-A formals).
+            "analysis_task_budget": analysis_max,
+            "analysis_tasks_run": len(result.per_task),
         }
 
     def result_component_effects(m: dict[str, Any]) -> dict:

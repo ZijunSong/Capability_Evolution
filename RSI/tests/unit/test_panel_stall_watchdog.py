@@ -19,6 +19,10 @@ from __future__ import annotations
 import pytest
 
 from rsi.evaluation.parallel import _payload_timeout_minutes, _worker_stall_minutes
+from rsi.evaluation.service import (
+    _arm_serial_task_watchdog,
+    _serial_task_watchdog_minutes,
+)
 
 
 def test_worker_stall_default_is_30min(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,6 +48,86 @@ def test_payload_timeout_default_is_480min(monkeypatch: pytest.MonkeyPatch) -> N
 def test_payload_timeout_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RSI_PANEL_PAYLOAD_TIMEOUT_MINUTES", "600")
     assert _payload_timeout_minutes() == 600.0
+
+
+# --- rj7qp postmortem (2026-12-04): the SERIAL path had no watchdog at all ---
+
+
+def test_serial_task_watchdog_default_is_100min(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RSI_PANEL_TASK_WATCHDOG_MINUTES", raising=False)
+    assert _serial_task_watchdog_minutes() == 100.0
+
+
+def test_serial_task_watchdog_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RSI_PANEL_TASK_WATCHDOG_MINUTES", "150")
+    assert _serial_task_watchdog_minutes() == 150.0
+
+
+def test_serial_task_watchdog_zero_disables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RSI_PANEL_TASK_WATCHDOG_MINUTES", "0")
+    assert _serial_task_watchdog_minutes() == 0.0
+
+
+def test_serial_task_watchdog_disarm_event_no_thread_when_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    monkeypatch.setenv("RSI_PANEL_TASK_WATCHDOG_MINUTES", "0")
+    fired = _arm_serial_task_watchdog(task_id="t", domain="d", role="r")
+    assert isinstance(fired, threading.Event) and not fired.is_set()
+
+
+def test_episode_watchdog_arms_before_env_build_source() -> None:
+    """loop.py run_episode: the watchdog must be armed BEFORE tool_catalog/
+    env.reset — the env-build region is where the round-A analysis panel
+    wedged (xiofa/rj7qp), and arming after reset left it unwatched."""
+    import inspect
+
+    from rsi.runtime.loop import MinimalLoop
+
+    src = inspect.getsource(MinimalLoop.run_episode)
+    arm_pos = src.find('name="episode-watchdog"')
+    reset_pos = src.find("self.env.reset(task, seed)")
+    catalog_pos = src.find("self.env.tool_catalog()")
+    assert 0 < arm_pos < catalog_pos < reset_pos, (
+        "episode watchdog must be armed before tool_catalog()/env.reset()"
+    )
+
+
+def test_serial_run_panel_watchdog_covers_adapter_build_source() -> None:
+    """run_panel's per-task watchdog must arm BEFORE adapter_factory (the
+    wedge region), not only around run_episode."""
+    import inspect
+
+    import rsi.evaluation.service as S
+
+    src = inspect.getsource(S.run_panel)
+    arm_pos = src.find("_arm_serial_task_watchdog(")
+    adapter_pos = src.find("bundle.adapter_factory()")
+    assert 0 < arm_pos < adapter_pos, (
+        "serial task watchdog must arm before the adapter/env build"
+    )
+
+
+def test_analysis_runner_capped_to_e1_geometry_source() -> None:
+    """analysis_runner must bound the analysis panel (RSI_ANALYSIS_MAX_TASKS,
+    default 64 = E1's dev_pool[:64] slice) — the unbounded frozen 664-task
+    serial analysis pass ground SILENTLY for ~11h per generation (xiofa:
+    parent panel done 18:38 → gen0 proposal 05:42), looking like a hard hang
+    and getting the healthy run killed; 8 gens of it is also infeasible."""
+    import inspect
+
+    import rsi.evolution.service as E
+
+    src = inspect.getsource(E.run_evolve)
+    assert "RSI_ANALYSIS_MAX_TASKS" in src
+    assert "or 64)" in src
+    runner_pos = src.find("def analysis_runner")
+    max_pos = src.find("max_per_domain=analysis_max", runner_pos)
+    assert max_pos > runner_pos >= 0, (
+        "analysis_runner must pass max_per_domain=analysis_max"
+    )
 
 
 def test_worker_watchdog_covers_wedge_regions_source() -> None:

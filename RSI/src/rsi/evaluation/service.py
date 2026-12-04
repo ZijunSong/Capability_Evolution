@@ -8,6 +8,7 @@ are flagged; report merge refuses to fold them into formal results.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,60 @@ def resolve_bank(harness: str, bank_ref: str | None) -> LoadedBank:
     raise ProtocolViolation(f"unknown harness mode {harness!r}")
 
 
+def _serial_task_watchdog_minutes() -> float:
+    """Serial run_panel stall watchdog (2026-12-04 hardening round).
+
+    The serial body — ``adapter_factory -> env.reset -> run_episode`` — runs
+    OUTSIDE every parallel-path watchdog (r2's three all live there), and
+    dk53w's r1 wedge class was exactly the unwatched adapter/env-build region
+    (mid-panel silence, 1 GPU at 10-17% SM for hours).  On the serial path a
+    stalled task would otherwise be invisible forever.  A per-task deadline
+    (default 100min: episode watchdog 90 + env-build headroom) turns any
+    stall into a loud ``os._exit(70)`` with a filter-visible STALL line.
+    Note this does NOT fire on SLOW-but-progressing work — xiofa's ~11h
+    silent serial analysis grind completed every episode well inside the
+    deadline; the grind itself is fixed by capping the analysis pool (see
+    evolution.service analysis_runner).  0 disables."""
+    return float(os.environ.get("RSI_PANEL_TASK_WATCHDOG_MINUTES") or 100)
+
+
+def _arm_serial_task_watchdog(task_id: str, domain: str, role: str) -> Any:
+    """Arm the serial-path per-task stall watchdog; returns the disarm Event.
+
+    Daemon thread + ``os._exit(70)`` — the same kill shape as the episode
+    watchdog, because a stall inside a non-interruptible C call can never be
+    interrupted by a raise from the main thread.  The STALL line carries
+    ``watchdog``/``STALL`` so it passes the entry stream filter (军规⑭)."""
+    import threading
+    import time
+
+    fired = threading.Event()
+    limit_min = _serial_task_watchdog_minutes()
+    if limit_min <= 0:
+        return fired
+    deadline = time.monotonic() + limit_min * 60.0
+
+    def _watch(
+        _deadline: float = deadline,
+        _fired: "threading.Event" = fired,
+        _limit: float = limit_min,
+    ) -> None:
+        while not _fired.wait(timeout=30.0):
+            if time.monotonic() < _deadline:
+                continue
+            print(
+                f"[panel-task-watchdog] STALL: serial panel task exceeded "
+                f"{_limit:g}min (task={task_id} domain={domain} role={role}) — "
+                "hard-exiting so the failure is loud (adapter build / env reset / "
+                "episode region is otherwise unwatched on the serial path)",
+                flush=True,
+            )
+            os._exit(70)
+
+    threading.Thread(target=_watch, daemon=True, name="panel-task-watchdog").start()
+    return fired
+
+
 def run_panel(
     cfg: CampaignConfig,
     *,
@@ -141,59 +196,79 @@ def run_panel(
         if max_per_domain is not None:
             tasks = tasks[:max_per_domain]
         for i, task in enumerate(tasks):
-            env = bundle.adapter_factory()
-            loop = MinimalLoop(
-                env=env,
-                policy=policy,
-                bank=bank,
-                budgets=budgets,
-                sampling=sampling,
-                context_policy=context_policy,
-                campaign_id=campaign,
-                # P1 §4: the eval actor-seed namespace is the PANEL SEED (not
-                # the campaign id) — H0 vs bank confirm arms on the same
-                # panel seed now start matched rollouts from the same actor
-                # seeds even when their campaigns/output dirs/banks differ.
-                seed_namespace=f"eval-seed-{seed}",
+            # rj7qp postmortem: arm BEFORE the adapter/env build — the wedge
+            # region — not just around the episode.
+            _wd_fired = _arm_serial_task_watchdog(
+                task_id=task.task_id, domain=domain, role=role
             )
-            t0 = monotonic_ms()
-            result = loop.run_episode(task, seed=seed + i)
-            wall_ms = monotonic_ms() - t0
-            artifact = result.final_artifact
-            if artifact is None:
-                from rsi.contracts.observation import ArtifactRef
+            try:
+                env = bundle.adapter_factory()
+                loop = MinimalLoop(
+                    env=env,
+                    policy=policy,
+                    bank=bank,
+                    budgets=budgets,
+                    sampling=sampling,
+                    context_policy=context_policy,
+                    campaign_id=campaign,
+                    # P1 §4: the eval actor-seed namespace is the PANEL SEED (not
+                    # the campaign id) — H0 vs bank confirm arms on the same
+                    # panel seed now start matched rollouts from the same actor
+                    # seeds even when their campaigns/output dirs/banks differ.
+                    seed_namespace=f"eval-seed-{seed}",
+                )
+                t0 = monotonic_ms()
+                result = loop.run_episode(task, seed=seed + i)
+                wall_ms = monotonic_ms() - t0
+                artifact = result.final_artifact
+                if artifact is None:
+                    from rsi.contracts.observation import ArtifactRef
 
-                artifact = ArtifactRef(ref_id=task.task_id, kind="answer")
-            record = scorer.evaluate(artifact, provider.private_ref(task.task_id))
-            records.append(record)
-            ev_cost = total_cost(result.trace.events)
-            costs.add_episode(
-                success=record.success,
-                protocol_valid=result.trace.terminated_reason not in ("max_actions",),
-                completed=result.trace.terminated_reason == "finish",
-                cost=ev_cost,
-                wall_ms=wall_ms,
-            )
-            per_task[task.task_id] = {
-                "domain": domain,
-                "value": record.value,
-                "metric_name": record.metric_name,
-                "success": record.success,
-                "details": dict(record.details) if isinstance(record.details, dict) else {},
-                "terminated_reason": result.trace.terminated_reason,
-                "n_decisions": len(result.trace.decisions),
-                "wall_ms": wall_ms,
-                "bank_digest": bank.bank_digest,
-                "policy_digest": policy.policy_artifact.policy_id,
-                "synthetic": record.synthetic,
-                "component_errors": dict(result.component_errors),
-                # E1-pre (guide §9): bounded real-step evidence — the actual
-                # actions and observations (truncated) so the evolver can see
-                # WHAT failed, not just that it failed.  Persisted per task in
-                # the eval json; EvidenceStore reads these directly.
-                "steps": _bounded_steps(result.trace),
-            }
-            env.close()
+                    artifact = ArtifactRef(ref_id=task.task_id, kind="answer")
+                record = scorer.evaluate(artifact, provider.private_ref(task.task_id))
+                records.append(record)
+                ev_cost = total_cost(result.trace.events)
+                costs.add_episode(
+                    success=record.success,
+                    protocol_valid=result.trace.terminated_reason not in ("max_actions",),
+                    completed=result.trace.terminated_reason == "finish",
+                    cost=ev_cost,
+                    wall_ms=wall_ms,
+                )
+                per_task[task.task_id] = {
+                    "domain": domain,
+                    "value": record.value,
+                    "metric_name": record.metric_name,
+                    "success": record.success,
+                    "details": dict(record.details) if isinstance(record.details, dict) else {},
+                    "terminated_reason": result.trace.terminated_reason,
+                    "n_decisions": len(result.trace.decisions),
+                    "wall_ms": wall_ms,
+                    "bank_digest": bank.bank_digest,
+                    "policy_digest": policy.policy_artifact.policy_id,
+                    "synthetic": record.synthetic,
+                    "component_errors": dict(result.component_errors),
+                    # E1-pre (guide §9): bounded real-step evidence — the actual
+                    # actions and observations (truncated) so the evolver can see
+                    # WHAT failed, not just that it failed.  Persisted per task in
+                    # the eval json; EvidenceStore reads these directly.
+                    "steps": _bounded_steps(result.trace),
+                }
+                env.close()
+                # xiofa/rj7qp misdiagnosis antidote (2026-12-04): the serial
+                # path used to print NOTHING per task, so an 11h analysis
+                # grind was indistinguishable from a hard hang in the pod log
+                # (both times the run was killed while healthy).  One
+                # filter-visible line per completed task — 'serial-panel'
+                # passes the entry stream filter.
+                print(
+                    f"[serial-panel] done {domain}:{task.task_id} "
+                    f"({len(per_task)}/{len(tasks)}) value={record.value} "
+                    f"reason={result.trace.terminated_reason} wall_ms={wall_ms}",
+                    flush=True,
+                )
+            finally:
+                _wd_fired.set()
 
     suite = aggregate_scores(records, aggregate=str(suite_cfg.get("aggregate", "equal_domain_macro")))
     return EvalRunResult(
