@@ -236,3 +236,25 @@ fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 
 **27B×WebShop formal（kalzl）= succeed，与 o4fp2 完全同构：stopped_reason=PLATEAU（3 代）、evaluated=6/cap16、champion=None**；结果 JSON 顶层 `/evidence_contract=e1_salvage`、adapter env 接线在案、6 个候选 bank 全带耐久章（constraint_verifier/constraint_validator/constraint_tracker×4——27B 提议跟着自身 packet 失败证据走，比 9B 的七名各异更集中但同样是真实多样提案），每代真实上面板均输 parent（tolerance=0.01）。
 
 **WebShop 域总结论（两组合 formal artifact）**：M_F 起点在 12+12 官方门禁面板上三代均无超越基线 ±1% 的候选——round-2 进化层对 WebShop 无供货，无 T_A、无 round-A 训练臂。与 E1 对照（同面板同基座当年有 champion）指向同一解释：第一轮 harnessopd 训练已内化该面板上进化层能提的改进。**矩阵剩 ALFWorld 两辆 formal（dk53w 27B / xiofa 9B，一夜级）在轨。**
+
+### 迭代 16（2026-12-04 凌晨，dk53w/xiofa 双硬挂验尸 + 三级看门狗加固 + r2 重提）
+
+**事故**：两辆 ALFWorld formal 硬挂死——dk53w（27B）17:33 冻结于父面板 566/662（85%，gpu2-6 各剩 7-28 题），xiofa（9B）18:38 冻结于父面板 662/662 刚完成、analysis 面板刚起步（2 条任务加载行后静默）。冻结前吞吐均正常（dk53w ~113 eps/h、xiofa ~196 eps/h）。**远程取证链**：①GPU 每 10 分钟采样时间线显示面板期 7 卡满载 → 冻结点起恰好 1 卡 ~10-17% 低活跃、其余 7 卡归零、持续 4-5 小时；②冻结后日志零字节，无报错/Traceback/propose/packet/candidate（两车都没进提议阶段）；③episode 看门狗（90min 硬杀）未开火、ProcessPoolExecutor 的 BrokenProcessPool（kygt9 修复）未触发 → 卡点在**看门狗覆盖不到的 episode 间隙区**（provider 加载/环境构建/策略装载），且既有看门狗的 STALL 行不含入口过滤器关键词——就算开火了在流日志里也看不见；④平台无 exec 通道，dmesg 拉不到，无法对卡死进程 py-spy 定罪。**用户拍板：杀车+加固+重提 r2**。
+
+**加固（commit 40bef11，三级）**：①worker 级间隙看门狗（parallel.py）：daemon 线程盯"最后一个 assignment 完成"的时间戳，静默超 `RSI_PANEL_WORKER_STALL_MINUTES`（默认 30min，0=关）即 `os._exit(70)` 响死 worker（→BrokenProcessPool 响败）；死线在重 import/策略装载**之前**武装，skipped/success/error 三条完成路径都刷新；STALL 行刻意带 `panel_worker` 令牌过入口过滤器。②master 级 payload 超时：`RSI_PANEL_PAYLOAD_TIMEOUT_MINUTES`（默认 480min，按 27B 95 题/批 ~6h 最坏健康值定）封顶整个面板，超时 `os._exit(70)`（不能 raise——executor 的 atexit join 会在卡死子进程上永久阻塞）。③四个入口脚本流过滤器加 `watchdog`/`STALL` 关键词。**军规⑭：看门狗/报警的日志行必须自带能通过入口流过滤器的关键词，否则响了也看不见**。**军规⑮：run_in_background 的长 pytest 管道（`| grep`）输出全缓冲到退出才落盘，中途 tail 永远是空的——要中途可读就写文件**。
+
+**验证与重提**：门禁 288 passed + 6 新测试；12 failed 全数定性为 `ModuleNotFoundError: appworld`（本机无引擎，环境性，与加固无关）。两辆 smoke 旧产物归档至 `runs/_archive_r1_smokes_pre_watchdog_20261204/`（幂等门会吞旧结果——归档不删）后双 smoke 重提（jmdgt 9B / mvb04 27B，TAG=r2）；绿后重提两 formal（同 cid，磁盘干净无 evolve_result，任务顺序同 seed 复现——若卡点任务特异，r2 会在同位置被新看门狗 30min 内响败，失败证据即卡点定位）。
+
+### 迭代 17（2026-12-04 上午，重大误诊修正：xiofa"硬挂"实为 11h 串行 analysis 静默磨题；r3 四件套修复）
+
+**r2 重提后 9B formal（rj7qp）在父面板完成点（10:11:06，7 worker × 94/95=662 全齐）复现 xiofa 同款签名（2 条尾部 cache-hit 后静默）→ 逐字确定性复现。** 代码追踪找到结构性事实：`run_eval` 的并行路由条件是 `workers>=2 and policy is None`（evaluation/service.py），而 `analysis_runner` 注入的是 **master 自建 policy 对象** → **analysis 面板走串行路径在 master 进程逐题跑**；且 r2 三级看门狗全部住在并行路径/episode 内部，master 串行路径零覆盖。
+
+**然后证据反转**：杀车前先固化 pod 日志（军规：取证再杀），随后发现 9B formal cid 目录里有 05:42/06:34 写入的 gen0 候选 bank（c2388370）与 `evolve/archive/runtime_archive.jsonl` 条目（**status=legal、macro=0.3973、带 scores**）——早于 r2 发车（08:21）。核对 xiofa describe：runTime=52805s（16:46→**07:26 被杀时仍在运行**）。**时间线复原：xiofa 从未挂死**——父面板（16:46→18:38）→ 664 题串行 analysis **静默磨 ~11h**（每小时仅偶尔 cache-hit 行）→ 05:42 完成 analysis+提议 gen0 → 05:42-06:34 候选评测（legal）→ 06:35 提议 gen1 → 07:26 被我们当挂死杀掉。**rj7qp 是同一磨题段被杀（杀时仅进行 24 分钟）**；to5bk（27B）被杀时父面板健康在跑，但其后续同样会进入该磨题段。
+
+**根因（E1-way 复用的真实 divergence）**：E1 时代 `work_train` 池 = provider 默认 `dev_pool[:64]`（task_providers.py:326）→ E1 的 analysis pass 每代 64 题串行，一夜可承受；冻结面板时代 `evolution_role: work_train` 解析到权威 manifest 的 **664 题** → 每代 664 题串行 ≈ 11h（9B）~22h（27B），8 代不可行，且日志上与硬挂死无法区分。**dk53w（27B）仍是真卡**：面板中途 566/662 停止产出、单卡 10-17% SM 持续数小时——卡点=episode 间隙/环境构建区（r2 worker 看门狗+r3 loop.py 修序已覆盖）。
+
+**修复（commit a3490e5，r3 四件套）**：①`analysis_runner` 给 analysis 池加 E1 几何上限（`RSI_ANALYSIS_MAX_TASKS`，默认 64=单域 64 题/代）——可行性修复的主件；②串行 `run_panel` 每题完成打一条 `[serial-panel] done ...` 可见性行（**两次误诊的直接根源就是串行阶段零 stdout**），入口过滤器四脚本加 `serial-panel` 令牌；③串行路径 per-task 看门狗（`RSI_PANEL_TASK_WATCHDOG_MINUTES` 默认 100min，os._exit(70)，覆盖 adapter 构建→env.reset→episode 全段，真卡死响败）；④loop.py 的 episode 看门狗武装点提到 `tool_catalog()/env.reset()` **之前**（原在 reset 后——环境构建区盲区正是 dk53w 卡点类）。单元门 267 全绿。
+
+**军规⑯：日志静默 ≠ 挂死**。串行阶段零输出是常态；定性"挂死"前必须先算该阶段的健康最坏耗时（题数×单题耗时），并用**产物 mtime 时间线**（candidates/、archive/ 写入点）与 job runTime 交叉验证活性——xiofa 的候选 bank mtime 是唯一能推翻误诊的证据。**杀车前先固化 pod 日志与产物清单**（本次正是杀前取证使反转有据可查）。
+
+**r3 重提**：xiofa 孤儿产物整目录归档 `runs/_archive_xiofa_r1_e1way_gen0_alive_at_kill_20261204/`（含 gen0 legal 候选=管线在 formal 配置下端到端跑通的实证）；r2 双 smoke 产物归档 `_archive_r2_smoke{9b,27b}pre_r3_20261204/`；r3 双 smoke = bgsu7（9B）/gt3yj（27B），10:45 提交，绿后同 cid 重提 formal r3（预期：analysis 段 ~70min/代可见推进、总时长从不可行的 4-5 天降回一夜~一天级、真卡死 30-100min 内响败）。
