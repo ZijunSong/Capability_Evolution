@@ -407,6 +407,18 @@ class SelfProposer:
     def propose(self, packet: EvolutionPacket, *, retry_notes: Sequence[str] = ()) -> CandidatePatch:
         from rsi.contracts.policy import SamplingParams
 
+        # qk2il postmortem (2026-12-05, third strike): the serial-path analysis
+        # panel runs its 64 episodes on the SAME device as this proposer
+        # (master policy + proposer share cuda:7) and leaves the card at
+        # 72.5GiB allocated + 5.5GiB reserved-but-unallocated out of 79.18 —
+        # the first proposer prefill then OOMs on a 1.06GiB allocation and the
+        # whole job dies.  Drop the cached blocks before generating so the
+        # prefill finds the reserved-but-unallocated memory free again.
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
         prompt = render_proposer_prompt(packet, retry_notes=retry_notes)
         prompt_ids = self.policy.encode(prompt)
         last_err: BaseException | None = None

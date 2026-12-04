@@ -205,6 +205,11 @@ fi
 echo "== round A evolution ($MODE) =="
 export RSI_PANEL_WORKERS=7
 export RSI_PROPOSER_DEVICE=cuda:7
+# qk2il OOM postmortem (2026-12-05): the serial analysis + proposer share
+# cuda:7; 64 alloc/free cycles fragment the card until the proposer prefill
+# OOMs.  expandable_segments reduces the reserved-but-unallocated component
+# (paired with per-task empty_cache in run_panel + pre-propose empty_cache).
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # 2026-12-05 qk2il observability lesson (INCIDENT WAS LAG, NOT FREEZE — first
 # hypothesis wrong, do not kill on this signature again): stdout went silent
 # 04:45→05:18 while the serial analysis kept completing episodes (GPU + later

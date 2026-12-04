@@ -150,3 +150,41 @@ def test_worker_watchdog_covers_wedge_regions_source() -> None:
     assert src.count("_bump_progress()") >= 3, (
         "skipped / success / error completion paths must all refresh the stall deadline"
     )
+
+
+# --- qk2il OOM postmortem (2026-12-05, third strike): the serial analysis and
+# the proposer share cuda:7; 64 alloc/free cycles left the card at
+# 72.5GiB allocated + 5.5GiB reserved-but-unallocated and the proposer prefill
+# OOMed on its first 1.06GiB allocation ---
+
+
+def test_serial_run_panel_drops_cuda_cache_per_task_source() -> None:
+    """run_panel's serial body must call torch.cuda.empty_cache() after each
+    episode (env.close()) so the next task and the post-panel proposer start
+    with fragmentation dropped."""
+    import inspect
+
+    import rsi.evaluation.service as S
+
+    src = inspect.getsource(S.run_panel)
+    close_pos = src.find("env.close()")
+    cache_pos = src.find("torch.cuda.empty_cache()", close_pos)
+    assert 0 < close_pos < cache_pos, (
+        "serial panel must drop the CUDA cache after env.close() per task"
+    )
+
+
+def test_proposer_drops_cuda_cache_before_generate_source() -> None:
+    """SelfProposer.propose must call torch.cuda.empty_cache() BEFORE the
+    prompt encode / generate — the analysis panel leaves the shared device
+    fragmented and the first prefill allocation is the one that dies."""
+    import inspect
+
+    import rsi.evolution.proposer as P
+
+    src = inspect.getsource(P.SelfProposer.propose)
+    encode_pos = src.find("self.policy.encode(prompt)")
+    cache_pos = src.find("torch.cuda.empty_cache()")
+    assert 0 < cache_pos < encode_pos, (
+        "propose must empty the CUDA cache before encode/generate"
+    )

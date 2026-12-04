@@ -255,6 +255,21 @@ def run_panel(
                     "steps": _bounded_steps(result.trace),
                 }
                 env.close()
+                # qk2il postmortem (2026-12-05): serial analysis episodes share
+                # the master device with the proposer; 64 alloc/free cycles
+                # left 72.5GiB allocated + 5.5GiB reserved-but-unallocated and
+                # the proposer prefill OOMed on its first 1.06GiB allocation
+                # (and r1's unlogged death was the same class mid-analysis on
+                # a long-episode KV spike).  Release the cached blocks after
+                # every episode so each task — and the proposer after the
+                # panel — starts with the fragmentation dropped.
+                try:
+                    import torch
+
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:  # noqa: BLE001 - cache drop is best-effort
+                    pass
                 # xiofa/rj7qp misdiagnosis antidote (2026-12-04): the serial
                 # path used to print NOTHING per task, so an 11h analysis
                 # grind was indistinguishable from a hard hang in the pod log
