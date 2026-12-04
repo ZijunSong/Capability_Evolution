@@ -244,4 +244,38 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - **重要副证**：residual bank（W2 提示在位）在硬题上照样提议 finish（5/8 局收尾）——W2 提示不抑制 finish 提议，v2 探针的预登记前提（触发态存在于 residual 部署形态）实证成立。
 - **formal 发车**：车号 **t-20261204052539-6o1nw**（rsi-roundb-probev2-webshop9b-8gpu-20261204-r1，05:25 建；1439 硬题全采 + 四元 32/16/8，规则逐字不变 + bad 原因分解）。
 
+### 迭代 19（2026-12-04 早晨，formal 探针车 PROBE 阶段崩溃——有状态提示不可重建，plain 侧改采记录 ids）
+
+- **formal v2 t-20261204052539-6o1nw failed（runTime 7286 秒）**：采集段 1439/1439 全部完成（91 分钟），MERGE 普查也过，死在 PROBE 阶段的 **plain 侧恒等硬断言**：`g02086#15: 2103 rebuilt vs 2134 recorded`。采集产物（prefix_candidates.jsonl 11710 候选、shard summaries）完好，重跑只需 MERGE+PROBE（入口幂等按 1439 行跳过采集）。
+- **根因**：residual bank 的 before_model 提示有两个**有状态**组件（loop_detector / 报错指导），其触发依赖该回合**前面决策点积累的组件内部状态**；探针从落盘 events 重建视图时组件状态是全新的，重建不出这些注入（差 31 token）。易任务的 probe_dev/烟测上这些提示几乎不触发，所以 v1/烟测恒等全过——硬任务决策点上才爆。
+- **修复（契约重定义，非绕过）**：记录里的 `student_prompt_token_ids` **就是运行时采样该动作用的 plain prompt 本身**——plain 侧直接采记录 ids（恒等按构造成立）；从零重建降级为**软漂移指标**（`plain_rebuild_drift()`，终判读块打印漂移率=有状态提示频率，不再 fatal）。guided 侧不变（overlay 单组件无状态，capability_applies 纯函数）。新单测 3 例（硬断言回归守卫+记录侧契约+漂移助手），全套件 **263 passed**。提交链：迭代 16=9017d0f、17-18=50e4e85、本修复=bnvgm0gse 车待录。
+- **烟测 r2**：t-20261204073646-ek3wx（采集幂等跳过，只验 MERGE+PROBE 新路径）。绿→formal r2。
+
+### 迭代 20（2026-12-04 上午，用户指令"27B 也一起推进"——27B B 线开线：前提复核 + census 栈落地 + 烟测发车）
+
+- **27B 前提复核（判据修正后重读旧数据）**：27B baseline（runs/eval_baseline_webshop_27b_20261127）四 seed 均值 minimal **32.5%** vs champion 0f84b107 **33.1%（+0.59pp）**——champion bank 在 27B 上几乎无增益，与 9B 的 +25.02pp 完全不同。27B minimal 已远高于 9B minimal（22.82%）。**eval 落盘 steps 是截断存储**（479/500 行 actions 数 ≠ n_decisions），收尾分类不能从 eval 文件判读——27B 的 W1 行为池真相必须靠一次普查（修正判据 collector 自带 truth）。
+- **27B census 栈落地（克隆 9B 已验证栈，差异仅命名/路径）**：配置 `configs/round_20261202/webshop_27b_roundB_census.yaml`（model_path=/tmp/rsi_models/Qwen3.5-27B，runtime 块与 9B 全同，load_config 烟测绿）；入口/submit 克隆自 9B census（判据已是修正版 v2 schema），产出根隔离 `runs/round_20261203_webshop27b/`，27B bf16 ~54GB 单卡放得下（训练线已验证单卡加载），8×1GPU 同拓扑。任务表 digest 3ead8674 + 空 bank 1beba6d6 与 9B census 完全一致（同清单同 bank，纯模型换）。diff 逐行审过：13 处替换全部为命名/路径，无逻辑差异。
+- **27B champion bank 定位**（后续 probe/B1 栈的编译原料）：`runs/e1_webshop_27b_r12/candidates/1e6cec65…/bank`（digest 0f84b107，components/+manifest 在位）。
+- **烟测发车**：车号 **t-20261204075220-soylr**（rsi-roundb-scout-smoke-hsel-webshop27b-8gpu-20261204-r1，07:52 建，8 题 ×1 分片）。绿→formal（2181 题全量，预估 ~8h）。（迭代 21 更正：提交时用错了开关变量名——submit 脚本认 `ROUND_SCOUT_MODE=smoke`，我传的是 `ROUND_SCOUT_SMOKE=1`——MODE 落回 formal，jobName 实为 rsi-roundb-scout-hsel-webshop27b-8gpu-20261204-r1（无 -smoke- 段），该车直接在跑全量 formal 普查，见迭代 21。）
+- 决策树（预登记）：census finish 率 ~0 → 27B 无 W1 行为池，如实否决 27B 的 W1 内化（与 +0.59pp 互证），27B 线转记录性收尾；finish 率显著（~60%+）→ 27B 有 W1 池 → 编译 27B 三件 bank（full/residual/overlay from 0f84b107）→ 27B 探针车。
+
+### 迭代 21（2026-12-04 上午，9B v2 formal r2 判读 **RED** + 27B census 在途重大发现（27B 四成决策输出思考散文））
+
+**一、9B 探针 v2 formal r2（t-20261204074731-xqprv，runTime 841s）——预登记规则判读：RED，B1 不排期**
+
+- collect 幂等跳过（1439 行沿用崩溃车产物），MERGE+PROBE 14 分钟完成，"PROBE V2 COMPLETE"。
+- 四元计数（原文规则 bad_to_good ≥ good_to_bad+2，不改门）：good_plain=48、good_guided=47、**bad_to_good=0、good_to_bad=1 → selection_hint_ok=False，RED**。
+- 诚实性输入全落盘：bad_reason_breakdown={"guided_finish":1}（唯一一次坏翻转是 guided 侧比 plain 多提了个 finish，即 overlay 反而帮倒忙一次）；plain_rebuild_drift=**0/48**（迭代 19 修复后重建恒等成立，有状态提示在 48 个采样点上无一触发）；denominator_note="32/11362 trigger candidates used; 16/348 controls used"。
+- collect analysis（residual bank 重采 1439 硬题）：purchased=386（**26.8%**）、ended_by_finish=1023（71.1%）、truth_missing=0；候选 11710，finish 提议 1023，unparseable 463（3.9%）。迭代 19 修复提交号确认为 **34f683e**。
+- **判读与决定（按预登记原文）**：overlay（finish_owner_gate）在这些硬任务状态上**几乎惰性**——48 个采样状态里 plain 侧全部是好提议（48/48），guided 侧 47 个同样好、1 个变坏、0 个把坏变好。规则 0 ≥ 1+2 不成立，RED。**B1 部分内化训练不排期**。
+- **重要的正面副证（留给用户决策）**：residual hints（W2 搜索环提示）在同样的硬题上把 **26.8% 直接买下来了**（这些题在 minimal 下 0% 购买——硬集就是这么定义的）。W2 在硬任务上有真实咬合力；"内化对象应该是 residual 侧而非 overlay 侧"的方向得到支持，但探针规则本身没给 residual 内化开门（它测的是 overlay），是否转向=用户决策。
+
+**二、27B census（t-20261204075220-soylr）在途——烟测开关失误 + 思考散文发现**
+
+1. **烟测开关用错（提交失误，如实记录）**：submit 脚本的烟测开关是 `ROUND_SCOUT_MODE=smoke`，提交时用了探针脚本的约定 `ROUND_SCOUT_SMOKE=1` → MODE 落回 formal，jobName 无 -smoke- 段，**车直接跑全量 2181 题**。因所有 setup 阶段（依赖链/52G 模型拷贝/prepare 冻结 11783 题/8 分片启动）已在本车内通过、且 9B census 同栈绿过全程，决定让它作为 formal 继续跑，不杀车重排队。**教训：克隆 submit 脚本时开关变量名必须逐字核对，不能凭肌肉记忆。**
+2. **重大发现：27B 在同栈下 ~40% 决策输出思考散文（9B 仅 1.4%）**。量化（各取前 1500 候选解码）：27B pure_json **59.7%** / prose_then_json 19.7% / **no_json_at_all 20.6%**；9B 对照 98.5% / 1.1% / 0.3%。带特殊 token 解码确认散文**没有 `<think>` 标签**——模型把推理直接写成正文（"Wait, the observation text... Let's look at..."），512 token 上限处戛然而止 → 无 JSON → 解析失败 → 错误观察回合 → 磨 30 步预算。**栈侧排除**：9B/27B chat_template.jinja 完全一致、provider 显式传 enable_thinking=False（tiny_hf.py:134）、11-27 baseline eval 与 census 同栈同 bank digest（1beba6d6/0f84b107/944c658d）→ 这是 27B 模型在该 runtime 下的真实行为，census 与前提数字（32.5% vs 33.1%）可比。
+3. **早期配对切片（同前 188 题、同 seed 同分片序）**：9B minimal **100% 购买**（188/188）vs 27B minimal **44.7%**（finish_ended 22.9%）。不是 27B 更弱——是 ~20% 无动作回合吃掉 30 步预算（9B 平均 ~5 步买下，27B 磨到预算终局）。这也解释了时长：均 20.7 决策/题、271s/题（9B census 全程仅 2.1h）。
+4. **进展与投影**：186+/2181（12-04 09:47），8 分片全部实时推进，投影剩余 **~19-20h**，预计 12-05 早晨落地；车带 FAILED 告警+重试 2，终态看门狗在位。
+- **附注（给轮次 2 的线索，本轮不行动）**：27B 的"无动作输出"（~20% 决策）是运行时可修复缺陷，可能比 W1 是更大的 harness 改进空间——27B 上轮次 2 自进化的优先级可能高于 W1 内化，待 census 全量 truth 落地后再议。
+
 （后续迭代按时间追加）
