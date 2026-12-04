@@ -205,18 +205,22 @@ fi
 echo "== round A evolution ($MODE) =="
 export RSI_PANEL_WORKERS=7
 export RSI_PROPOSER_DEVICE=cuda:7
+# 2026-12-05 qk2il observability lesson (INCIDENT WAS LAG, NOT FREEZE — first
+# hypothesis wrong, do not kill on this signature again): stdout went silent
+# 04:45→05:18 while the serial analysis kept completing episodes (GPU + later
+# serial-panel lines proved compute healthy) — the platform log collector
+# lagged ~30min then caught up.  The pipe chain is ALSO a real hazard class
+# (a genuinely stopped consumer would back up tee→filter→print(flush) and
+# block even the watchdog STALL-print→os._exit path), so the stream now goes
+# DIRECTLY to a file on the shared FS: readable live from the dev machine,
+# no downstream consumer to block, watchdog kill path unblockable.
 set +e
-python -m rsi.cli evolve --config $RUNTIME_CFG 2>&1 | tee /tmp/round_a_evolve_${MODE}_stream.log | python -u -c "
-import sys
-for line in sys.stdin:
-    if any(k in line for k in ('generation', 'champion', 'stopped', 'candidate', 'error', 'Error',
-                               'panel_worker', 'alfworld_provider', 'prewarm', 'packet', 'propose', 'watchdog', 'STALL', 'serial-panel')):
-        sys.stdout.write(line)
-        sys.stdout.flush()
-"
+STREAM_LOG=$RUN_DIR/evolve_stream_${MODE}.log
+mkdir -p "$RUN_DIR"
+python -m rsi.cli evolve --config $RUNTIME_CFG > "$STREAM_LOG" 2>&1
 EVOLVE_RC=$?
 set -e
-echo "== evolve pipeline rc=$EVOLVE_RC =="
+echo "== evolve pipeline rc=$EVOLVE_RC (stream: $STREAM_LOG) =="
 
 echo "== post-run checks =="
 # A COMPLETE search with champion=null is a legitimate §3.1 outcome (no valid
