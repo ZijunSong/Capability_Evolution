@@ -258,3 +258,5 @@ fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 
 **军规⑯：日志静默 ≠ 挂死**。串行阶段零输出是常态；定性"挂死"前必须先算该阶段的健康最坏耗时（题数×单题耗时），并用**产物 mtime 时间线**（candidates/、archive/ 写入点）与 job runTime 交叉验证活性——xiofa 的候选 bank mtime 是唯一能推翻误诊的证据。**杀车前先固化 pod 日志与产物清单**（本次正是杀前取证使反转有据可查）。
 
 **r3 重提**：xiofa 孤儿产物整目录归档 `runs/_archive_xiofa_r1_e1way_gen0_alive_at_kill_20261204/`（含 gen0 legal 候选=管线在 formal 配置下端到端跑通的实证）；r2 双 smoke 产物归档 `_archive_r2_smoke{9b,27b}pre_r3_20261204/`；r3 双 smoke = bgsu7（9B）/gt3yj（27B），10:45 提交，绿后同 cid 重提 formal r3（预期：analysis 段 ~70min/代可见推进、总时长从不可行的 4-5 天降回一夜~一天级、真卡死 30-100min 内响败）。
+
+**r3 双 smoke 收口（11:45）**：bgsu7（9B）/gt3yj（27B）双 succeed 且实质绿——evaluated_candidates=1、e1_salvage 契约在案、`[serial-panel]` 逐题可见性行工作正常（4/4 打印 value/reason/wall_ms）。**形态注记**：r3 候选（9B=verification_guard、27B=budget_guard）为提议者**自然合规**输出（hypothesis 完整、证据 refs 引用真实、provenance 仅 generation 无章）——e1_salvage 章只在裸信封打捞发生时才盖（r2 归档候选带章+salvage_problems 对照在案），契约机制本身无回归。**formal r3 = t-20261204111346-7xu1o（9B）/ t-20261204111348-qk2il（27B），11:13 提交**；预期 analysis 段 ~64 题/代可见推进、总时长一夜~一天级、真卡死 30-100min 内响败。
