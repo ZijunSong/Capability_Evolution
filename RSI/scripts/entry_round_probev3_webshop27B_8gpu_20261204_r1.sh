@@ -96,70 +96,14 @@ print("webshop_probe_sample_fn import context OK (sample_fn/judge_fn/make_plain_
 PY
 
 # ---------------------------------------------------------------- pool build
-# cat the census shard prefixes into the probe pool (a pinned snapshot),
-# decode-census every candidate with the 27B tokenizer (finish-proposal
-# count), and pin provenance.  partial (smoke): no completeness gate.
-# full (formal): census must be COMPLETE (2181 summary rows + 27B hardset v2).
+# cat the census shard prefixes into the probe pool (a pinned snapshot).
+# The decode-census over the pool (transformers tokenizer + finish count)
+# runs AFTER dep-preflight/model-precopy below — smoke r1 crashed here:
+# the census block imported `transformers` before the dep chain installed
+# it, and needed the tokenizer from the not-yet-copied local model dir.
 mkdir -p "$WEBSHOP_PROBEV3_OUT_ROOT"
 POOL="$WEBSHOP_PROBEV3_OUT_ROOT/prefix_candidates.jsonl"
 cat "$CENSUS_ROOT"/shard_*_prefixes.jsonl > "$POOL"
-
-python3 - "$POOL" "$CENSUS_ROOT" "$CENSUS_HARDSET" "$WEBSHOP_PROBEV3_OUT_ROOT" "$POOL_MODE" <<'PY'
-import glob, hashlib, json, os, sys
-pool, census_root, hardset, out_root, mode = sys.argv[1:6]
-n_shard_rows = {}
-for f in sorted(glob.glob(os.path.join(census_root, "shard_*_summary.jsonl"))):
-    n_shard_rows[os.path.basename(f)] = sum(1 for l in open(f, encoding="utf-8") if l.strip())
-total_rows = sum(n_shard_rows.values())
-h = hashlib.sha256()
-with open(pool, "rb") as fh:
-    for chunk in iter(lambda: fh.read(1 << 22), b""):
-        h.update(chunk)
-sha = h.hexdigest()
-if mode == "full":
-    assert total_rows == 2181, f"census incomplete for formal: {total_rows}/2181 summary rows"
-    assert os.path.isfile(hardset), f"FATAL: 27B hardset missing: {hardset}"
-    p = json.load(open(hardset))
-    assert p.get("schema") == "webshop_probe_v2_hardset_v2", p.get("schema")
-    print(f"  27B hardset ok: hard={len(p.get('hard_task_ids', []))} stats={p.get('stats', {})}")
-# finish-proposal census over the pool (decode with the 27B tokenizer)
-from transformers import AutoTokenizer
-from rsi.contracts.action import ActionParseError, Finish, parse_action
-tok = AutoTokenizer.from_pretrained(os.environ["WEBSHOP_PROBEV2_MODEL_LOCAL"], trust_remote_code=True)
-n = n_fin = n_unparseable = 0
-per_ep = {}
-with open(pool, encoding="utf-8") as fh:
-    for l in fh:
-        if not l.strip():
-            continue
-        rec = json.loads(l); n += 1
-        ids = rec.get("sampled_action_token_ids") or []
-        if not ids:
-            continue
-        try:
-            a = parse_action(tok.decode(list(ids), skip_special_tokens=True))
-        except ActionParseError:
-            n_unparseable += 1
-            continue
-        if isinstance(a, Finish):
-            n_fin += 1
-            per_ep[rec["task_id"]] = 1
-analysis = {
-    "schema": "probe_v3_27b_pool_census",
-    "pool_mode": mode, "candidates": n, "finish_proposal_candidates": n_fin,
-    "unparseable_proposals": n_unparseable,
-    "episodes_in_pool": len(per_ep),
-    "census_summary_rows": n_shard_rows, "census_total_rows": total_rows,
-    "prefix_candidates_sha256": sha, "pool_bytes": os.path.getsize(pool),
-    "source_run": "t-20261204075220-soylr (27B census, minimal bank, seed 42)",
-}
-json.dump(analysis, open(os.path.join(out_root, "pool_census.json"), "w", encoding="utf-8"),
-          indent=2, ensure_ascii=False)
-print(f"  pool census ({mode}): candidates={n} finish_proposals={n_fin} unparseable={n_unparseable} census_rows={total_rows}/2181")
-if mode == "smoke":
-    assert n > 0, "smoke pool empty"
-    assert n_fin > 0, "smoke pool has no finish-proposal states — frame would be empty"
-PY
 
 # transplant provenance (W1 source on 27B = 9B banks; 27B champion lacks W1)
 python3 - "$WEBSHOP_PROBEV3_OUT_ROOT" "$WEBSHOP_PROBE_OVERLAY_BANK" "$WEBSHOP_PROBE_RESIDUAL_BANK" <<'PY'
@@ -281,6 +225,68 @@ if [ ! -f "$MODEL_LOCAL/config.json" ]; then
   cp -r "$MODEL_SRC/." "$MODEL_LOCAL/"
 fi
 du -sh "$MODEL_LOCAL"
+
+# ------------------------------------------------- pool census (post-deps)
+# Runs here: needs the pip-installed transformers (dep preflight above) and
+# the tokenizer from the pre-copied local model dir.  Pools are sha-pinned
+# against this snapshot; formal additionally gates census completeness and
+# the 27B hardset v2.  partial (smoke): no completeness gate.
+python3 - "$POOL" "$CENSUS_ROOT" "$CENSUS_HARDSET" "$WEBSHOP_PROBEV3_OUT_ROOT" "$POOL_MODE" <<'PY'
+import glob, hashlib, json, os, sys
+pool, census_root, hardset, out_root, mode = sys.argv[1:6]
+n_shard_rows = {}
+for f in sorted(glob.glob(os.path.join(census_root, "shard_*_summary.jsonl"))):
+    n_shard_rows[os.path.basename(f)] = sum(1 for l in open(f, encoding="utf-8") if l.strip())
+total_rows = sum(n_shard_rows.values())
+h = hashlib.sha256()
+with open(pool, "rb") as fh:
+    for chunk in iter(lambda: fh.read(1 << 22), b""):
+        h.update(chunk)
+sha = h.hexdigest()
+if mode == "full":
+    assert total_rows == 2181, f"census incomplete for formal: {total_rows}/2181 summary rows"
+    assert os.path.isfile(hardset), f"FATAL: 27B hardset missing: {hardset}"
+    p = json.load(open(hardset))
+    assert p.get("schema") == "webshop_probe_v2_hardset_v2", p.get("schema")
+    print(f"  27B hardset ok: hard={len(p.get('hard_task_ids', []))} stats={p.get('stats', {})}")
+# finish-proposal census over the pool (decode with the 27B tokenizer)
+from transformers import AutoTokenizer
+from rsi.contracts.action import ActionParseError, Finish, parse_action
+tok = AutoTokenizer.from_pretrained(os.environ["WEBSHOP_PROBEV2_MODEL_LOCAL"], trust_remote_code=True)
+n = n_fin = n_unparseable = 0
+per_ep = {}
+with open(pool, encoding="utf-8") as fh:
+    for l in fh:
+        if not l.strip():
+            continue
+        rec = json.loads(l); n += 1
+        ids = rec.get("sampled_action_token_ids") or []
+        if not ids:
+            continue
+        try:
+            a = parse_action(tok.decode(list(ids), skip_special_tokens=True))
+        except ActionParseError:
+            n_unparseable += 1
+            continue
+        if isinstance(a, Finish):
+            n_fin += 1
+            per_ep[rec["task_id"]] = 1
+analysis = {
+    "schema": "probe_v3_27b_pool_census",
+    "pool_mode": mode, "candidates": n, "finish_proposal_candidates": n_fin,
+    "unparseable_proposals": n_unparseable,
+    "episodes_in_pool": len(per_ep),
+    "census_summary_rows": n_shard_rows, "census_total_rows": total_rows,
+    "prefix_candidates_sha256": sha, "pool_bytes": os.path.getsize(pool),
+    "source_run": "t-20261204075220-soylr (27B census, minimal bank, seed 42)",
+}
+json.dump(analysis, open(os.path.join(out_root, "pool_census.json"), "w", encoding="utf-8"),
+          indent=2, ensure_ascii=False)
+print(f"  pool census ({mode}): candidates={n} finish_proposals={n_fin} unparseable={n_unparseable} census_rows={total_rows}/2181")
+if mode == "smoke":
+    assert n > 0, "smoke pool empty"
+    assert n_fin > 0, "smoke pool has no finish-proposal states — frame would be empty"
+PY
 
 export RSI_WEBSHOP_FULL_ALLOW=1
 export OPENAI_API_KEY="${OPENAI_API_KEY:-**-***-*******-***********}"
