@@ -279,3 +279,20 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 - **附注（给轮次 2 的线索，本轮不行动）**：27B 的"无动作输出"（~20% 决策）是运行时可修复缺陷，可能比 W1 是更大的 harness 改进空间——27B 上轮次 2 自进化的优先级可能高于 W1 内化，待 census 全量 truth 落地后再议。
 
 （后续迭代按时间追加）
+
+### 迭代 22（2026-12-04 下午，用户指令"继续推进探针+内化"→ v3 探针预登记 + 实现；触发框对准 plain-finish 目标态，规则逐字不动）
+
+**一、用户决策入口**：用户指令"继续推进 9B 的探针实验和 HarnessOPD 部分能力内化"——即采纳总汇总文档第五节选项 A（v3 探针，推荐项）：先把探针仪器对准 W1 的目标态重测一次；GREEN 则按预登记衔接 B1 内化训练，RED 则 W1 内化如实判死。选项 B（绕过探针直接训练）违反预登记纪律，不取。
+
+**二、v3 预登记（先于任何运行落盘，运行后不改）**：
+
+1. **触发框定义（逐字）**：触发半区 = 候选中"记录采样动作（采集时 seed 42 流的 plain 侧动作 token）解码为 Finish 实例"**且** capability_applies 为真的状态。对照半区不变：capability_applies 为假的全池（348），抽 16。四元规则**逐字不动**：bad_to_good ≥ good_to_bad + 2（run_probe 的 selection_hint_ok 原代码，零改动）。min-tasks=8、n_trigger=32、n_control=16 不变。
+2. **帧普查（本地 CPU，13:11 落盘）**：全池 11710 候选中 finish 提议 1023；与 capability_applies 交集 **939 态**（84 个 finish 提议落在假对照态——buy now 点击失败后 episode 继续、后续决策被 capability_applies 判成对照的态，finish 在那里并不"坏"，必须剔除）；939 态覆盖 939 个不同任务（每硬题恰 1 个收尾 finish 态）。min-tasks=8 与 n_trigger=32 均可达。
+3. **帧完整性三条（预登记）**：① 选帧只看**记录动作**（采集流抽样），绝不看探针自己的重采样——条件化对探针抽样无偏；② 帧是"finish 易发态富集"，判读解释为"在这类状态上提示能否把提议从 finish 掰回继续动作"，不是"全状态平均效应"（与训练信号 d_bank 的消费路径同构：训练对也正是打在这些状态上）；③ 温度 1.0 下 plain 重采样与记录动作可以不同——这是设计而非缺陷，四元计数本身处理两侧翻转。
+4. **决策分支（预登记）**：GREEN（bad_to_good ≥ good_to_bad+2 成立）→ B1 内化训练排期（21 步，配置 webshop_9b_roundB1.yaml 已在位）；RED → W1 内化如实判死并记录，不排期 B1，不挪门。无论结果，denominator/bad_reason_breakdown/flip 明细/drift 全部落盘。
+5. **实现（提交号见 git log）**：`webshop_probe_sample_fn.make_plain_finish_filter`（记录动作解码=Finish 的帧过滤器，tokenizer 惰性、路径缺失显式报错）；`rsi/rounds/probe.select_probe_prefixes` 加 `trigger_frame_filter`/`trigger_frame_label` 参数（默认无 filter=v2 行为逐字节不变）；`run_round_pipeline probe` 加 `--trigger-frame {capability,plain_finish}`；新入口 `entry_round_probev3_webshop9B_8gpu_20261204_r1.sh`（复用 v2 formal r2 采集产物，sha256+计数门写入 reused_inputs_provenance.json，不重新采集）+ submit 脚本（拓扑与 v2 逐字同：queue 2334/priority 5/retry 2/8 卡）。单测新增 7 例（tests/unit/test_webshop_probe_plain_finish_frame.py），全套件 270→**277 绿**。本地 dry 全链验证：n_trigger_available=939、n_control_available=348、denominator_note="32/939 trigger candidates used (plain_finish frame: 939 of 11362 trigger-pool states); 16/348 controls used"。
+
+**三、运行记录**（发车后回填）：
+
+- 烟测：待发。
+- formal：待发。

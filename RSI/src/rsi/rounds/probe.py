@@ -36,6 +36,8 @@ def select_probe_prefixes(
     n_trigger: int = 32,
     n_control: int = 16,
     min_tasks: int = 8,
+    trigger_frame_filter: Callable[[Any], bool] | None = None,
+    trigger_frame_label: str = "capability",
 ) -> dict[str, Any]:
     """Pick trigger + control prefixes from recorded decisions.
 
@@ -43,8 +45,21 @@ def select_probe_prefixes(
     pre-decision public view).  Selection: all trigger candidates first,
     spread across tasks (round-robin by task), then controls matched as
     closely as possible by task; the report states the true denominators.
+
+    ``trigger_frame_filter`` (probe v3, doc iteration 22): when set, the
+    trigger half is restricted to the frame ``trigger_fn(c) AND filter(c)`` —
+    e.g. states where the plain side's RECORDED sampled action is a Finish
+    (the capability's target states, which a uniform trigger sample
+    under-catches at ~9% prevalence).  Controls are ALWAYS selected from the
+    full capability-false pool regardless of the frame.  The denominator note
+    reports the frame size inside the trigger pool so the sampling power is
+    auditable.
     """
-    triggers = [c for c in candidates if trigger_fn(c["view"])]
+    pool_triggers = [c for c in candidates if trigger_fn(c["view"])]
+    if trigger_frame_filter is not None:
+        triggers = [c for c in pool_triggers if trigger_frame_filter(c)]
+    else:
+        triggers = pool_triggers
     controls = [c for c in candidates if not trigger_fn(c["view"])]
 
     def _spread(pool: list[Mapping[str, Any]], n: int) -> list[Mapping[str, Any]]:
@@ -74,10 +89,18 @@ def select_probe_prefixes(
         "control": [dict(c) for c in picked_control],
         "n_trigger_available": len(triggers),
         "n_control_available": len(controls),
+        "trigger_pool_available": len(pool_triggers),
+        "trigger_frame": trigger_frame_label,
         "tasks_covered": tasks_covered,
         "denominator_note": (
-            f"{len(picked_trigger)}/{len(triggers)} trigger candidates used; "
-            f"{len(picked_control)}/{len(controls)} controls used"
+            f"{len(picked_trigger)}/{len(triggers)} trigger candidates used "
+            f"({trigger_frame_label} frame"
+            + (
+                f": {len(triggers)} of {len(pool_triggers)} trigger-pool states"
+                if trigger_frame_filter is not None
+                else ""
+            )
+            + f"); {len(picked_control)}/{len(controls)} controls used"
         ),
     }
 
@@ -127,6 +150,7 @@ def run_probe(
             )
     report = {
         "schema": "round_probe_v1",
+        "trigger_frame": selected.get("trigger_frame", "capability"),
         "counts": counts,
         "n_trigger": len(selected.get("trigger", [])),
         "n_control": len(selected.get("control", [])),

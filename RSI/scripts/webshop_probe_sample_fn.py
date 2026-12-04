@@ -191,6 +191,76 @@ def _webshop_tool_catalog():
     return WEBSHOP_TOOL_SPEC
 
 
+_FRAME_TOKENIZER: list = []
+
+
+def _frame_tokenizer():
+    """Lazy tokenizer for the plain-finish frame filter (probe v3).
+
+    The recorded ``sampled_action_token_ids`` were produced by the LOCAL model
+    copy the collection ran on; decoding them needs the same tokenizer.
+    Entry exports ``WEBSHOP_PROBEV2_MODEL_LOCAL`` (v2/v3 entries); the
+    /tmp precopy path is the same one the collection used, so decode identity
+    holds.  Explicit clear failure when the path is missing (never a cryptic
+    transformers error deep inside selection).
+    """
+    if _FRAME_TOKENIZER:
+        return _FRAME_TOKENIZER[0]
+    from transformers import AutoTokenizer
+
+    path = os.environ.get("WEBSHOP_PROBEV2_MODEL_LOCAL") or os.environ.get(
+        "WEBSHOP_PROBE_MODEL_LOCAL", "/tmp/rsi_models/Qwen3.5-9B"
+    )
+    if not Path(path, "config.json").is_file():
+        raise FileNotFoundError(
+            f"plain-finish frame filter needs the collection tokenizer at {path} "
+            "(set WEBSHOP_PROBEV2_MODEL_LOCAL to the local model precopy); "
+            "recorded sampled ids cannot be decoded without it"
+        )
+    tok = AutoTokenizer.from_pretrained(path, trust_remote_code=True)
+    _FRAME_TOKENIZER.append(tok)
+    return tok
+
+
+def make_plain_finish_filter(tokenizer=None):
+    """v3 trigger-frame filter (doc iteration 22 pre-registration).
+
+    The v2 uniform trigger frame sampled 32 of 11362 trigger states, of which
+    ~9% (1023/11362) were finish-prone — expected catch ~3, actual catch 0 —
+    so bad_to_good was structurally zero and the RED verdict was an
+    instrument artifact, not a capability verdict.  v3 aims the frame at the
+    states where the plain side DEMONSTRABLY proposed finish: candidates whose
+    RECORDED sampled action decodes to a Finish instance.
+
+    Frame integrity rules:
+    - selection keys on the RECORDED action (the collection-seed draw), never
+      on the probe's own re-sample — conditioning is unbiased w.r.t. the
+      probe's derived-seed draw;
+    - the intersection with capability_applies happens in
+      select_probe_prefixes (the census's 1023 finish proposals include 84 on
+      capability-applies-false states — failed click[buy now] attempts leave
+      decision states misclassified as controls; those are NOT the capability's
+      trigger scope and finish is not "bad" there);
+    - returns a pure candidate->bool callable; frame denominators are reported
+      by the selection note (honesty inputs, not verdict inputs).
+    """
+    from rsi.contracts.action import ActionParseError, Finish, parse_action
+
+    tok = tokenizer if tokenizer is not None else _frame_tokenizer()
+
+    def _filter(candidate: dict) -> bool:
+        ids = candidate.get("sampled_action_token_ids") or []
+        if not ids:
+            return False
+        try:
+            action = parse_action(tok.decode(list(ids), skip_special_tokens=True))
+        except ActionParseError:
+            return False
+        return isinstance(action, Finish)
+
+    return _filter
+
+
 def _derived_seed(candidate: dict, guided: bool) -> int:
     token = f"{candidate['task_id']}|{candidate['decision_index']}|{'guided' if guided else 'plain'}"
     return int(hashlib.sha256(token.encode("utf-8")).hexdigest()[:8], 16)

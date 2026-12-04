@@ -168,12 +168,27 @@ def cmd_probe(args) -> int:
     spec.loader.exec_module(mod)
     trigger_fn = mod.capability_applies
 
+    # v3 trigger frame (doc iteration 22): plain_finish restricts the trigger
+    # half to states whose RECORDED sampled action decodes to Finish.  The
+    # filter module lives next to this script (same sys.path[0] contract the
+    # --sample-fn-module import relies on).
+    frame_filter = None
+    if args.trigger_frame == "plain_finish":
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import webshop_probe_sample_fn as _wsf
+
+        frame_filter = _wsf.make_plain_finish_filter()
+
     selected = select_probe_prefixes(
         trigger_fn=trigger_fn,
         candidates=candidates,
         n_trigger=int(args.n_trigger),
         n_control=int(args.n_control),
         min_tasks=int(args.min_tasks),
+        trigger_frame_filter=frame_filter,
+        trigger_frame_label=args.trigger_frame,
     )
 
     if args.dry:
@@ -280,6 +295,10 @@ def main() -> int:
     p.add_argument("--n-trigger", type=int, default=32)
     p.add_argument("--n-control", type=int, default=16)
     p.add_argument("--min-tasks", type=int, default=8)
+    p.add_argument("--trigger-frame", choices=("capability", "plain_finish"), default="capability",
+                   help="trigger frame: capability = every capability_applies state (v2 uniform); "
+                        "plain_finish = states whose RECORDED sampled action is a Finish (v3, doc "
+                        "iteration 22 — the capability's target states, ~9%% prevalence in the v2 pool)")
     p.add_argument("--sample-fn-module", default="")
     p.add_argument("--judge-fn-module", default="")
     p.add_argument("--judge-fn", default="judge")
