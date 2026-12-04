@@ -173,6 +173,7 @@ def cmd_probe(args) -> int:
     # filter module lives next to this script (same sys.path[0] contract the
     # --sample-fn-module import relies on).
     frame_filter = None
+    frame_filter_module_name = ""
     if args.trigger_frame == "plain_finish":
         scripts_dir = str(Path(__file__).resolve().parent)
         if scripts_dir not in sys.path:
@@ -180,6 +181,20 @@ def cmd_probe(args) -> int:
         import webshop_probe_sample_fn as _wsf
 
         frame_filter = _wsf.make_plain_finish_filter()
+        frame_filter_module_name = "webshop_probe_sample_fn"
+    elif args.trigger_frame == "hint_fired":
+        # W2 frame (doc iteration 23 pre-registration): states where the raw
+        # rebuild differs from the RECORDED student prompt — a residual W2
+        # hint was really injected at this decision.  Sample module is the
+        # W2 mirror (plain=raw rebuild, guided=recorded ids); judge stays the
+        # frozen v3 judge_fn.
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import webshop_probe_sample_fn_w2 as _wsf2
+
+        frame_filter = _wsf2.make_hint_fired_filter()
+        frame_filter_module_name = "webshop_probe_sample_fn_w2"
 
     selected = select_probe_prefixes(
         trigger_fn=trigger_fn,
@@ -211,6 +226,12 @@ def cmd_probe(args) -> int:
         _drift = sample_mod.plain_rebuild_drift()
         report["plain_rebuild_drift_n"] = len(_drift)
         report["plain_rebuild_drift"] = _drift[:50]
+    # W2 frame census (军规⑩): the hint-fired filter's ledger lives in the
+    # frame module's process — persist it into the report from THIS process,
+    # never re-read it from a fresh import (structurally zero, v2 lesson).
+    _fmod = sys.modules.get(frame_filter_module_name) if frame_filter_module_name else None
+    if _fmod is not None and hasattr(_fmod, "hint_frame_census"):
+        report["hint_frame_census"] = _fmod.hint_frame_census()
     out = write_probe_report(report, args.out or (ROUND_ROOT / "probe" / "probe_report.json"))
     print(json.dumps({"report": str(out), "counts": report["counts"], "selection_hint_ok": report["selection_hint_ok"]}, indent=2))
     return 0
@@ -305,10 +326,12 @@ def main() -> int:
     p.add_argument("--n-trigger", type=int, default=32)
     p.add_argument("--n-control", type=int, default=16)
     p.add_argument("--min-tasks", type=int, default=8)
-    p.add_argument("--trigger-frame", choices=("capability", "plain_finish"), default="capability",
+    p.add_argument("--trigger-frame", choices=("capability", "plain_finish", "hint_fired"), default="capability",
                    help="trigger frame: capability = every capability_applies state (v2 uniform); "
                         "plain_finish = states whose RECORDED sampled action is a Finish (v3, doc "
-                        "iteration 22 — the capability's target states, ~9%% prevalence in the v2 pool)")
+                        "iteration 22 — the capability's target states, ~9%% prevalence in the v2 pool); "
+                        "hint_fired = states whose RAW rebuild differs from the RECORDED student prompt "
+                        "(W2, doc iteration 23 — a residual hint was really injected there)")
     p.add_argument("--sample-fn-module", default="")
     p.add_argument("--judge-fn-module", default="")
     p.add_argument("--judge-fn", default="judge")

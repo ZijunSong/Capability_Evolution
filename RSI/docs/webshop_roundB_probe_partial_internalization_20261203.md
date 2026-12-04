@@ -306,3 +306,40 @@ WebShop 的对照组（购买已确认的决策前状态）**结构性稀少**�
 
 - 烟测：待发。
 - formal：待发。
+
+### 迭代 23（2026-12-04 下午，用户拍板"C. 转向 W2 residual 侧内化"→ W2 探针预登记 + 实现）
+
+**一、用户决策入口**：v3 RED 收口后 AskUserQuestion 问 9B 线去向，用户选 **"C. 转向 W2 residual 侧内化"**——内化对象从 W1（overlay 提示，v3 判死）改为 W2（residual 的搜索环提示），依据是迭代 21 的 episode 级副证（residual hints 把 26.8%=386/1439 的 minimal-finish-prone 硬题直接买下来）。这是改预登记目标，已由用户拍板；本迭代先写探针预登记（先于任何运行），再实现，走烟测→formal。
+
+**二、W2 对象定义（先读 residual bank 五组件源码，逐个核实，不凭印象）**：residual 对决策前 prompt 的修改通道**只有 3 个有状态 before_model 提示**：
+
+1. **LoopDetector**：`consecutive_searches >= 3`（连续 search 未被任何购买类动作打断）→ 追加 "You have performed N consecutive searches without attempting to purchase or interact with a product... Please try a different approach or conclude that the task is impossible."
+2. **ContextTracker**：`has_seen_error`（观察文本命中 error/failed/invalid/unable/cannot/not found/oops/problem 任一后**锁存**，直到命中 success/added/found 才清除）→ 追加 "Recent execution error detected. Ensure all task constraints are met before attempting to finish."
+3. **StatefulCompletionVerifier**：`search_count >= 3` 且未完成购买 → 追加 "Agent has performed multiple searches without completing the purchase. Re-evaluate the search terms or consider that the item may not be available."
+
+VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual 的 before_finish 全部编译为中立（迭代 19 之前就如此），after_proposal 恒 `ProposalEffect(action=None)` 不改动作。**推论：记录 prompt 与 raw 渲染的差异⟺上述 3 条提示在该决策点真实注入。**
+
+**三、W2 训练对方向（若探针 GREEN，B1-W2 用）**：plain = **raw**（无 bank 的最小部署 rollout）/ guided = **raw + residual**。d_bank = residual 提示的行为增量；内化目标 = 学生学会提示引导的搜索环行为，使运行时最终可以甩掉 residual。探针的 plain/guided 方向与此训练对严格一致（探针预演 d_bank 的方向性）。
+
+**四、探针设计（v3 的镜像，仪器逐字同栈）**：
+
+1. **plain 侧 = raw 重建**（dump → PublicView → context_policy 渲染，**不套任何 bank**）——这是与 v3 相反的方向：v3 plain=记录 ids（residual 部署形态）、guided=raw+overlay；W2 plain=raw、guided=**记录 ids**（residual 部署形态=运行时真值，W2 提示已含在内）。两侧都采温度 1.0/top_p 1.0/512 上限、派生种子，与 v3 完全同构。
+2. **触发帧（逐字）**：触发半区 = 候选中"raw 重建 token 序 ≠ 记录 student_prompt_token_ids"（即 W2 提示在该决策点真实注入）**且** capability_applies 为真的状态。对照半区不变：capability_applies 为假的全池，抽 16。四元规则**逐字不动**：`bad_to_good >= good_to_bad + 2`（run_probe 原代码零改动）。min-tasks=8、n_trigger=32、n_control=16 不变。
+3. **等价性与功率论证（预登记内给出，不是运行后补）**：五个组件的 before_model 在全新状态下的触发条件全部不满足（LoopDetector fresh consecutive_searches=0<3；ContextTracker fresh has_seen_error=False；StatefulCompletionVerifier fresh search_count=0<3；其余两个恒 no-op）→ **residual-fresh 重建 ≡ raw 渲染** → v3 formal 已测得的 plain_rebuild_drift 计算（residual-fresh 重建 vs 记录 ids）**就是** W2 帧检测的同一计算。v3 实测 drift **4/48 ≈ 8.3%** → W2 帧预计 ~900+ 态（11362 触发池 × 8%+），n_trigger=32 与 min-tasks=8 功率可达（帧规模以 smoke/formal 实测 census 为准，若实测过小 selection 门会诚实 FATAL）。
+4. **judge 逐字沿用 v3**（`webshop_probe_sample_fn.judge_fn` 原函数：trigger 上可解析 search/click=good、Finish=bad、不可解析=bad；对照态上任何可解析动作=good）。
+
+**五、帧完整性预登记（运行前落盘，运行后不改）**：
+
+1. **选帧只看记录真值**：帧判定 = raw 重建（确定函数）vs 记录 ids（采集流真值）的 token 序比较，绝不看探针自己的重采样——条件化对探针抽样无偏。
+2. **测量层级边界**：W2 探针是 **proposal 级一阶测量**（提示在触发态上对首个提议的修正方向）；迭代 21 的 26.8% 副证是 **episode 级**结果（多步轨迹累计）。RED 结论=“proposal 级净收益不达标、本设计下不开训”，不推翻 episode 级副证（副证照实存档），也不据此挪门——若要 episode 级仪器须另立新预登记。
+3. **帧语义与 v2 仪器缺陷的本质区别**：W2 帧是"提示触发"富集，**不是**"plain 坏"富集。若 raw 模型在这些态上本来就行为良好（如连续 3 搜索后自己会换策略），bad_to_good 结构性偏低——这是对 W2 价值的**真实测量**而非仪器缺陷：W2 帧就是能力自身的触发条件（champion 组件状态机定义），提示在这些态上若无增量，内化它就没有价值。
+4. **帧普查账本（军规⑩）**：帧过滤器的普查计数（渲染数/有差数/恒等数/无记录数）由采样同进程持久化进 probe_report.json（cmd_probe 已有 drift 持久化钩子，泛化复用）；入口 summary 块只从报告读。
+5. **512 截断噪声**照 v3 惯例进 bad_reason_breakdown 单列（guided_unparseable/plain_unparseable），不与语义翻转混算。
+6. **帧内假对照剔除（军规⑪）**：帧必须 ∩ capability_applies——buy now 点击失败后的决策态上 error 提示可能已锁存注入，但那里 finish 并不"坏"，不得混入触发半区。
+
+**六、决策分支（预登记）**：GREEN（bad_to_good ≥ good_to_bad+2 成立）→ 进入迭代 24：W2 训练对设计预登记 + B1-W2 训练烟测→formal；RED → W2 内化在**本设计**下不排期并如实记录，9B 线转入收线归档决策（总汇总第五节 D）。无论结果，denominator/帧 census/bad_reason_breakdown/flip 明细全落盘。
+
+**七、运行记录**（发车后回填）：
+
+- 烟测：待发。
+- formal：待发。
