@@ -413,3 +413,11 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - **判读性质（军规⑲）**：真 GREEN，净 +12（xydgk 净 +1），且修复率 15/15 + 坏行率下降——非噪声形态（行数翻倍后效应放大而非稀释）。
 - **按预登记分支执行**：**27B B1 部分内化训练回排期桌面（与用户拍板；栈 0b2b769 解封候选：2×8 卡 entry+submit、配方 lr 5e-6/eprps 1/21 步、ROUND_TRAIN_SMOKE=1 烟测先行）**。诚实归因边界（迭代 28 预登记）照旧：GREEN 归因于"校准提示整体"，不单独分解格式锁贡献。
 - **与 (c) 线的关系**：(c) formal 再生诊断（dlz7d）在途；B1 训练配方是 512 身份（与被探针验证的配置一致）。若 (c) 后续落 768 新运行时身份，属轮次 2 部署形态，不回溯改本轮 B1 配方——两线独立推进，组合形态留待新预登记。
+
+### 迭代 30-27B（2026-12-05 晚，用户拍板"现在发 B1 烟测"——B1 训练烟测发车 + (c) formal 判读达成（另文档））
+
+- **B1 烟测发车（用户拍板，迭代 29 GREEN 后的预登记分支）**：**t-20261205223431-lcacb**（rsi-roundb1-train-smoke-webshop27b-16gpu-20261205-r1，ROUND_TRAIN_SMOKE=1，2 节点×8 卡，queue 2334/priority 5/retry 5）。栈=0b2b769（入口 entry_round_train_webshop27B_16gpu_20261205_r1.sh + 配方 lr 5e-6/eprps 1/21 步/seed 17/aux 0.01 capability-gated/outcome official/CISPO），校准 bank round_b1_overlay_27bcal_20261205（digest 8f5b7a4d 断言钉死）。smoke 形态：2 步、smoke-only cid、产物目录隔离（军规⑧单模式词；军规⑰ retry 5=t3am 先例；RSI_TRAIN_RESUME=1+train_valid 幂等=重试即续跑）。
+- **submit 坑复踩（第三次，跨线共通）**：首次提交被平台拒——"描述信息不能超过 500 字符"（desc 567 字）。按军规裁到 407 字后重发成功。此前 (c) 线 submit（本会话）与并行会话 B0 线（42e73e7）各踩过一次同坑——**克隆/新写 submit 脚本时 description 长度必须在发车前自检 ≤500 字**。
+- **判读分支（预登记，运行后不改）**：smoke 全绿 → 按 0b2b769 预登记配方发 B1 formal 训练（frozen 42 批调度、train_valid 幂等、RSI_TRAIN_RESUME=1）；smoke 失败 → 按 entry 日志逐段排查（重试不救代码病）。
+- **(c) 线 formal 判读（同晚，全文见 docs/webshop27b_prose_defect_fix_20261205.md 迭代 3）**：t-20261205141614-dlz7d succeed，截断层 512 重绘 53.7% → 768 67.3%（**+13.7pp ≥ +10pp 预登记规则达成**）→ 1024 74.7%；早停负对照层 82%→92%（噪声地板性质照常，但"早停=硬状态"的推断被削弱）。诚实分解：54% 截断态同上限换种子即恢复=**散文病大头是种子方差（生成双峰）**，上限净边际效应 ≈ +8pp(768)/+11pp(1024)；人口级投影废回合率 21.6% → ~10%(768)。按预登记分支：推进**配对整局评测预登记**（512 minimal 真值 vs 768 minimal，唯一变化=max_new_tokens，同面板同种子，官方指标主判）——属轮次 2 部署形态，不回溯改本轮 B1 配方。
+- **两线状态板**：(b) GREEN（迭代 29）→ B1 烟测在途（lcacb）；(c) 诊断规则达成 → 配对整局评测预登记是下一步（新栈，烟测先行）。

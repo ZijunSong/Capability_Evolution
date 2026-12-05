@@ -26,7 +26,7 @@ esac
 test -f "${ENTRY}"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
-  --description "场景标签: MemQA-General-V5。项目: RSI round B1 WebShop 27B 部分内化。目的: B1 三段式训练配方单臂(此车=配方承载臂): 学生挂 residual bank(剪除后运行时), 冻结基座教师, guided 侧只加移植 overlay(9B 编译 W1 提示, 27B champion 无 W1 组件), L=L_R+0.01*L_H 能力门控, outcome official+CISPO。21 optimizer 步, 16 rank(2节点x8卡)x1局=16局/步=冻结 42 批调度 0..20 段, seed 17, lr 5e-6(WebShop 27B 域先例), aux_capability_gated。前置: 27B 探针 v3 GREEN(预登记 bad_to_good>=good_to_bad+2)+用户拍板; ROUND_TRAIN_SMOKE=1 先行烟测(2 步, smoke-only cid, 产物隔离)。产出: runs/round_b1_webshop27b_20261204_r1/{train,decisions,rows}(烟测→_smoke 目录)。停止: pytest 红/断言失败/训练非零 rc 即 FATAL, 不自动发评测。" \
+  --description "场景标签: MemQA-General-V5。项目: RSI round B1 WebShop 27B 部分内化。目的: B1 单臂配方车: 学生挂 residual bank, 冻结基座教师, guided 侧加移植 overlay(9B W1 提示), L=L_R+0.01*L_H 能力门控, outcome official+CISPO。21 步, 16 rank(2节点x8卡)x1局=冻结42批调度0..20段, seed17, lr 5e-6, aux_capability_gated。前置: 校准复探探针 GREEN(15>=3+2)+用户拍板(12-05)。ROUND_TRAIN_SMOKE=1 先行烟测(2步, smoke cid, 产物隔离)。产出: runs/round_b1_webshop27b_20261204_r1/。停止: pytest红/断言失败/训练非零rc即FATAL。" \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
