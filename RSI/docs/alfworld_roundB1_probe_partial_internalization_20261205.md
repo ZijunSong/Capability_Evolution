@@ -85,6 +85,32 @@ smoke 2ohrm 在轨期间（监视器后台轮询），把计划 v2 §5.2 要求�
 
 **回归测试**：新增 `tests/unit/test_sampled_teacher_gap.py` 18 用例（向量 clamp/mask、行损失逐字参考值、共同有效分母 vs legacy 分母的差异钉死、B/C/legacy 三侧消费钉死 via d_bank_abs_mean、q 差诊断、arm A outcome-only、构造校验、plan 校验全链）+ 相邻五套件 51 用例全绿。
 
+### 迭代 3（2026-12-05 13:06，smoke 实质全绿终判 + formal 发车）
+
+**smoke（2ohrm，完成，runTime 2739s ≈ 45.6min）实质核验（succeed≠有效 军规逐条过）**：
+
+| 项 | 读数 | 判定 |
+|---|---|---|
+| parity 门（champion≡full 逐字节） | 16/16 对全等，mismatches 空，**verdict=PASS** | ✅ |
+| 身份门 | 48 记录=3臂×16题×s42；policy_digest 全部 `944c658d`（M_0）；component_errors 零非空；覆盖=预期 16 题集 | ✅ |
+| residual 臂 | 8/16 = 50.0% | — |
+| full 臂 | 12/16 = 75.0% | — |
+| champion 臂 | 12/16 = 75.0%（与 full 完全一致） | ✅ |
+| 配对 Δ（full−residual） | **+25.0pp**，4 bad→good，**0 good→bad**，12 平 | — |
+| 开销 | n_commands_mean 25.69（full）vs 20.38（residual）；median 24 vs 13——q 拦截后继续干活多花命令，无爆炸（预算 100） | 无病态 |
+| 拦截证据 | full/champion `finish_block_reason_hist` = "Auxiliary verification indicates task is not complete." ×4；residual 零拦截 | 机制边界干净 |
+
+**机制读数（白话）**：翻赢的 4 局全是"残余外挂放行了过早 finish、full 外挂把它拦下来让模型继续做"的形态——被拦原因全部走辅助核验路径（这 4 局属于 clear_pending 互斥范围之外、但被 residual 也放行的情形，方向与职责拆分假设一致）；残余臂输的 8 局里 4 局正好就是这 4 局。cmd_delta（8/18/18/1）= 被拦后多花的有效操作。
+
+**注意**：+25.0pp 是 smoke 16 题小面板的读数，**不进入正式结论**——正式判定以 decision_dev 96 题 × 两种子（42/123）的预登记规则（两种子 Δ 同号 + 合并 Δ≥0 + 开销无病态放大）为准。
+
+**formal 发车**：t-**20261205130638-ztaxk**（13:06 提交，队列 2334、优先级 5、8 卡，decision_dev 96t × seeds 42/123 × 两臂 = 384 局，预计 ~6h 级）。产出目录 `runs/round_b1_probe_27b_formal_r1/`。监视器盯 ztaxk + chqvl 双车。
+
+### 迭代 2b（12-05 中午，训练侧补线：池模式守卫精确化 + B1 模板预接线，commit 4c7aeda）
+
+- 守卫位置修正：harness_plan 禁池模式的拒绝移入 `panel_workers>=2` 分支内部——原先在 panel_workers 读取处判定会**误伤 torchrun 分布式合法运行**（1ep 27B 母配置就带 panel_workers: 8，但分布式路径根本不进池分支）。
+- B1 训练模板 `configs/round_20261202/alfworld_27b_roundB1.yaml` 预接线：`auxiliary_mode: sampled_teacher_gap` + `harness_plan.train_arm: ROUND_TRAIN_ARM` 占位（模板默认 C 臂；入口派生 A=aux_weight 0.0 / B）；dump 目录迁出旧 1ep 产物目录改 `ROUND_DUMP_ROOT` 占位（否则 B1 行会追加进旧 run 的 decisions/rows——provenance 混装）。C 臂与 A 臂的 `_resolve_round_plan` 解析已用真实 B1 bank 端到端验证。
+
 ### （后续迭代在此追加）
 
 ---
