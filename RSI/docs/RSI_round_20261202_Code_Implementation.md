@@ -276,3 +276,15 @@ fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 
 **r4 smoke（t-20261205065820-34tfh，06:58 提交）= succeed 27min，实质核验过**：evaluated_candidates=1、e1_salvage 契约在案、候选 bank（loop_breaker 组件）真实物化且 hypothesis 有真实内容、`[serial-panel]` 可见性行正常——去管道化（流直写共享 FS）+OOM 修复（e35be24）双改动下车即验证。**r4 formal = t-20261205072902-chqvl（07:29 上车）**，同 cid（runs/round_a_evolve_27b_20261203_e1way_r1），evolve 流直写 `evolve_stream_formal.log` 本机可实时直读；11:22 时点父面板 ~75-78/95 per-worker 健康推进（~4h，与 qk2il -2- pod 的 01:00→04:45 父面板节奏一致），M_F adapter 装载与采样身份解析正常。预期：gen0 收口 ~16-17 时、若 plateau 3 代则 12-06 白天级收口；OOM 修复后重点盯 analysis→proposer 交界相位（原三次死亡点）。
 
 **B1 探针线开线（并行，无信息依赖）**：27B×ALFWorld B1 回合探针（计划 v2 §4.2）基建落盘并发车——M_0=基座 27B + `banks/round_20261202/round_b1_{residual,full}` 配对完整回合，smoke 加 champion 臂做逐字节 parity 门；探针用第一代 champion（H_C，digest 7e1ee5ec）与轮首基座，不依赖 chqvl 产物。细节与新实验文档见 `docs/alfworld_roundB1_probe_partial_internalization_20261205.md`。
+
+### 迭代 19（2026-12-05 晚，chqvl gen0 中期判读：双候选结构性零触发 → NO_SUPPORTED_IMPROVEMENT 可判读）
+
+**时序实况**（流直写日志 `runs/round_a_evolve_27b_20261203_e1way_r1/evolve_stream_formal.log` 本机全程直读，军规⑱三通道复核均健康）：gen0 父面板 07:29→~11:30 → 串行 analysis 64/64（11:30→13:45，原三次死亡点干净通过）→ proposer 双候选 13:45 接受（b3acf171 / 906cabdb，均 e1_salvage 盖章）→ 候选1面板 13:47→17:25（macro 0.4592）→ 候选2面板 17:26→21:07（macro 0.4577，`evolve/archive/runtime_archive.jsonl` 双记录落盘）→ gen0 选拔 21:08 进程内静默完成 → **gen1 父面板 21:12 起在轨**（search.py:206 确认每代重跑父面板是协议内行为）。
+
+**gen0 中期判读（选拔结果落盘前的逐题配对证据）**：候选面板与父面板同 seed 同任务，逐题配对 n=501 **win=0 lose=0 mean_delta=+0.0000**（两候选皆然）——即候选 bank 挂载后对 501 条轨迹**零行为改变**。根因在组件源码层面坐实为**结构性空转**，非 harness 漏挂（反证：gen1 父面板重放 vs gen0 父面板 185/185 逐题全同，测量链确定性完好；E1 27B r5 冠军同路径产生过非零差）：
+- 候选1 `error_recovery.py`：触发条件 = `obs.ok=False`（协议级观测错误）。M_F 27B 在 harness_select 上几乎不产生协议级错误（输出格式完好），invalid action 走的是 env 级 "Nothing happens"（obs.ok=True）→ 永不触发。
+- 候选2 `invalid_action_recovery.py`：触发条件 = 观测文本含 `"invalid action format"`。ALFWorld invalid action 实际返回 "Nothing happens."，该签名在观测流中不存在 → 永不触发。
+- 机理要点：**proposer 把 analysis 遥测里的 `invalid_action` 组件错误分类（runtime 决策层标签）误读成了 env 观测文本签名**——假说层命名了真问题，机制层却挂在了不存在的观测面上。这正是"failure_windows 引用真实 action/obs 片段"设计想防的失配形态的变体：证据在包里，组件作者（proposer LLM）没把触发条件接到证据所在的层。
+- 逐题零差 = 选拔统计下 NO_SUPPORTED_IMPROVEMENT 的最干净形态（候选不仅没赢，根本没有行为差异）；gen1 proposer 换采样可能提出接线正确的组件——run 的科学价值要看 gen1/gen2 是否出现首个非零差。
+
+**watch 面板身份修正（探测方法教训）**：`grep panel_worker | sort 进度取最大` 会把历史面板的最大进度当当前进度（本次 90-95/95 误读实为 cand1 面板的历史残留）；正确做法 = 按 tiny_hf worker 启动簇分段后取各段尾部进度。gen 世代周期实测 ≈13.3h（父面板 3.7h + 串行 analysis 2.25h + proposer + 双候选面板 7.4h）；若 plateau 3 代无冠军，chqvl 预计 12-06 深夜~12-07 凌晨收口。
