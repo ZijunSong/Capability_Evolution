@@ -1012,6 +1012,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             local_rewards: list[float] = []
             local_infra = 0
             _teacher_scoring_ms_local = 0.0  # plan v2 §5.2 aux compute cost
+            _teacher_score_failures_local = 0  # non-ok teacher scores (§5.2 funnel)
             if _replay_glob:
                 # E1 §6.1 fixed-batch replay: NO rollout — load the dumped
                 # batch, shard deterministically (index stride), then flow
@@ -1155,6 +1156,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                             all_v2.extend(batch.v2_rows)
                         local_rewards.extend(batch.rewards)
                         _teacher_scoring_ms_local += float(batch.teacher_pair_scoring_ms)
+                        _teacher_score_failures_local += int(getattr(batch, "teacher_score_failures", 0) or 0)
                     except (NameError, UnboundLocalError, ProtocolViolation, KeyError, TypeError, AttributeError) as e:
                         # PR-09 (guide §8.2): programming/config errors are NOT
                         # episode outcomes.  Swallowing them produced the "job
@@ -1391,6 +1393,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                             "n_rl_rows": len(all_rl),
                             "n_opd_rows": len(all_opd),
                             "teacher_pair_scoring_ms": _teacher_scoring_ms_local,
+                            "teacher_score_failures": _teacher_score_failures_local,
                         },
                         ensure_ascii=False,
                     )

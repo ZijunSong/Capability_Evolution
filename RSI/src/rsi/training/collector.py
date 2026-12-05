@@ -40,6 +40,10 @@ class RolloutBatch:
     # action tokens under BOTH prefixes (the aux computation cost, recorded
     # separately from the actor rollout cost).
     teacher_pair_scoring_ms: float = 0.0
+    # plan v2 §5.2 funnel: decisions whose teacher score came back non-ok
+    # (scoring failure / length mismatch / nonfinite / empty action) — the
+    # row stays valid for outcome RL with its aux contribution zeroed.
+    teacher_score_failures: int = 0
 
     @property
     def n_episodes(self) -> int:
@@ -136,6 +140,33 @@ def _run_episode_child(config_path, task_dict, seed, bank_ref, q):
             pass
 
 
+def materialize_teacher_fields(
+    score: Any,
+    student_lp: Sequence[float],
+    *,
+    ok: bool,
+) -> tuple[tuple[float, ...], tuple[int, ...]]:
+    """Row-schema materialization of the guided teacher score (plan §5.2).
+
+    ``PolicyGradientRowV2.validate`` requires ``teacher_logprobs_on_student``
+    and ``teacher_valid_mask`` to be action-length on EVERY row, while
+    ``score_decision_pair`` returns EMPTY vectors for a non-ok score (either
+    prefix failed) with the contract "the caller then zeroes the row's
+    auxiliary contribution (RL/outcome rows stay valid)".  This helper is
+    that caller contract: a non-ok (or length-mismatched) score becomes a
+    zero logprob vector + all-zero valid mask — ``validate`` passes and
+    ``has_valid_pair`` (status == "ok") keeps the row out of every aux
+    block; the outcome term replays unchanged.
+    """
+    n = len(student_lp)
+    if ok:
+        return (
+            tuple(float(x) for x in score.guided_logprobs),
+            tuple(int(m) for m in score.guided_valid_mask),
+        )
+    return tuple(0.0 for _ in range(n)), tuple(0 for _ in range(n))
+
+
 def collect_rollouts(
     *,
     policy: Any,
@@ -208,6 +239,7 @@ def collect_rollouts(
     alignment_records: list[DecisionAlignmentRecord] = []
     cost = CostRecord()
     _pair_scoring_ms = 0.0  # plan v2 §5.2 aux compute cost (both prefixes)
+    _n_teacher_score_failures = 0  # non-ok teacher scores (rows kept, aux zeroed)
     t0 = time.perf_counter()
     _spawn_cfg_path = spawn_cfg_path
     _bank_ref_for_child = bank_ref_for_child
@@ -371,7 +403,32 @@ def collect_rollouts(
                 student_lp = list(decision.old_logprobs)
                 if len(student_lp) != len(decision.sampled_action_token_ids):
                     continue  # length contract violation — skip, never truncate
-                valid = score.guided_valid_mask or tuple(0 for _ in student_lp)
+                # score_decision_pair contract: a non-ok score (either prefix
+                # failed / length mismatch / nonfinite) returns EMPTY vectors
+                # and "the caller then zeroes the row's auxiliary contribution
+                # (RL/outcome rows stay valid)".  The row schema requires the
+                # guided vector to be action-length ALWAYS, so a failed score
+                # is materialized as ZERO logprobs + all-zero valid mask + the
+                # failure status: validate() passes, has_valid_pair() (status
+                # == "ok") keeps the row out of every aux block, the outcome
+                # term replays unchanged (r2 smoke postmortem: raw empty
+                # vectors hit the length-mismatch ProtocolViolation and killed
+                # the whole 16-rank run on 2 failed scores out of ~700).
+                _score_ok = (
+                    score.teacher_status == "ok"
+                    and len(score.guided_logprobs) == len(student_lp)
+                    and len(score.guided_valid_mask) == len(student_lp)
+                )
+                guided_vec, valid = materialize_teacher_fields(score, student_lp, ok=_score_ok)
+                if not _score_ok:
+                    _n_teacher_score_failures += 1
+                    if _n_teacher_score_failures <= 8:
+                        print(
+                            f"[collector] teacher score non-ok ({score.teacher_status}) "
+                            f"decision={decision.record_id()} action_len={len(student_lp)} "
+                            "— row kept for outcome RL, aux contribution zeroed",
+                            flush=True,
+                        )
                 # clamp confidence: valid-token coverage of this action
                 n_valid = sum(valid)
                 confidence = (n_valid / len(valid)) if valid else 0.0
@@ -389,7 +446,7 @@ def collect_rollouts(
                         # to reward - batch_mean under outcome_advantage=official.
                         outcome_advantage=reward,
                         # guided-prefix score (canonical teacher feedback)
-                        teacher_logprobs_on_student=tuple(score.guided_logprobs),
+                        teacher_logprobs_on_student=guided_vec,
                         teacher_valid_mask=tuple(valid),
                         teacher_confidence=float(confidence),
                         reference_logprobs=tuple(score.reference_logprobs) if hasattr(score, "reference_logprobs") else (),
@@ -473,4 +530,5 @@ def collect_rollouts(
         wall_ms=wall_ms,
         alignment_records=tuple(alignment_records),
         teacher_pair_scoring_ms=_pair_scoring_ms,
+        teacher_score_failures=_n_teacher_score_failures,
     )

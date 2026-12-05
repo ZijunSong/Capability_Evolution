@@ -170,6 +170,26 @@ rsi.contracts.errors.ProtocolViolation: episode schedule missing: /tmp/runs/roun
 
 **重提**：t-**20261205185237-gotdd**（18:52，smoke 三臂循环，配置已重验：STAGE 4 逐字块全过 + resolver 六配置全过）。
 
+### 迭代 7（2026-12-05 深夜，smoke r2 验尸：教师打分失败行炸行契约——修复重提 r3）
+
+**smoke gotdd = 失败（runTime 12837s ≈ 3h34m，同为确定性失败 × retry 形态）**。死因（真实契约违例，非基建）：
+
+```
+ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
+(action=467, {'teacher_logprobs_on_student': 0}) — min() truncation is forbidden
+```
+
+**根因链**：`score_decision_pair` 的契约是"任一前缀打分失败→返回**空向量**+失败状态，**调用方**负责把该行的 aux 贡献零化（outcome RL 行保持有效）"（docstring 明文）。但 collector 的行构建把空向量**原样嵌入**行里，而行 schema 要求 guided 向量在**每行**上都是 action 长——~700 个决策里 2 个打分失败（action=467 / 27），行校验拒绝即全 rank 崩。1ep 母运行从未触发此路径=当时零打分失败；B1 overlay bank 首次把失败路径带进 harness_plan 分布式训练。plan §5.2 明文要求"渲染/打分无效……分别计数"——此前无任何计数与可见性。
+
+**修复**（行契约内自洽，不改 schema）：
+- `collector.py`：新 `materialize_teacher_fields(score, student_lp, ok)`——非 ok（含 status ok 但长度不符）→ 零 logprob 向量 + 全零 valid mask；ok → 原样透传。失败行 validate 通过、`has_valid_pair()`（status=="ok" 门）把行挡在所有 aux 块外、outcome 项原样回放——与 docstring 契约逐字一致。每失败打一行可见性日志（含失败类型 `teacher_scoring_failed:XXX`，前 8 条），这是本次取证缺的失败形态信息。
+- `RolloutBatch.teacher_score_failures` 计数 + service 分布式/遥测接线（rank_metrics.jsonl 新键）——落实 §5.2"打分无效分别计数"。
+- 回归测试 `tests/unit/test_teacher_score_failure_rows.py` 6 用例（零填形态、validate 过、aux 排除、ok 透传、长度不符按失败处理、outcome 保留）；相关 46 用例全绿。
+
+**r2 残留归档**：`_archive_roundb1_smoke_arma_r2_badteacherrows_20261205/`（含旧代码写的 dump/decisions+rows——resume 重放旧毒行会原地复死，必须归档）。
+
+**重提**：t-**20261205224218-kgrld**（22:42，r3）。
+
 ### （后续迭代在此追加）
 
 ---
