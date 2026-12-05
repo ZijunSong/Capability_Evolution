@@ -81,3 +81,11 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 3. **依赖闭包认知修正**：考古进一步发现 0.1.15 的 bundled tvm **也** import tvm_ffi（本地解包 METADATA+wheel 实证），且其 `libtilelang.so` 还要 `libz3.so.4.15`。11-27 能绿是因为 preset vllm 镜像自带这套底座（11-28 legh5 上 0.1.15 的 JIT 实跑过 = libz3 在该镜像存在）。
 
 **修复（r2，双保险）**：① 提交镜像换回 9B ALFWorld eval 全家族实证的 preset `vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1`（拓扑其余项与实证 entry 对齐：队列 2334/优先级 5/同节点，retry 提到 5 对齐实证值）；② 入口 tilelang 钉 `==0.1.15` 并**去掉 --no-deps**（连带装 apache-tvm-ffi<0.1.13，已实证镜像上有 0.1.12 wheel；其 torch 依赖被已装的 2.10.0 满足不会动 torch），安装 rc 显式 FATAL 不再忽略。**军规沉淀：克隆 dep 链必须连同 image_url 一起克隆；换镜像 = 未验证环境，tilelang/fla 这类深底座组件必须重过烟测**。
+
+### 迭代 3（2026-12-05 下午，r2 实质跑绿但被自家遥测门错杀 → r3 复用产物）
+
+**现象**：r2（t-…-m4zex）在 preset 镜像上全程跑绿——依赖预装过了（r1 死点已修）、三臂 18 局全完、三个 eval JSON 落盘、分析器身份门全过并产出报告（min 50.0 / R 50.0 / E 66.667，E−R=+16.7pp 诊断值；E 臂 gate invoked 579 次/拦截 55 次跨 3 episode = 移植能力在 9B 上不惰性）——**但任务终态 failed**，attempt 1 之后的 4 次平台重试全部 rc=1。
+
+**根因**：尾部自写的「遥测在场门」设计 bug——它要求**所有** eval 文件都有 `finish_owner_gate` 键，但 min 臂跑的是空 bank（无组件），`component_effects` 合法地没有该键。四个新遥测字段（component_triggers/component_effects/budget/cost）在三种文件里全部在场，唯独这条错杀。平台重试 4 次每次重跑整链再死同一门（幂等跳过对臂生效了，但门永远拦在最后），共多烧 ~70 分钟。
+
+**修复（r3）**：门改为只对文件名含 `_bank_` 的文件要求 `finish_owner_gate`（min 臂按空 bank 语义豁免）。已实证 r2 落盘的双 bank 文件里该键在场（579/55 遥测即出自它们）。r3 重提后三臂走幂等跳过、分析器重跑同一批产物、修后的门放行，预期一个 pod 快速收尾。**军规沉淀：自设的"在场门"必须按语义分组豁免——门断言的对象集合要和被验对象的真实形态对齐（空 bank 没有 component 遥测是正确状态，不是缺失）**。

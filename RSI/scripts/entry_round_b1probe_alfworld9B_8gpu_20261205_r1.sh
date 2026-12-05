@@ -305,7 +305,7 @@ for fp in glob.glob("$OUT_ROOT/eval/eval_decision_dev_*.json"):
     for k in ("component_triggers", "component_effects", "budget", "cost"):
         if k not in v:
             bad.append(f"{fp}: per_task missing {k}")
-    if "finish_owner_gate" not in (v.get("component_effects") or {}):
+    if "_bank_" in fp and "finish_owner_gate" not in (v.get("component_effects") or {}):
         bad.append(f"{fp}: finish_owner_gate telemetry absent (bank not loaded?)")
 if n_files != ${#SEEDS[@]} * 3:
     bad.append(f"expected ${#SEEDS[@]} * 3 eval files, found {n_files}")
