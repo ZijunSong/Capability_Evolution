@@ -52,6 +52,28 @@
 - **工程含义**：上限修复的完整收益链 = 少浪费废回合（预算磨耗减半）+ 局变短；代价 = 仍失败回合的最坏 token 成本 512→768（+50%）。净效应由整局评测裁定。
 - **下一步（预登记于本节）**：**配对整局评测**——512 minimal（既有真值身份）vs 768 minimal（唯一变化 = max_new_tokens 512→768，其余采样身份逐字不动），同面板同种子配对、官方指标判读。烟测先行，formal 面板与种子数在栈落地时预登记（判定规则另列：主指标=官方任务成功率配对差，副指标=废决策率/平均决策数/墙钟）。
 
+### 迭代 4（2026-12-05 晚：配对整局评测预登记（面板/种子/判读规则定版）+ 栈落地发烟测）
+
+**问题**：768 上限在整局尺度是否净有益——废回合减半能否转化为官方成功率提升，最坏 token 成本 +50% 是否被净收益覆盖。
+
+**面板与种子（预登记，运行后不改）**：
+- **面板 = 官方 final_test 500 目标面板**（rrijb 冻结 split manifest `eval_h0_webshop_qwen35_9b.json`，goal/asin 键控模型无关；11-27 baseline eval 同栈先例——27B minimal s17=0.3075 formal artifact 在档）。相对迭代 2 初拟的 decision_dev 96 面板升级：paired MDE ~1.1pp vs ~2.5pp，判定"是否换轮次 2 运行时身份"需要这个功率；成本 ~21h 单 job 可承受（11-27 baseline 八臂 ~37h 先例）。
+- **种子 = {17, 42}**（11-27 先例种子前两个；per-task 种子 = seed+task index，同面板同 seed 下逐 task 配对）。
+- **四臂 = minimal × {512, 768} × {17, 42}**；双臂配置唯一 diff = `runtime.max_new_tokens` 512→768（入口展平断言恰一键）；采样身份其余逐字同源（temperature 1.0/top_p 1.0/contract/profile 全不动）。
+- **配对语义**：双臂必须同 driver 版本各自重跑（不引用 11-27 旧 artifact 配对——排除 11-27 以来 service 改动的混杂）；512 臂是"真值身份的重测锚"，不是复用。
+
+**判读规则（预登记）**：
+- 主指标 = 官方 score（suite domains[0].score，official scorer）配对差 delta(768−512)。
+- **推进 768 为轮次 2 运行时身份 ⇔ 双 seed 方向一致 且 双 seed 均值 delta ≥ +2.0pp**。
+- 副指标（机理确认，非门槛）：废决策率（从 eval JSON per_task.steps 离线计——ERROR 事件 obs 含 "invalid action format" 即解析失败决策，loop.py:268 路径核实，零 eval-service 改动）目标 ≥−5pp；平均决策数；terminated_reason 分布；墙钟。成本注记：768 最坏 token 成本 +50% 默认接受，由主指标净收益裁定。
+- **RED → 512 保留，(c) 线以 census+regen+eval 三层真发现收口**（散文病机制链完整入档：20.6% 发生率 → 83.8% 截断 → 双峰种子方差 + 上限净边际 +13.7pp → 整局净效应）。
+
+**栈**（scripts/entry_prose_eval_webshop27B_8gpu_20261205_r1.sh + submit 同名，克隆 11-27 baseline eval entry 全部 proven 块：dep 链/model 预拷贝/split manifest 绝对路径/OPENAI_API_KEY 导出/RSI_PANEL_WORKERS=8/per-arm resume/首臂 sanity 门）：
+- 模式词 **WEBSHOP_PROSE_EVAL_MODE=smoke|formal**（军规⑧）；smoke 用 `--max-per-domain 4`（8 任务/臂 × 2 臂）+ campaign id 加 `_smoke` 后缀隔离。
+- 双配置渲染自 `configs/rsi_webshop_react_27b_v3.yaml`（11-27 同源），campaign 目录隔离 `eval_prose_cap512/768_webshop_27b_20261205`；**展平单键 diff 断言**（唯一变化 max_new_tokens）。
+- EVALF 定位 = campaign 目录 + config_digest 钉死匹配（比 11-27 mtime+digest 前缀更强的定位）。
+- 尾部聚合块：四臂行 + 同 seed 配对 delta + 副指标 + 预登记 verdict 判词，落 `runs/eval_prose_cap_webshop_27b_20261205/aggregate_prose_eval.json`。
+
 ## 三、迭代问题记录
 
 （随迭代追加）
