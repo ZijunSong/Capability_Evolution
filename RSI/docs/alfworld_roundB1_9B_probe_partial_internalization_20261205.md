@@ -89,3 +89,16 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 **根因**：尾部自写的「遥测在场门」设计 bug——它要求**所有** eval 文件都有 `finish_owner_gate` 键，但 min 臂跑的是空 bank（无组件），`component_effects` 合法地没有该键。四个新遥测字段（component_triggers/component_effects/budget/cost）在三种文件里全部在场，唯独这条错杀。平台重试 4 次每次重跑整链再死同一门（幂等跳过对臂生效了，但门永远拦在最后），共多烧 ~70 分钟。
 
 **修复（r3）**：门改为只对文件名含 `_bank_` 的文件要求 `finish_owner_gate`（min 臂按空 bank 语义豁免）。已实证 r2 落盘的双 bank 文件里该键在场（579/55 遥测即出自它们）。r3 重提后三臂走幂等跳过、分析器重跑同一批产物、修后的门放行，预期一个 pod 快速收尾。**军规沉淀：自设的"在场门"必须按语义分组豁免——门断言的对象集合要和被验对象的真实形态对齐（空 bank 没有 component 遥测是正确状态，不是缺失）**。
+
+### 迭代 4（2026-12-05 傍晚，烟测收口 → formal 探针发车 → B1 训练栈备齐）
+
+**烟测 r3 收口（t-20261205144907-mvljx，15:07 succeed）**：实质逐项核过（succeed≠有效）——三臂全走幂等跳过复用 r2 产物（日志 `arm X seed 42: eval artifact already present — idempotent skip`×3）、修后遥测门 PASS（`telemetry gate PASS: 3 files, fields present`）、报告刷新 ok:true、EXIT rc=0。烟测阶段终局：依赖链（preset 镜像+tilelang 0.1.15 带依赖钉）、bank 加载、身份门、配对报告端到端、幂等重试语义全部实证。
+
+**formal 探针发车（t-20261205150922-zwfke，15:09）**：96 题 × seeds 42/123 × 三臂 = 576 局，预估 ~5h，campaign `round_b1_probe_alfworld9b_20261205`。判读逐字按预登记：E−R ≥ +2.0pp 且双 seed 同向 → GREEN 排 B1 训练；否则 RED 不排训、不挪门。提交脚本 `ROUND_B1PROBE_MODE=formal`，监视器挂 240s×110 帽。
+
+**B1 三臂训练栈备齐（GREEN 分支，formal 判读通过后即刻可发烟测）**：
+- `configs/round_20261202/alfworld_9b_roundB1.yaml`：27B 模板逐字段 delta——model 9B、lr 5e-6（1ep9b 先例）、eprps 2（8 rank×2=16 局/步对齐冻结调度）、checkpoint_every 5、split_manifest 换 round 分割清单（fe6d3b76，与探针身份一致）、panel_workers 1（harness_plan 拒池模式）、harness_plan.train_arm 占位、dump 目录用 ROUND_DUMP_ROOT 占位。runtime 块与 1ep9b 逐字节一致（48 actions/512 tokens/extra 2）。
+- `scripts/entry_round_b1train_alfworld9B_8gpu_20261205_r1.sh`：三臂 A/B/C 串行 × 21 有效步。逐臂机械：源副本替换 train_arm/aux_weight（A→0.0，B/C→0.01）/campaign/dump 根 → prepare-launch（残差 bank=student、overlay bank=teacher 视图）→ /tmp 运行副本 20 条身份断言 → torchrun 1×8 → 训后健康门（opt==batches、role=B1、snapshot=empty、round_manifest.train_arm 对臂、B/C 臂 `aux_uses_min_teacher` 全表同臂值 1.0/0.0——hf_reference 的臂身份烙印）。**三臂共享一份冻结调度**（export 一次；调度只依赖 seed/domains/split，跨臂同步骤同 episode 序=可比性）。dep 链克隆 `_deps_alfworld_chain.sh`（训练链：fla 走 triton 后端、tilelang 必须**保持死亡**——与探针的 eval 链相反，军规㉓ 连镜像一起克隆=t3am 实证组合 songzijun-cto）。backend 探针三重绊线（triton==3.8.0 赢 import、tilelang 不可 import=INVALID_IMAGE 态）。pytest 门 14 文件（27B 轮次集 + test_sampled_teacher_gap）。
+- `scripts/submit_round_b1train_alfworld9B_8gpu_20261205_r1.sh`：**预登记门内建**——formal 模式先验 formal 探针报告 `n_tasks==96 && seeds==[42,123] && decision.gate_pass==true`，否则拒绝提交（烟测报告过不了 n_tasks 门，杜绝拿烟测值开训）；描述 389 字（≤450 军规）；镜像/队列/retry 5 拓扑同探针。
+- 本地预验证全绿：bash -n、config 加载、三臂替换+prepare-launch 干跑+20 断言重放全 PASS、42×16 调度真导出（672 槽/438 唯一任务/b1=[0,20]/b2=[21,41]）、pytest 子集 31 绿。
+- 训练预算语义核对：skip 批（zero_net_signal）不产更新但计批数（源码 1330 行证），opt==batches 严格断言与 plan §6 一致——skip 是应响亮失败的异常而非可容忍的静默。预算表 ALFWorld B1=21/21/63。
