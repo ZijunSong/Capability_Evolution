@@ -1,0 +1,28 @@
+{
+  "schema_version": "rsi_bank_manifest_v1",
+  "bank_id": "webshop_round_b1_overlay_27bcal",
+  "components": [
+    {
+      "id": "finish_owner_gate",
+      "entrypoint": "components.finish_owner_gate:WebshopFinishOwnerGate",
+      "files": [
+        "components/finish_owner_gate.py"
+      ],
+      "hook_order": 100,
+      "provenance": {
+        "round_tag": "round_b1_webshop27bcal_20261205",
+        "parent_bank": "banks/webshop_round_20261203/round_b1_overlay",
+        "parent_manifest_sha256": "2075da56b8f063110c549171063f4403d4b4eca74ee5a462cd9efaac15fc7d41",
+        "capability_id": "finish_clear_pending",
+        "change_scope": "hint text calibration ONLY (sentence 1 byte-identical; enumeration dropped; format-lock sentence added). Hooks/gates/module contracts byte-identical to parent.",
+        "evidence": "27B formal probe t-20261205112703-xydgk: all 4 good->bad flips were guided-side prose drift truncated at the 512 cap (guided_unparseable 4/4); census prose defect 20.6% of decisions. Calibration rationale pre-registered in docs iteration 28 BEFORE the re-probe.",
+        "deployed_on": "Qwen3.5-27B round B probe v3b calibrated re-probe (2026-12-05)"
+      }
+    }
+  ],
+  "extra": {
+    "round_product": "webshop_round_b1_overlay_27bcal",
+    "round_tag": "round_b1_webshop27bcal_20261205",
+    "compiled_scope": "hint-only overlay (before_model guidance, no veto duty), 27B text calibration of the transplanted 9B product"
+  }
+}

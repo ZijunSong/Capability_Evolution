@@ -388,3 +388,19 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - **判读性质（诚实刻画，不挪门）**：这是本线四台探针里**第一个净方向为正**的 RED（9B v2 RED=仪器功率不足 0v1；9B v3 RED=真实双侧抵消 6v6 净零；9B W2 RED=净负 4v6；27B=**净正 +1 但低于 +2 裕度门**）。且 9 个翻转里 **8 个是格式介导的**（plain_unparseable 4 个=散文/无 JSON 把 plain 判坏、guided_unparseable 4 个=overlay 增补文本把 27B 推过 512 上限判坏——census 发现的 20.6% 散文病在探针两侧都显形），**真正的 W1 语义翻转只有 1 个**（plain_finish 提前收尾被 guided 拦下修好——W1 拦截语义在 27B 上确实存在并起效过一次）。+2 裕度门本就是为"32 触发行上 +1 净差落在采样噪声内"这种情形设的防噪声闸——按预登记逐字判 RED。
 - **按预登记分支执行（运行后不改）**：**27B W1 内化判死，27B B1 部分内化训练不排期**；GREEN 分支备好的训练栈（提交 0b2b769：entry+submit+配方预登记 lr 5e-6/eprps 1）**封存不删**，源配置修复（f854763）保留。27B 线以三件真发现记录性收口：①census truth（2181 局：购买 47.4% / finish 收尾 17.5% / 无动作散文 20.6%——模型真相非栈 bug）；②散文病=运行时可修复缺陷的轮次 2 线索；③本探针判词（净正欠裕度 + 格式介导主导 + 语义拦截在场）。与 9B 线讨论记录文档（WebShop_9B_B线尝试与讨论全程记录_20261205.md 第三节）互引：判死=分类非死亡，W1/W2 的正确归宿是运行时 harness。
 - **军规⑲（判读类）**：四台探针四种 RED 形态（功率不足/净零抵消/净负/净正欠裕度）——**RED 不是单一结论，判读必须把"仪器问题 vs 真实抵消 vs 裕度内噪声"的形态刻画写进判词**，否则后续轮次会把不同性质的 RED 混为一谈（本线 9B v2 RED 与 v3 RED 的判读性质变更即为先例）。
+
+### 迭代 28-27B（2026-12-05 午后，用户拍板"优先推进 b 和 c"——(b) overlay 校准复探预登记 + 发车）
+
+- **背景与决策**：迭代 27 判死后向用户呈报三个方向，用户拍板 (b)（提示文本校准后复探）+ (c)（散文病修复线，另立新文档 docs/webshop27b_prose_defect_fix_20261205.md）双线并行。本节只登记 (b)。
+- **病灶定位（xydgk 行级取证，迭代 27 判读的深化）**：行级数据 + judge 源码核对确认——探针两侧都是**探针期重采样**（plain=记录的 student_prompt ids 派生种子重绘、guided=raw+overlay 重建后重绘），四元只在触发行计。4 个 good_to_bad 全部是 **guided 侧散文漂移打满 512 上限**（g00656/g01119/g01339/g01569，guided 提议全部以 "The user wants..." 清单式散文开头——镜像原提示的枚举清单结构）；5 个 bad_to_good 里 4 个是 guided 把 plain 的散文/提前 finish 修成干净 click JSON——**校准假设：原提示的 search/click 枚举清单在 27B 上充当叙述诱饵，诱发长推理散文；拦截句本身（句 1）是 9B 验证过的语义力，保留**。
+- **校准变体（唯一改动=提示文本，hook/gate/模块契约与父 bank 逐字节一致，本地 diff 断言 28 行全在 docstring/注释/常量内）**：
+  - 父：`round_b1_overlay`（e5caf6bb / manifest 2075da56，9B 编译）。
+  - 校准：`round_b1_overlay_27bcal_20261205`，bank digest **8f5b7a4d**（loader 口径）/ manifest sha **b15bddc8**（sha256 口径），两句钉死进入口断言（军规⑱式）。
+  - 文本变更（逐字记录）：句 1 `Hint: you have NOT completed a purchase yet, so do NOT finish the task.` **逐字节保留**；删枚举清单（refine keywords, open item pages, check options and the price cap, and click 'buy now' only after...）；加格式锁 `Choose the next search or click now — reply with only the JSON action object, no prose.`
+  - 本地验证全绿：capability_applies 与父 bank 4/4 合成视图一致（含 t-ybpfw 的两个假阳性守卫）、before_model ViewPatch 注入校准提示、load_bank_ref digest 复算一致。
+- **复探预登记（先于任何运行落盘；仪器/判读/规则与 xydgk 逐字同，唯一变化=overlay bank + n 倍增）**：
+  - 帧不变：plain_finish（记录动作=Finish ∩ capability_applies，189 候选全池）；judge 不变（严格 H0 解析+触发行 Finish=bad）；plain 侧不变（记录 ids 重绘）；guided 侧=raw+**校准** overlay。
+  - **n 倍增提功率**：trigger 32→64、control 16→32、min-tasks 8→16（池 189 候选，64≈1/3 帧覆盖）；规则原文不动 `bad_to_good ≥ good_to_bad + 2`。
+  - 栈：entry_round_probev3b_webshop27B_8gpu_20261205_r1.sh（v3 入口克隆，两处变化=bank 路径+n 值+digest 钉死断言，dep 链/池普查/formal 双门逐字保留）+ submit_round_probev3b_webshop27B_8gpu_20261205_r1.sh（同拓扑 2334/p5/retry 2）。本地：bash -n 绿；选择器干跑绿（64/189+32/5244，96 任务覆盖）。
+  - **判读分支（运行后不改）**：GREEN（bad_to_good ≥ good_to_bad+2）→ 27B B1 部分内化训练重新回到排期桌面（与用户拍板，栈 0b2b769 解封候选）；RED → W1 内化维持判死，校准变体作为"提示文本可校准但语义净收益仍不足"的记录入档，(b) 线收口。
+- **诚实边界**：格式锁句是对称加在 guided 侧的——若 GREEN，其收益归因是"校准提示整体"（拦截语义+格式稳定），不单独归因于格式锁；这与 9B v3 以来的四元测量口径一致（能力的价值主张本来就包含"引导续行且不破坏格式"）。
