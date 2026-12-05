@@ -30,7 +30,7 @@ RSI_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RSI_ROOT / "src"))
 
 ROUND_ROOT = RSI_ROOT / "runs" / "round_20261202"
-PLACEHOLDERS = ("ROUND_INIT_ADAPTER", "ROUND_TRAIN_BANK", "ROUND_OVERLAY_BANK", "ROUND_SCHEDULE", "ROUND_CAPABILITY_ID")
+PLACEHOLDERS = ("ROUND_INIT_ADAPTER", "ROUND_TRAIN_BANK", "ROUND_OVERLAY_BANK", "ROUND_SCHEDULE", "ROUND_CAPABILITY_ID", "ROUND_TRAIN_ARM", "ROUND_DUMP_ROOT")
 
 
 def _load_cfg(path: str):
@@ -71,7 +71,14 @@ def cmd_export_schedule(args) -> int:
 
 
 def cmd_prepare_launch(args) -> int:
-    """Substitute the ROUND_* placeholders with resolved paths."""
+    """Substitute the ROUND_* placeholders with resolved paths.
+
+    ``--arm A|B|C`` (plan v2 §5.1 three-arm derivation from the B1 template):
+    resolves ROUND_TRAIN_ARM, forces the arm's aux_weight (A = outcome-only
+    0.0), and gives each arm its own campaign_id/runs directory so train
+    artifacts never collide. ``--smoke`` additionally shrinks the optimizer
+    budget to ``--batches`` and renames the campaign under ``_smoke_arm*``.
+    """
     import hashlib
     import shutil
 
@@ -80,6 +87,11 @@ def cmd_prepare_launch(args) -> int:
     from rsi.harness.loader import load_bank_ref
     from rsi.rounds.manifest import sha256_file
 
+    arm = (getattr(args, "arm", "") or "").upper()
+    smoke = bool(getattr(args, "smoke", False))
+    if arm and arm not in ("A", "B", "C"):
+        print(f"FATAL: --arm must be A|B|C, got '{arm}'", file=sys.stderr)
+        return 2
     src = Path(args.config)
     raw = yaml.safe_load(src.read_text(encoding="utf-8"))
     resolves = {
@@ -88,11 +100,33 @@ def cmd_prepare_launch(args) -> int:
         "ROUND_OVERLAY_BANK": args.overlay or "",
         "ROUND_SCHEDULE": args.schedule or "",
         "ROUND_CAPABILITY_ID": args.capability_id or "",
+        "ROUND_TRAIN_ARM": arm,
+        "ROUND_DUMP_ROOT": "",  # filled below from the derived campaign_id
     }
-    missing = [p for p, v in resolves.items() if p in json.dumps(raw, default=str) and not v]
+    needed = [p for p in resolves if p in json.dumps(raw, default=str)]
+    missing = [p for p in needed if not resolves[p] and p != "ROUND_DUMP_ROOT"]
     if missing:
         print(f"FATAL: config {src} requires values for {missing} — pass them as flags", file=sys.stderr)
         return 2
+
+    # plan v2 §5.1 arm derivation: per-arm campaign_id + aux_weight routing.
+    base_cid = raw.get("campaign_id") or ""
+    if arm:
+        runs_root = (raw.get("execution") or {}).get("runs_root") or str(RSI_ROOT / "runs")
+        cid = f"{base_cid}_smoke_arm{arm.lower()}" if smoke else f"{base_cid}_arm{arm.lower()}"
+        raw["campaign_id"] = cid
+        dump_root = str(Path(runs_root) / cid / "dump")
+        resolves["ROUND_DUMP_ROOT"] = dump_root
+        t = raw.setdefault("training", {})
+        if smoke:
+            batches = int(getattr(args, "batches", 3) or 3)
+            t["target_optimizer_steps"] = batches
+            t["max_rollout_batches"] = batches
+        if arm == "A":
+            # template default is the C-arm aux_weight; A is outcome-only
+            t["aux_weight"] = 0.0
+        hp = t.setdefault("harness_plan", {})
+        hp["train_arm"] = arm
 
     def _sub(obj):
         if isinstance(obj, dict):
@@ -101,8 +135,12 @@ def cmd_prepare_launch(args) -> int:
             return [_sub(v) for v in obj]
         if isinstance(obj, str):
             for p, v in resolves.items():
+                if not v:
+                    continue
                 if obj == p:
                     return v
+                if p == "ROUND_DUMP_ROOT" and obj.startswith(p):
+                    return v + obj[len(p):]
         return obj
 
     resolved = _sub(raw)
@@ -137,10 +175,17 @@ def cmd_prepare_launch(args) -> int:
             b = load_bank_ref(rp)
             identity[key] = {"path": rp, "bank_digest": b.bank_digest}
     identity["config_sha256"] = hashlib.sha256(json.dumps(resolved, sort_keys=True, default=str).encode()).hexdigest()
+    if arm:
+        identity["train_arm"] = arm
+        identity["smoke"] = smoke
+        identity["campaign_id"] = resolved.get("campaign_id", "")
 
     out_dir = Path(args.out_dir) if args.out_dir else ROUND_ROOT / "launch"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / src.name
+    out_stem = src.stem
+    if arm:
+        out_stem += f"_{'smoke_' if smoke else ''}arm{arm.lower()}"
+    out = out_dir / f"{out_stem}{src.suffix}"
     if out.exists() and not args.force:
         print(f"FATAL: launch copy exists (identity must not be silently overwritten): {out}", file=sys.stderr)
         return 2
@@ -315,6 +360,9 @@ def main() -> int:
     p.add_argument("--overlay", default="")
     p.add_argument("--schedule", default="")
     p.add_argument("--capability-id", default="")
+    p.add_argument("--arm", default="", help="plan v2 §5.1: derive a per-arm launch (A|B|C) from the B1 template")
+    p.add_argument("--smoke", action="store_true", help="shrink the optimizer budget to --batches for the training smoke")
+    p.add_argument("--batches", type=int, default=3)
     p.add_argument("--out-dir", default="")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_prepare_launch)

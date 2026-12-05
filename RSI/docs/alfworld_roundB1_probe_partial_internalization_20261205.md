@@ -137,6 +137,20 @@ smoke 2ohrm 在轨期间（监视器后台轮询），把计划 v2 §5.2 要求�
 
 **下一步（按预登记进入训练排产）**：B1 三臂训练发车准备——从预接线模板 `configs/round_20261202/alfworld_27b_roundB1.yaml` 派生 A/B/C 三臂配置（A=aux_weight 0.0+train_arm A；B=train_arm B 消费 min 教师=残余视图；C=模板默认 train_arm C 消费 q 教师），smoke 先行（军规：先烟测完美再正式）。
 
+### 迭代 5（2026-12-05 15:4x，B1 三臂训练发车链落盘：prepare-launch --arm 派生 + 三臂 train-only 入口 + submit）
+
+探针 GREEN 后按预登记进入训练排产。三臂定义（计划 v2 §5.1，全部从残余 R 环境 rollout、同轮首、同任务/种子/预算）：**A=outcome-only**（aux_weight 0.0，aux 块整块跳过，验收项=必须零 aux 信号）、**B=min 教师差分**（消费 plain 侧=min=学生自身残余视图，B1 不设 teacher_base_bank）、**C=q 教师差分**（消费 guided 侧=残余+overlay，模板默认）。三臂共用冻结 42 批调度（B1 吃 0..20 段，16 rank×1 局=16 局/批）、seed 17、lr 2e-6、21 步。
+
+**落点**：
+- `run_round_pipeline.py prepare-launch` 扩展 `--arm A|B|C`（解析 ROUND_TRAIN_ARM、A 臂强制 aux_weight 0.0、每臂独立 campaign_id `round_b1_27b_20261202_r1_arm{a,b,c}` 产物目录互不污染）+ `--smoke`（预算缩到 --batches、cid 加 `_smoke_`）+ `ROUND_DUMP_ROOT` 占位符（前缀替换，dump 落每臂自己的 runs 目录）。identity 记 train_arm/smoke/campaign_id。
+- **六个 launch 配置已派生**（runs/round_20261202/launch/alfworld_27b_roundB1_{smoke_,}arm{a,b,c}.yaml），identity：train_bank=60495c0c（residual）、overlay_bank=a99e6e7b（overlay 实测摘要，首记录）、schedule sha 1690777e。
+- `scripts/entry_round_b1train_27B_16gpu_20261205_r1.sh`：从 §6.6 round-train 入口派生的**三臂 train-only 入口**（formal=每臂一个 job 传 ROUND_ARM；smoke=单 job 循环 A→B→C 各 3 批）。STAGE 4 断言三臂化（auxiliary_mode/train_arm/aux_weight 按臂/无 init_adapter/无 teacher_base_bank/dump 已解析）；STAGE 7 train-health 臂感知——**A 必须零 aux 信号**（outcome-only 路由验收，计划 §6 行 5）、**B 必须 d_bank 非零且 aux_uses_min_teacher==1**、**C 必须 q_gap 非零过消费门**、B/C 必须 optimizer_updates_with_aux≥1；pytest 门加 test_sampled_teacher_gap.py。torchrun 分布式路径原生支持 harness_plan（pool 拒卫不触发，panel_workers: 8 合法）。
+- `scripts/submit_round_b1train_alfworld27B_16gpu_20261205_r1.sh`：2 节点×8 卡、队列 2334、优先级 5、retry 5（RSI_TRAIN_RESUME=1 + train_valid 幂等使重试续跑）、image=songzijun-cto:3050749（与 A 线进化/WebShop round-train 血统同镜像，军规㉓）。
+
+**发车前本地验证（全过）**：bash -n ×2；六配置 STAGE 4 断言逐条过；`_resolve_round_plan` 正确签名下六配置全解析为 sampled_teacher_gap+正确臂+CLI bank digest 交叉校验过+teacher_plain_bank=None（残余视图）；回归 73 用例绿（sampled_teacher_gap 18+相邻 55）。验证中揪出一个测试写法错误（_resolve_round_plan 参数顺序传反导致假阴性——service 本身无错，教训=离线调用 service 内部函数先核签名）。
+
+**smoke 判定预期**：3 批×16 局=48 局/臂；STAGE 7 需 n_trigger>0（finish_clear_pending 触发=过早 finish 决策）+B/C 真实 aux 更新。若触发稀疏→按 §5.3 从预登记 smoke 前缀补技术验证。
+
 ### （后续迭代在此追加）
 
 ---
