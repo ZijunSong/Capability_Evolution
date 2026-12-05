@@ -113,10 +113,10 @@ training:
   rollout_refresh: each_batch
   batch_episodes: 2
   budget: /mnt/songzijun/Capability_Evolution/RSI/configs/train_budget.json
-  learning_rate: 1.0e-05
+  learning_rate: 5.0e-06  # 27B recipe (doc iter 26): WebShop x 27B domain precedent = t3am 1ep formal 5e-6; was 9B clone value 1e-5
   require_teacher_readiness: false
   readiness_ref: runs/round_b1_webshop27b_20261204_r1/teacher_readiness.json
-  episodes_per_rank_per_step: 2
+  episodes_per_rank_per_step: 1  # 27B recipe (doc iter 26): 16 ranks x 1 = 16 eps/step, matches frozen 42-batch schedule; was 9B 8-rank value 2
   weight_decay: 0.0
   max_grad_norm: 0.5
   target_optimizer_steps: 21
