@@ -1,0 +1,104 @@
+{
+  "bank_id": "webshop_round_b0_residual_w2rev",
+  "components": [
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.completion_gate:CompletionGate",
+      "files": [
+        "components/completion_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "completion_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.verification_gate:VerificationGate",
+      "files": [
+        "components/verification_gate.py"
+      ],
+      "hook_order": 100,
+      "id": "verification_gate",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.context_tracker:ContextTracker",
+      "files": [
+        "components/context_tracker.py"
+      ],
+      "hook_order": 100,
+      "id": "context_tracker",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.stateful_completion_verifier:StatefulCompletionVerifier",
+      "files": [
+        "components/stateful_completion_verifier.py"
+      ],
+      "hook_order": 100,
+      "id": "stateful_completion_verifier",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    },
+    {
+      "alignment_hints": {},
+      "conflicts_with": [],
+      "depends_on": [],
+      "entrypoint": "components.loop_detector:LoopDetector",
+      "files": [
+        "components/loop_detector.py"
+      ],
+      "hook_order": 100,
+      "id": "loop_detector",
+      "kind": "other",
+      "provenance": {},
+      "required_capabilities": [],
+      "resource_caps": {},
+      "state_schema": {},
+      "version": "1"
+    }
+  ],
+  "extra": {
+    "hypothesis": "",
+    "note": "Initial empty advanced-component library. Production scaffolds and test fixtures must never auto-enter the active bank.",
+    "operation": "add",
+    "round_product": "webshop_round_b0_residual_w2rev",
+    "round_tag": "round_b0_webshop9b_20261205",
+    "source_champion_digest": "a691cf12403ca2243c0a8d356f53c24da9e440639eb36559fd73f194e76b1700",
+    "compiled_scope": "H0+W2_revised (P3): all before_finish neutral (B1 residual scope) + revised W2 hint text"
+  },
+  "hooks": [],
+  "parent_digest": "f7fbfaca48732d0d06d59a84386b42a2c46bf407223171766d5d42a86fe70041",
+  "schema_version": "rsi_bank_manifest_v1",
+  "skills": [],
+  "tools": []
+}

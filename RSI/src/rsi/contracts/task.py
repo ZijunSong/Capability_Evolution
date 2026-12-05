@@ -75,6 +75,10 @@ DATA_ROLES = (
     # in the SMOKE manifest only (never co-declared with search_dev — the
     # strict no-task-repetition rule would reject that manifest).
     "search_dev_smoke",
+    # WebShop B0 (plan v2 §2.2): same smoke pattern for the decision_dev 96 —
+    # the first 12 frozen decision_dev tasks, SMOKE manifest only (never
+    # co-declared with decision_dev).
+    "decision_dev_smoke",
 )
 
 

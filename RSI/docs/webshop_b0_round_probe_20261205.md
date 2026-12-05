@@ -1,0 +1,102 @@
+# WebShop 9B B0：回合级探针（W1 分叉 + W2 三臂）实验记录
+
+**开线日期：2026-12-05。依据：《HarnessOPD_RSI_Code_and_Experiment_Plan_v2.md》§4.1（WebShop B0）、§2.2（WebShop 9B 数据与身份）、§9 排期第 1 条。**
+
+---
+
+## 一、这条线是什么、为什么开
+
+### 1.1 前情（一句话版）
+
+9B 的"提示差异做定向内化"捷径已经两次探针判死（v3 探针 W1 侧 RED：6 修 6 坏；W2 探针 RED：4 修 6 坏，其中提示文本自带的放弃性建议把 4 个态推向放弃式 finish）。这两次判死判的是**单步 proposal 级仪器测出的"aux 通道没有可提取信号"**，不是任何能力的死刑；也留下了两个明确没做的后续：
+
+1. **episode 级仪器**（完整回合配对比 outcome）——单步探针结构性看不见轨迹级复利（residual 提示的 26.8% episode 级购买贡献就是复利出来的）；
+2. **放弃性提示文本微调**——把 W2 提示里的"任务不可能/商品可能无货"类措辞删掉再测，近零成本。
+
+v2 计划把这两件事合并升格成正式的 **B0 回合探针**：先用完整回合回答"W2 改写后还有没有回合级净收益"，达标才排 B0T 三臂训练。
+
+### 1.2 B0 要回答的三个问题
+
+| 编号 | 问题 | 怎么测 |
+|---|---|---|
+| P1（W1 分叉） | W1 拦截真的能"救回"回合吗？救回多少、代价多少？ | 从真实的"模型提 finish 且 W1 会拦截"的决策点分叉：一路把 finish 真的提交掉（反事实），一路按 W1 拦截流程继续（真实轨迹已在手），比官方 outcome |
+| P2（W2 三臂） | W2 改写版在 W1 已启用时还有多少回合级边际收益？ | 同一模型、同题同初始环境，完整跑 R / R_old / R_new 三臂，主对比 R_new − R |
+| P3（交互） | W2 的收益主要出现在有 W1 还是没 W1 的部署里？（仅当 P2 达标才跑） | 补跑 H0（纯 min）和 H0+W2_revised 两臂，和 P2 一起估计交互 |
+
+### 1.3 臂与 bank 的定义（本实验的身份核心）
+
+- **H0 = min** = 空 bank（`banks/empty`）。
+- **W1** = 未购买 finish 的实际运行时拦截（veto），散在 4 个组件的 `before_finish` 里（LoopDetector 3 分支、StatefulCompletionVerifier 4 分支、VerificationGate 1 分支、CompletionGate 2 分支）。veto 发生时运行时把 `finish blocked: {原因}` 作为 ERROR 事件写进公共历史——这段文本属于 W1 的拦截行为，**不属于 W2，不改**。
+- **W2** = 已核实的 before_model 搜索／状态提示，只有 3 条：LoopDetector（连续 ≥3 次搜索未购买）、StatefulCompletionVerifier（搜索 ≥3 次未完成购买）、ContextTracker（观察到错误词）。VerificationGate / CompletionGate 的 before_model 恒空（逐文件核实）。
+- **R = min + W1**：新编译 bank `round_b0_w1_only`——5 个组件的 before_model 提示全部中立化、before_finish veto 原样保留（residual 编译的镜像操作）。
+- **R_old = R + W2_orig** = `round_b1_full`（第一代 champion 原样，digest a691cf12…，行为即历史 47.84% 那条线）。
+- **R_new = R + W2_revised**：新编译 bank `round_b0_w2rev`——champion 原文件里**只改 2 条提示字符串**，其余字节不动。
+- **P3 用（暂编译备用）**：`round_b0_residual_w2rev` = residual（veto 全中立）+ 同样 2 条改写提示，即 H0+W2_revised。
+
+这样三臂之间每对比较都是**单变量**：R_old − R 只差 3 条原版提示；R_new − R 只差 3 条改写版提示；R_new − R_old 只差提示文本。
+
+### 1.4 W2 改写的精确内容（预登记，逐字锁定）
+
+只删放弃性措辞，触发谓词、注入位置、组件状态机、其余措辞一律不动：
+
+| 组件 | 原版（W2_orig） | 改写版（W2_revised） |
+|---|---|---|
+| LoopDetector.before_model | `You have performed {n} consecutive searches without attempting to purchase or interact with a product. The item may not be available or the search terms are incorrect. Please try a different approach or conclude that the task is impossible.` | `You have performed {n} consecutive searches without attempting to purchase or interact with a product. The search terms may be incorrect. Please try a different approach.` |
+| StatefulCompletionVerifier.before_model | `Agent has performed multiple searches without completing the purchase. Re-evaluate the search terms or consider that the item may not be available.` | `Agent has performed multiple searches without completing the purchase. Re-evaluate the search terms.` |
+| ContextTracker.before_model | `Recent execution error detected. Ensure all task constraints are met before attempting to finish.` | **不改**（无放弃性措辞） |
+
+删除的正是两处："The item may not be available"（商品可能无货）与 "conclude that the task is impossible"（任务不可能）及它们的连接词。W1 侧 veto 的 block_reason 文本（也含 "may be unavailable" 字样）**保持原样**——它属于 W1 拦截反馈，动了就不是单变量。
+
+## 二、固定身份（数据、模型、面板、种子）
+
+- **模型**：Qwen3.5-9B 基座 `/mnt/songzijun/models/Qwen3.5-9B`（同历史 baseline 评测的 22.82%/47.84% 两条线的模型），`hf_path` provider、temperature 1.0、max_actions 30、官方 scorer（task_reward / harsh_success），全部沿用 `configs/rsi_webshop_react_9b_v3.yaml` 实际模板。
+- **面板**：冻结面板 `data/splits/frozen_panels/round_webshop_20261203_panels.json` 的 **decision_dev 96 题**（从 weight_dev 2153 题里冻结、组完整、与 final_test 零重叠）。回合比较取 96 题 × 2 seeds。
+- **种子**：decision seeds = **42、123**（预登记）。正式 held-out（若 B0T 成功触发）= final_test 500 题、种子 17/42/123/2024（与历史 baseline 完全同口径）。
+- **预算**：0 优化步（B0 是纯评测对照，§2.3 预算表 WebShop B0 行）。
+- **成本上限（预登记初值，烟测后冻结精确数）**：R_new 每任务平均 actor 输出 token ≤ R 的 1.15 倍；infra 失败率 = 0 才算有效回合。
+
+## 三、判定规则（预登记，先于任何运行）
+
+- **P2 主判定**（决定是否排 B0T）：`R_new − R` 的配对点估计 ≥ **+2.0pp**（96 题 × 2 seeds 按任务配对，10,000 次固定种子 paired bootstrap 报 95% 双侧区间），且 **两个 seed 方向一致**，且不超成本上限。
+  - 达标 → 补 P3 交互对照，然后接 B0T 三臂训练排期（§9 排期第 2 条）。
+  - 不达标 → 按成对结果提交 W2 的运行时表现与主要失败轨迹（§9 排期第 2 条"没达到门槛"分支），本轮不排任何训练。
+- **诊断判定**（无论如何都报告）：`R_new − R_old`（改写版相对原版）、`R_old − R`（原版提示在 W1 之上的边际）。若 `R_new − R_old > 0` 但 `R_new − R ≤ 门槛`：改写提示作为**纯运行时**候选留档（champion 部署线近零成本改进），仍不排训练。
+- **P1 读数**（诊断，不设门槛）：救回数 = 分叉点里"提交 finish 得 0 分、W1 拦截后续跑到购买成功"的数量；同时报后续动作/token 成本与"必要结束被延后"的例子。
+- **预登记样本量规则**：96 题 × 2 seeds 是排期初值；烟测面板先估计配对差值方差与臂间分歧比例，若分歧比例过高（>30% 题目发生臂间 outcome 分歧）或方差显示 +2.0pp 门槛的检验功率不足，在 formal 前冻结一次补充面板（同源 weight_dev 剩余、组完整），**绝不中途改判定规则**。
+
+## 四、实现落点（本轮写的代码）
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/build_webshop_b0_banks.py` | 编译三份新 bank（w1_only / w2rev / residual_w2rev）+ 逐提示 diff 记录 + 行为烟测（w1_only 三条提示全静默、veto 分支与 full 逐字节一致；w2rev 只有 2 条字符串不同） |
+| `tests/unit/test_webshop_b0_banks.py` | 新 bank 的单测（编译产物、diff 唯一性、行为断言）15 条 |
+| `scripts/build_webshop_round_split_manifest.py` | 把冻结面板注册成派生 split manifest 的 decision_dev 等角色（从 e1_webshop_v2_confirm.json 的 weight_dev 里切出，组完整断言、与 final_test 零重叠断言；构造规则镜像 ALFWorld 版 builder；产出 formal 93489aa6 / smoke fde1553d） |
+| `scripts/webshop_b0_round_probe.py` | P2 配对驱动：读三臂×双 seed 的 eval 产物，身份+覆盖硬门（缺题/多题/policy 漂移/skipped 域一律 exit 2），产出 `episode_probe.jsonl` + `paired_probe_report.json`（R_new−R 主判 + 两条诊断比较，任务级 10k 固定种子 paired bootstrap，95% CI，逐 seed 方向，成本帽 R_new/R≤1.15，MDE 备注）。合成数据端到端验证过（GREEN/RED 两路 + fail-closed 覆盖洞） |
+| `scripts/collect_round_probe_prefixes.py` | P1 收集器（B1 线既有工具复用，不改）：w1_only bank 跑显式任务表，逐决策落盘公开事件前缀 + sampled token ids |
+| `scripts/webshop_b0_forks.py` | P1 分叉工具：按 episode 分组→解码 sampled ids→parse_action 找 Finish 提案→在后继前缀中核"finish blocked"否决证据→fork A（新 adapter 重放前缀逐条对观测+提交逐字 Finish→官方 scorer）/ fork B（全程重放独立重算，与收集器 summary 的 bought 交叉核对）→`fork_report.json`（救回计数、否决后续成本、缺口如实报告）。重放步数与记录数不齐一律失败关断 |
+| `tests/unit/test_webshop_b0_forks.py` | 分叉工具纯逻辑单测 7 条（分组/否决证据/对齐忽略否决事件/轮转选样/计数不齐关断） |
+| `scripts/entry_webshop_b0_round_probe_9B_8gpu_20261205_r1.sh` | 8 卡队列入口（B0_MODE=smoke/formal 双模式：webshop 依赖链 + 模型预拷贝 + bank/split 双指纹门 + 三臂×双 seed 评测循环 + 收集器 8 卡分片 + fork + P2 报告 + 全程硬门），派生自已验证的 baseline eval 入口 r7 |
+| `scripts/submit_webshop_b0_round_probe_8gpu_20261205_r1.sh` | 队列提交包装（queue 2334、priority 5、描述≤500 断言、B0_MODE 透传） |
+| `runs/<campaign_id>/b0/…` | 产物目录：`expected_tasks.json`、`fork_panel.json`、`arm_banks.json`、`fork_records*.jsonl`、`fork_summary*.jsonl`、`episode_probe.jsonl`、`paired_probe_report.json`、`fork_report.json` |
+
+身份指纹（bank digest、policy digest、split manifest digest、代码提交+脏 diff）全部随产物落盘；`run_eval` 的 `expected_task_ids` / `expected_bank_digest` 传冻结值，不匹配即硬失败。
+
+## 五、迭代记录（时间线）
+
+### 迭代 25（2026-12-05，B0 开线 + 编译 + 本地验证全绿 + 烟测排期）
+
+- 读 v2 计划、B 线全程记录、champion/residual/overlay 三份 bank 源码与 runtime loop 消费路径，锁定 W1/W2 边界（见 §1.3）。
+- 预登记落盘（本文档 §1.4/§2/§3），先于任何运行。
+- 编译三份新 bank（full=a691cf12 / w1_only=23e1b316 / w2rev=c87cc2ed / residual_w2rev=25a5bc5b），单变量字节级审计过。
+- 建派生 split manifest（formal 93489aa6 / smoke fde1553d），data prepare/validate 本地绿。
+- 写 P2 配对驱动、P1 分叉工具、入口与提交脚本；本地验证链：22/22 单测（bank 15 + fork 7）、P2 合成数据端到端（注入真值 +50pp→GREEN 判定正确；覆盖洞→exit 2 fail-closed）、入口 bash -n、面板生成双模式模拟（smoke 12/fork 12，formal 96/fork 24）。
+- 关键机制核对（读源码确认，非假设）：veto 分支的 decision 无 executed_action_text、sampled ids 即提案原文；veto 反馈事件落在提案决策的 public_event_end 之后（下一决策前缀可见）；无效动作也带 action 事件与 executed_text（对齐 1:1）；encode_action↛parse_action 可回环。
+- 提交 smoke（12 题 × 2 seeds × 3 臂 + fork 试车）至队列 2334。
+
+（后续迭代随运行推进追加。）
+
+---
+
+## 六、遇到的问题与解决（问题史，随线追加）
+
+1. （空——尚无。按 CLAUDE.md：同一问题连续三次未解决须整理成独立文档上报。）

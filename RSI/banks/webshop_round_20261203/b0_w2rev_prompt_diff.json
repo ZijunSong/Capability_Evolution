@@ -1,0 +1,46 @@
+{
+  "schema": "webshop_b0_w2rev_prompt_diff_v1",
+  "principle": "remove ONLY the abandonment clauses; triggers/injection/state machine/other wording untouched; W1 veto block_reason text NOT touched",
+  "patches": {
+    "loop_detector.py": {
+      "old": "The item may not be available or the search terms are incorrect. Please try a different approach or conclude that the task is impossible.",
+      "new": "The search terms may be incorrect. Please try a different approach."
+    },
+    "stateful_completion_verifier.py": {
+      "old": "Re-evaluate the search terms or consider that the item may not be available.",
+      "new": "Re-evaluate the search terms."
+    }
+  },
+  "untouched_hint": {
+    "context_tracker.py": "Recent execution error detected. Ensure all task constraints are met before attempting to finish."
+  },
+  "digests": {
+    "full": "a691cf12403ca224",
+    "w1_only": "23e1b316acfa5a7f",
+    "w2rev": "c87cc2ed783c2d7d",
+    "residual_w2rev": "25a5bc5b26175b91"
+  },
+  "single_variable_audit": {
+    "w1_only": {
+      "completion_gate.py": "identical",
+      "verification_gate.py": "identical",
+      "context_tracker.py": "append_only",
+      "loop_detector.py": "append_only",
+      "stateful_completion_verifier.py": "append_only"
+    },
+    "w2rev": {
+      "completion_gate.py": "identical",
+      "verification_gate.py": "identical",
+      "context_tracker.py": "identical",
+      "loop_detector.py": "patched_substring",
+      "stateful_completion_verifier.py": "patched_substring"
+    },
+    "residual_w2rev": {
+      "completion_gate.py": "append_only",
+      "verification_gate.py": "append_only",
+      "context_tracker.py": "append_only",
+      "loop_detector.py": "patch+append",
+      "stateful_completion_verifier.py": "patch+append"
+    }
+  }
+}
