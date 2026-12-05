@@ -102,3 +102,18 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 - `scripts/submit_round_b1train_alfworld9B_8gpu_20261205_r1.sh`：**预登记门内建**——formal 模式先验 formal 探针报告 `n_tasks==96 && seeds==[42,123] && decision.gate_pass==true`，否则拒绝提交（烟测报告过不了 n_tasks 门，杜绝拿烟测值开训）；描述 389 字（≤450 军规）；镜像/队列/retry 5 拓扑同探针。
 - 本地预验证全绿：bash -n、config 加载、三臂替换+prepare-launch 干跑+20 断言重放全 PASS、42×16 调度真导出（672 槽/438 唯一任务/b1=[0,20]/b2=[21,41]）、pytest 子集 31 绿。
 - 训练预算语义核对：skip 批（zero_net_signal）不产更新但计批数（源码 1330 行证），opt==batches 严格断言与 plan §6 一致——skip 是应响亮失败的异常而非可容忍的静默。预算表 ALFWorld B1=21/21/63。
+
+### 迭代 5（2026-12-05 傍晚，formal 探针判读 GREEN → B1 训练排期）
+
+**formal 探针收口（t-20261205150922-zwfke，15:09 上车 → 16:36 succeed，87 分钟，远快于 5h 保守估计）**。产物：`runs/round_b1_probe_alfworld9b_20261205/`（6 份 eval = 3 臂 × 2 seed × 96 题 + episode_probe.jsonl 576 局 + paired_probe_report.json，identity: n_tasks=96、seeds [42,123]、policy_digest 全臂一致 63eea503707c6dc0）。
+
+**预登记判读（逐字执行，不挪门）——GREEN**：
+- 主读数 **E−R = +15.104pp**（门 ≥+2.0pp），CI95 [10.417, 19.792]（10k 任务级配对 bootstrap，n_paired=192）
+- 双 seed 同向：s42 +10.417pp / s123 +19.792pp
+- 翻转结构：bad_to_good 29 / good_to_bad **0** —— 纯赢形态（gate 修好 29 个 R 的提前收尾局，没有弄坏任何一个好局；对照 WebShop W1 三线 RED 全是 good_to_bad 拖死）
+- 臂值：min 25.521% = R 25.521% < E 40.625%；R−min 恰为 0.0（回合级价值全部来自 finish_clear_pending 职责，即内化对象本身）
+- engagement 前置：E 臂 gate invoked 22,514 / 拦截 577 跨 134 episode（/192）= 移植能力重度参与不惰性；R 臂 invoked 8,712 拦截 0（owner 拆分边界干净）；min 0
+- 病灶形态：min/R 各 136 局死于提前 finish；E 臂只剩 3 局 finish（+109 env_done 真做完 +2 max_actions）
+- 观察项（非门）：extra_llm_calls 全线为 0——9B champion 的 finish_clear_pending veto 路径不收 aux 核验调用费（烟测同形），核验机制口径照实记录
+
+**结论：按预登记排 B1 三臂部分内化训练**（A=纯 outcome / B=min 教师差 / C=q 教师差，每臂 21 有效步，迭代 4 备齐的栈即刻发烟测）。回退路径（9B 原生拆分编译）不触发。
