@@ -116,6 +116,17 @@ v2 计划把这两件事合并升格成正式的 **B0 回合探针**：先用完
 
 （后续迭代随运行推进追加。）
 
+### 迭代 28（2026-12-05，烟测 r3 t-20261205142610-k25xp 全链绿（rc=0），发 formal）
+
+- **smoke r3 全链通过**（归档 r1 产物后重跑，代码即迭代 26 版）：
+  - eval 门：6 产物全 coverage n=12、零 skipped、策略身份统一（63eea503707c6dc0）；
+  - collector：259 记录、**records_missing_own_event=0**（own_event 字段全落）；
+  - fork 链：52 个 finish 提案 **52 全走 own_event 主证**、0 解码失败、24 fork 全部评分、**fork problems=0**（r1 是 50）；fork_A 24 评 0 购 0 正奖励 → **W1 前提在本样本成立**（每个被否提案重放得分 0——被拦的都是放弃式 finish，拦了不亏）；fork_B 独立重算与 collector summary **24/24 一致**（审计规则满足）；
+  - P2：problems=[]、报告机器端到端走通（12 题 RED 为噪声——smoke 是栈检查不是判定，R_new−R 4.17pp 但 s42=0.0 触发双 seed 正向门不满足，正确按预登记判 RED）；成本比 R_new/R=1.067（帽内）。
+- **发 formal**：B0_MODE=formal，decision_dev 96 题 × seeds 42/123 × 三臂 + 预登记 24 fork（≥8 题），判定规则不变（R_new−R ≥ +2.0pp、双 seed 正向、成本帽 ≤1.15 → GREEN=P3+B0T 排期决策；否则 RED 收口）。
+
+（后续迭代随运行推进追加。）
+
 ---
 
 ## 六、遇到的问题与解决（问题史，随线追加）
