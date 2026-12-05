@@ -151,6 +151,25 @@ smoke 2ohrm 在轨期间（监视器后台轮询），把计划 v2 §5.2 要求�
 
 **smoke 判定预期**：3 批×16 局=48 局/臂；STAGE 7 需 n_trigger>0（finish_clear_pending 触发=过早 finish 决策）+B/C 真实 aux 更新。若触发稀疏→按 §5.3 从预登记 smoke 前缀补技术验证。
 
+### 迭代 6（2026-12-05 傍晚，smoke 首车失败验尸 + 修复重提）
+
+**smoke c2hrg = 失败（runTime 11485s ≈ 3h11m）**。死因（rc=1 崩溃形态，pod 日志完整保留）：
+
+```
+rsi.contracts.errors.ProtocolViolation: episode schedule missing: /tmp/runs/round_20261202/schedule/episode_schedule.jsonl
+```
+
+**根因**：prepare-launch 把 `--schedule` 的**相对路径**原样写进 launch 配置；训练进程在 /tmp 运行时拷贝上按 `resolve_path` 规则解析相对路径——该规则只在 config 目录名为 `configs` 时才解析到 RSI_ROOT，否则按配置文件所在目录（/tmp）拼 → /tmp/runs/... 不存在全 rank 崩溃。**与 A 线"进化配置必须放 configs/ 顶层"军规同源**（同一 resolve_path 契约的另一半）。银行路径没炸是另一条解析链（load_bank_ref 内部对相对 ref 按 RSI_ROOT 解析）——同一配置里两套路径语义不对称，正是这次事故的隐蔽处。
+
+**耗时解释**：确定性失败 × 平台 retry 5 次（每次重跑依赖链+pytest+模型拷贝 ~40min 再死同点）≈ 3h——军规㉔"平台重试反复重跑确定性失败"再次实证。
+
+**修复**：
+1. 六个 launch 配置以**绝对路径**重派生（--bank/--overlay/--schedule 全绝对，--force 覆写，identity 重算）。
+2. 入口 STAGE 4 加守卫断言：episode_schedule 必须 isabs+isfile、两个 bank ref 必须 isabs、dump/rows 目录必须 isabs——把"相对 ref 进 /tmp 拷贝"这一类错误在发车前拦死。
+3. 失败尝试残留产物（smoke_arma/train/round_manifest.json）归档 `_archive_roundb1_smoke_arma_schedule_missing_20261205/`。
+
+**重提**：t-**20261205185237-gotdd**（18:52，smoke 三臂循环，配置已重验：STAGE 4 逐字块全过 + resolver 六配置全过）。
+
 ### （后续迭代在此追加）
 
 ---

@@ -274,6 +274,16 @@ if arm == "A":
 else:
     assert float(t["aux_weight"]) == 0.01, f"arm {arm} aux_weight {t['aux_weight']} != 0.01"
 assert t.get("episode_schedule") and not str(t["episode_schedule"]).startswith("ROUND_"), "frozen schedule must be resolved"
+# resolve_path contract: a RELATIVE path in a /tmp runtime copy resolves
+# against /tmp (config_dir), not RSI_ROOT — the 12-05 smoke death.  Refs
+# reaching this entry must be absolute and exist on the shared FS.
+import os
+assert os.path.isabs(t["episode_schedule"]) and os.path.isfile(t["episode_schedule"]), \
+    f"episode_schedule must be absolute + existing, got {t['episode_schedule']}"
+for _bk in (hp["student_bank"], hp["teacher_overlay_bank"]):
+    assert os.path.isabs(_bk), f"bank ref must be absolute (config-dir resolution trap), got {_bk}"
+assert os.path.isabs(t["decision_dump_dir"]), "dump dir must be absolute"
+assert os.path.isabs(t["dump_rows_dir"]), "rows dir must be absolute"
 assert not str(t["decision_dump_dir"]).startswith("ROUND_"), f"dump dir unresolved: {t['decision_dump_dir']}"
 assert not str(t["dump_rows_dir"]).startswith("ROUND_"), f"rows dir unresolved: {t['dump_rows_dir']}"
 assert str(cfg["campaign_id"]).endswith(f"arm{arm.lower()}"), cfg["campaign_id"]
