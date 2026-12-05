@@ -60,54 +60,6 @@ trap 'step "EXIT rc=$? line=$LINENO (prose-cap eval 27B mode=$MODE)"' EXIT
 [ -f "$SPLIT_MANIFEST" ] || { echo "FATAL: frozen split manifest missing: $SPLIT_MANIFEST"; exit 1; }
 [ -f "$RSI_ROOT/configs/h0_contract.json" ] || { echo "FATAL: h0 contract missing"; exit 1; }
 
-# ---- config render: two variants differing in EXACTLY one key ----
-step "render 512/768 configs + flattened one-key diff assert"
-RENDER_DIGests=/tmp/prose_eval_config_digests.json
-python3 - <<PY
-import yaml, json, hashlib
-SRC="$SRC_CFG"; M="$MODEL_LOCAL"; S="$SPLIT_MANIFEST"
-C512, C768 = "$CAMP512", "$CAMP768"
-base = yaml.safe_load(open(SRC))
-base["policy"]["model_path"] = M
-base["execution"]["runs_root"] = "$RSI_ROOT/runs"
-# rrijb: absolute JuiceFS path so the authoritative-reuse (frozen) branch hits
-# on every pod — same frozen manifest as the 11-27 27B baseline (model-agnostic).
-base["suite"]["split_manifest"] = S
-assert base["runtime"]["max_new_tokens"] == 512, base["runtime"]["max_new_tokens"]
-outs = {}
-for cap, camp in ((512, C512), (768, C768)):
-    c = json.loads(json.dumps(base))   # deep copy, order-preserving
-    c["campaign_id"] = camp
-    c["runtime"]["max_new_tokens"] = cap
-    p = "/tmp/rsi_prose_eval_27b_cfg_%d.yaml" % cap
-    yaml.safe_dump(c, open(p, "w"), sort_keys=False, allow_unicode=True)
-    outs[cap] = {"campaign": camp, "path": p,
-                 "config_digest": hashlib.sha256(open(p, "rb").read()).hexdigest()}
-# flattened one-key diff assert: the ONLY differing leaf is runtime.max_new_tokens
-def flat(o, pre=""):
-    d = {}
-    for k, v in o.items():
-        kk = pre + "/" + k
-        if isinstance(v, dict): d.update(flat(v, kk))
-        else: d[kk] = v
-    return d
-a = flat(yaml.safe_load(open(outs[512]["path"])))
-b = flat(yaml.safe_load(open(outs[768]["path"])))
-diff = {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
-# campaign_id differs BY DESIGN (per-cap campaign dirs isolate artifacts);
-# the SAMPLING-IDENTITY diff must be exactly one key.
-assert diff == {"/runtime/max_new_tokens", "/campaign_id"}, f"config diff unexpected: {diff}"
-assert a["/campaign_id"].replace("cap512", "capX") == b["/campaign_id"].replace("cap768", "capX"), (
-    f"campaign ids differ beyond the cap token: {a['/campaign_id']} vs {b['/campaign_id']}")
-assert a["/runtime/max_new_tokens"] == 512 and b["/runtime/max_new_tokens"] == 768
-assert a["/runtime/temperature"] == 1.0
-# v3 baseline config has no explicit top_p — factory default is 1.0
-# (factory.py:60); the resolved identity prints top_p=1.0 either way.
-assert a.get("/runtime/top_p", 1.0) == 1.0
-json.dump(outs, open("$RENDER_DIGests", "w"), indent=1, sort_keys=True)
-print("RENDER_OK:", json.dumps(outs, indent=1))
-PY
-
 # ---- dep preflight (r9/xmccl-r2 proven block, verbatim) ----
 python3 - <<'PY'
 import importlib, subprocess, sys, os, site
@@ -193,6 +145,57 @@ find_so = _sp.run(["bash", "-c", "find /usr/lib/jvm -name libjvm.so 2>/dev/null 
 if find_so.stdout.strip():
     _os.environ.setdefault("JVM_PATH", find_so.stdout.strip())
 print("BASELINE27B_DEPS_OK", flush=True)
+PY
+
+# ---- config render: two variants differing in EXACTLY one key ----
+# ORDER (rule 14, smoke r1 xwsi4 postmortem): this block imports pyyaml, so it
+# must run AFTER the dep preflight installs pyyaml — and BEFORE the 52GB model
+# pre-copy so a bad config still fails fast, before any expensive staging.
+step "render 512/768 configs + flattened one-key diff assert"
+RENDER_DIGests=/tmp/prose_eval_config_digests.json
+python3 - <<PY
+import yaml, json, hashlib
+SRC="$SRC_CFG"; M="$MODEL_LOCAL"; S="$SPLIT_MANIFEST"
+C512, C768 = "$CAMP512", "$CAMP768"
+base = yaml.safe_load(open(SRC))
+base["policy"]["model_path"] = M
+base["execution"]["runs_root"] = "$RSI_ROOT/runs"
+# rrijb: absolute JuiceFS path so the authoritative-reuse (frozen) branch hits
+# on every pod — same frozen manifest as the 11-27 27B baseline (model-agnostic).
+base["suite"]["split_manifest"] = S
+assert base["runtime"]["max_new_tokens"] == 512, base["runtime"]["max_new_tokens"]
+outs = {}
+for cap, camp in ((512, C512), (768, C768)):
+    c = json.loads(json.dumps(base))   # deep copy, order-preserving
+    c["campaign_id"] = camp
+    c["runtime"]["max_new_tokens"] = cap
+    p = "/tmp/rsi_prose_eval_27b_cfg_%d.yaml" % cap
+    yaml.safe_dump(c, open(p, "w"), sort_keys=False, allow_unicode=True)
+    outs[cap] = {"campaign": camp, "path": p,
+                 "config_digest": hashlib.sha256(open(p, "rb").read()).hexdigest()}
+# flattened one-key diff assert: the ONLY differing leaf is runtime.max_new_tokens
+def flat(o, pre=""):
+    d = {}
+    for k, v in o.items():
+        kk = pre + "/" + k
+        if isinstance(v, dict): d.update(flat(v, kk))
+        else: d[kk] = v
+    return d
+a = flat(yaml.safe_load(open(outs[512]["path"])))
+b = flat(yaml.safe_load(open(outs[768]["path"])))
+diff = {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
+# campaign_id differs BY DESIGN (per-cap campaign dirs isolate artifacts);
+# the SAMPLING-IDENTITY diff must be exactly one key.
+assert diff == {"/runtime/max_new_tokens", "/campaign_id"}, f"config diff unexpected: {diff}"
+assert a["/campaign_id"].replace("cap512", "capX") == b["/campaign_id"].replace("cap768", "capX"), (
+    f"campaign ids differ beyond the cap token: {a['/campaign_id']} vs {b['/campaign_id']}")
+assert a["/runtime/max_new_tokens"] == 512 and b["/runtime/max_new_tokens"] == 768
+assert a["/runtime/temperature"] == 1.0
+# v3 baseline config has no explicit top_p — factory default is 1.0
+# (factory.py:60); the resolved identity prints top_p=1.0 either way.
+assert a.get("/runtime/top_p", 1.0) == 1.0
+json.dump(outs, open("$RENDER_DIGests", "w"), indent=1, sort_keys=True)
+print("RENDER_OK:", json.dumps(outs, indent=1))
 PY
 
 # ---- model pre-copy (27B, 52GB) ----

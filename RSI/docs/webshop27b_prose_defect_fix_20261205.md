@@ -80,6 +80,7 @@
 
 - 迭代 1：诊断脚本首跑在 34.4 秒完成（43,634 行流式解码+解析）；无问题。
 - 迭代 2：选择器本地干跑一次失败（PYTHONPATH 未带 → ModuleNotFoundError: rsi）——补 PYTHONPATH=src 后绿（12 态三层 8/2/2，分层可用计数 7,329/556/1,525 与迭代 1 直方图账目差 1 行：两脚本对"含 think 标签且无括号"行的归类键不同，不影响分层抽样与判读）。select 阶段在 pod 内必须排在依赖预装之后（军规⑭，入口已按此序排段）。
+- 迭代 4：**烟测 r1（t-20261205225645-xwsi4，269s failed）**——配置渲染块 `import yaml` 排在 dep preflight（装 pyyaml）**之前**：`ModuleNotFoundError: No module named 'yaml'`，军规⑭第三次实锤（探针 r1 xpesl 的 transformers 版、regen select 的 rsi 版、本次的 pyyaml 版——同一类病：克隆入口时新增 python 段按"叙事上想早 fail"排段，不看依赖）。修复=渲染块移到 dep preflight 之后、52GB 模型预拷贝之前（保住 fail-fast 精神：坏配置仍在最贵的 stage 前死）。**r2（t-20261205230305-lbdkd）发车**。
 
 ## 四、与其它线的关系
 
