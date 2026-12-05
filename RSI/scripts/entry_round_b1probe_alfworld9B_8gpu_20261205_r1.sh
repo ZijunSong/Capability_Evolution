@@ -240,9 +240,15 @@ mkdir -p "$OUT_ROOT"
 # existing complete eval JSON for the same identity is NOT re-run; 军规:
 # 重试恢复同一身份, 幂等跳过按期望产物存在性).
 run_arm() {
+  # run_eval tags files eval_{split}_{harness}_{bank8}_{seed}_{policy16}.json
+  # where the harness token is literally "minimal" or "bank" (NOT the arm
+  # label) — the arm is disambiguated by the bank digest8 (60495c0c=R,
+  # a8107d83=E, 1beba6d6=min floor).  Glob on the REAL token or the
+  # idempotent skip misses bank arms and a platform retry hits the
+  # exclusive-create ProtocolViolation.
   local KIND="$1" HARNESS="$2" BANKARG="$3" DIG8="$4" SEED="$5"
   local existing
-  existing=$(ls "$OUT_ROOT"/eval/eval_decision_dev_${KIND}_${DIG8}_${SEED}_*.json 2>/dev/null | head -1 || true)
+  existing=$(ls "$OUT_ROOT"/eval/eval_decision_dev_${HARNESS}_${DIG8}_${SEED}_*.json 2>/dev/null | head -1 || true)
   if [ -n "$existing" ]; then
     step "arm $KIND seed $SEED: eval artifact already present — idempotent skip"
     return 0
