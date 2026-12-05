@@ -107,6 +107,13 @@ v2 计划把这两件事合并升格成正式的 **B0 回合探针**：先用完
 - **本地回归全绿（真实产物）**：16 fork 单测（own_event 夹具+分类+重放/尾步验证）+ 15 bank 单测；P2 对真实 smoke 产物加 `--split decision_dev_smoke` → 6 产物全找到、72 episodes、判定机器走通（RED 为 12 题噪声，预期）；fork 检测层对真实 259 条记录 + 真实 tokenizer → 50 个 finish 提案 = 50 候选（legacy later-prefix 路径）/ 2 no_evidence 如实分类，**580 个重放动作全部 parse OK 且全为 ToolCall**，完整性检查 legacy 跳过 0 假阳。重放执行与打分腿由重发 smoke 在 pod 内端到端验证。
 - 重发 smoke（B0_MODE=smoke，同入口同面板）。
 
+### 迭代 27（2026-12-05，烟测 r2 t-20261205135258-2xfcb 失败 = 失败产物未归档撞身份守卫，归档后重发 r3）
+
+- smoke r2（918s）失败于**第一个 eval**：`ProtocolViolation: eval output already exists for this identity … eval_decision_dev_smoke_bank_23e1b316_42_….json — new attempt must use a fresh run/out dir (assert_fresh_eval_dir)`。根因：r1 失败前已写好 6 个 eval 产物（独占创建命名），campaign id 固定为 `webshop_b0_smoke_20261205`，重跑同 id 即撞 `assert_fresh_eval_dir` 身份守卫——守卫设计正确，错在重跑前没归档失败产物。
+- **处置（保留不删）**：`runs/webshop_b0_smoke_20261205 → runs/webshop_b0_smoke_20261205_failed_r1_20261205` 整目录改名归档（6 eval 产物 + b0 诊断产物全保留供审计），同一 campaign id 拿到干净目录，代码零改动重发 r3。
+- 监视器教训：`cml custom_train describe` 的状态字段是 **`state`**（不是 `status`）——上一班监视器 grep `"status"` 30 分钟零事件，终态（failed 14:08）完全漏报。重挂监视器改 `state` 匹配。
+- **沉淀：重跑任何用了独占创建产物路径的实验前，先归档失败产物目录（改名保留），守卫炸比静默覆盖好——这次炸在入口第一段，代价小；若炸在 formal 半程代价就大了。**
+
 （后续迭代随运行推进追加。）
 
 ---
