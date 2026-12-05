@@ -1,0 +1,83 @@
+# ALFWorld 27B · B1 回合探针与部分内化（finish_clear_pending 职责）
+
+**日期**：2026-12-05
+**依据文档**：`/mnt/songzijun/HarnessOPD_RSI_Code_and_Experiment_Plan_v2.md`（下称"计划 v2"）§4.2 / §4.4 / §5 / §7
+**代码库**：`/mnt/songzijun/Capability_Evolution/RSI`
+**本文记录**：ALFWorld 27B 的 B1 部分（拆职责探针）实验全流程；A 路线（全量再迭代）的在轨状态只在相关处引用，A 线细节见 `RSI_round_20261202_Code_Implementation.md`。
+
+---
+
+## 1. 实验目的（白话）
+
+上一轮（HarnessOPD 1ep）已经证明：把外挂 Harness 里"进化出来的本事"通过训练塞进模型权重，比运行时一直挂着外挂更好（27B：训完 72.89% vs 挂外挂 69.16% vs 纯基座挂最简 harness 61.94%）。
+
+本轮（计划 v2）想回答的新问题是：**能不能把外挂里的职责一块一块拆出来，一次训练内化一块，内化完一块就把外挂里对应的那块删掉**，最后交付"更聪明的模型 + 更小的外挂"。
+
+B1 这一轮只拆**一个候选职责**：外挂里的"完成闸门"（CompletionGate，防止模型任务没做完就提前说 finish）按"决策依据"拆成互斥的两块：
+
+- **finish_clear_pending（候选职责 q）**：光看公开对话就能断定"明显没做完"还提议 finish 的情形——比如一步有效操作都没做过就要 finish，或者上一步操作被环境明确拒绝（"nothing happens"之类）且状态没变化。这块依赖的信息全是公开的，理论上可以训进权重。
+- **verify_other（保留在残余外挂里）**：其余情形沿用原来的"关键词放行 + 辅助模型核验 + 超限拦截"。
+
+**探针要回答的问题（训练排产前最后一道证据）**：把候选职责 q 从运行时外挂里拿掉（residual bank）对比保留它（full bank，行为=原 champion），在同一批任务、同一初始化环境、同预算下配对完整跑回合，q 的存在到底带来多少成功率收益、多少 verifier 开销。收益可解释、提示可公开投影、教师通道可验证 → 该职责进入三臂训练队列；否则记录负结果和逐局取证。
+
+## 2. 固定身份（防串味清单）
+
+| 身份 | 值 | 出处 |
+|---|---|---|
+| 轮首模型 M_0 | 基座 27B（**无 adapter**），policy_digest 前缀 `944c658d` | 历史 minimal eval 61.94±1.49 三种子复核一致 |
+| 完整运行时 E_1 | M_0 + champion bank，bank digest `7e1ee5ec…` | `runs/e1_alfworld_27b_r5/evolve/champion.json`（指向 `candidates/83ae9fdf…/bank`），历史 formal 同源 |
+| 残余外挂 R | `banks/round_20261202/round_b1_residual`，digest `60495c0c…`，OWNER_MODE=residual | 12-02 编译产物，本次本地加载复核 |
+| R+q（运行时 q） | `banks/round_20261202/round_b1_full`，digest `a8107d83…`，OWNER_MODE=both（两个范围都逐字委托 champion 原逻辑） | 同上 |
+| 教师提示 bank | `banks/round_20261202/round_b1_overlay`（训练阶段才用，本探针不跑） | 同上 |
+| 冻结面板 | `data/splits/round_20261202_alfworld_split.json`（digest fe6d3b76…），probe_dev=32 题（smoke）、decision_dev=96 题（formal），manifest 顺序与 `runs/round_20261202/panels/round_20261202_panels.json` 逐位一致（已核对） | 12-03 冻结 |
+| 评测配置 | `configs/rsi_alfworld_react_27b_v3.yaml` 派生，split_manifest 换成上者，采样 temperature=1.0 / max_actions=100 / max_extra_llm_calls=2 | 历史 27B eval 同模板 |
+| 评测种子 | smoke=42；formal=42/123（计划 v2 §2.1：A 与 B 的 decision 默认 seeds 42/123） | 计划 v2 |
+
+## 3. 预登记（发车前冻结的判定规则）
+
+- **主指标**：官方 `task_success`，按 (task, seed) 配对，读数 = full − residual。
+- **训练进入规则**：两种子配对方向一致（42 与 123 的 Δ 同号）**且**合并 Δ ≥ 0，**且**开销无病态放大（finish-block 次数、n_commands 分布无爆炸式增长）→ `finish_clear_pending` 有资格排 B1 三臂训练；否则按"负结果 + 逐局取证"记录，B1 改选其他候选或收线。
+- **parity 门（仅 smoke）**：champion 臂与 full 臂必须在每个任务上**逐字节等值**（value/won/final_reward/n_commands/n_decisions/动作序列全等）且 component_errors 全空——因为 full 的委托逻辑是逐字拷贝 + 相同状态初始化 + 相同每局 RNG 流，不等=有东西被静默吞掉，烟测直接判死。
+- **身份门（所有臂）**：每个任务的 policy_digest 必须等于基座（`944c658d` 前缀）；任务集合必须与冻结面板完全一致（expected_task_ids 硬门 + 面板集校验双保险）。
+
+## 4. 计量口径（如实记录的盲区）
+
+- gate 的辅助核验"YES 放行"路径**不产生任何事件**，所以从评测 JSON 里能看到的辅助核验次数是**下界**（"Auxiliary verification indicates task is not complete." 拦截原因可见，YES 放行不可见）。
+- eval JSON 的 `extra_llm_calls` 统计的是轨迹事件级调用（shadow/teacher 类），**不含**组件 `call_model` 的计量——报告里记录但不作为 verifier 开销读数。
+- 每个决策点上 `capability_applies` 的触发密度是训练侧（教师）口径的仪器，本回合探针只报局级结果；单步机制 replay 按计划 §4.4 另行安排。
+
+## 5. 执行记录（迭代追加）
+
+### 迭代 1（2026-12-05，探针基建落盘 + smoke 发车）
+
+**在轨背景**：27B×ALFWorld A 线进化 formal r4（chqvl，07:29 上车）健康在跑（OOM 修复 e35be24 后重提）；B1 探针与其无信息依赖（探针用第一代 champion H_C 和轮首基座 M_0，不依赖 chqvl 产物），队列并行提交。
+
+**新增代码**（commit 待记）：
+- `scripts/run_round_b1_probe.py`：探针 driver+collector。对每个 (臂, 种子) 调 `run_eval(harness='bank')`，收集 per-task 明细，产出 `episode_probe.jsonl` + `paired_probe_report.json`（含指纹、配对统计、bad_to_good/good_to_bad、parity 判定、开销直方图、计量盲区声明）。
+- `scripts/entry_round_b1_probe_27B_8gpu_20261205_r1.sh`：作业入口（依赖链→模型预拷→运行时配置→三/两臂评测→报告落盘），driver 与依赖链脚本先拷 /tmp 再跑（免疫任务中共享盘被改），sha256 记录进产物目录。
+- `scripts/submit_round_b1_probe_27B_8gpu_20261205_r1.sh`：提交包装（队列 2334、优先级 5、8 卡单节点、失败 P2 告警）。
+
+**发车前本地验证**（全部通过）：
+1. 三 bank 真实加载：residual/full/champion 全过，OWNER_MODE 编译期常量正确（residual/both），`CAPABILITY_ID`/`capability_applies`/`finish_owner` 模块级在位；champion digest `7e1ee5ec…` 与 champion.json 及历史 formal 完全一致。
+2. 权威 manifest 下 `probe_dev`/`decision_dev` 角色解析：TaskResolver 以 authoritative 模式构建成功；manifest 与 panels JSON 的 task_ids **逐位一致**（32/32、96/96），smoke 的 16 题截断子集与 expected_task_ids 硬门自洽。
+3. collector 逻辑合成数据干跑：配对统计、parity 损坏检出（翻一个 value 即 FAIL）、block 原因直方图全部正确。
+4. `champion.json` 指针核对：bank_dir=候选 83ae9fdf 的 bank 目录，digest=7e1ee5ec。
+
+**smoke 配置**：probe_dev 前 16 题 × seed 42 × 三臂（residual/full/champion），预期 ~48 局，27B 8 卡并行。formal 配置：decision_dev 96 题 × seeds 42/123 × 两臂（parity 在 smoke 已立，formal 不再跑 champion 臂）。
+
+**smoke 作业**：见提交记录（rsi-roundb1-probe-smoke-alfworld-27b-8gpu-20261205-r1）。
+
+### （后续迭代在此追加）
+
+---
+
+## 6. 与计划 v2 的对应关系
+
+| 计划条目 | 本实验落点 |
+|---|---|
+| §4.2 职责表 | finish_owner 三产物（full/residual/overlay）= 12-02 编译，本次复核加载 |
+| §4.2 回合探针 | 本探针主链路（R vs R+q 配对） |
+| §4.2 "两项全启用时逐项校验" | smoke 的 champion≡full 逐字节 parity 门 |
+| §4.4 单步 replay | 未在本轮（机制面板另行安排；回合收益由真实完整 rollout 给出——本探针即该 rollout） |
+| §2.1 冻结面板/种子 | decision_dev 96 × 42/123；probe_dev 仅作 smoke |
+| §7.3 发布清单 | episode_probe.jsonl / paired_probe_report.json（capability_manifest 以 bank manifest + 本文档承载） |
