@@ -111,6 +111,32 @@ smoke 2ohrm 在轨期间（监视器后台轮询），把计划 v2 §5.2 要求�
 - 守卫位置修正：harness_plan 禁池模式的拒绝移入 `panel_workers>=2` 分支内部——原先在 panel_workers 读取处判定会**误伤 torchrun 分布式合法运行**（1ep 27B 母配置就带 panel_workers: 8，但分布式路径根本不进池分支）。
 - B1 训练模板 `configs/round_20261202/alfworld_27b_roundB1.yaml` 预接线：`auxiliary_mode: sampled_teacher_gap` + `harness_plan.train_arm: ROUND_TRAIN_ARM` 占位（模板默认 C 臂；入口派生 A=aux_weight 0.0 / B）；dump 目录迁出旧 1ep 产物目录改 `ROUND_DUMP_ROOT` 占位（否则 B1 行会追加进旧 run 的 decisions/rows——provenance 混装）。C 臂与 A 臂的 `_resolve_round_plan` 解析已用真实 B1 bank 端到端验证。
 
+### 迭代 4（2026-12-05 15:1x，formal 终判读：GREEN——finish_clear_pending 进入三臂训练）
+
+**formal（ztaxk，完成，runTime 7273s ≈ 2h01m，远快于 ~6h 估算——先核四格满额排除早死）**：eval_table 四 (臂,种子) 格全满，各 n=96（384 局完整），非截断运行。
+
+**逐条实质核验（succeed≠有效 军规）**：
+
+| 项 | 读数 | 判定 |
+|---|---|---|
+| residual s42 | 48/96 = 50.0% | — |
+| full s42 | 51/96 = 53.12% | — |
+| residual s123 | 48/96 = 50.0% | — |
+| full s123 | 49/96 = 51.04% | — |
+| 配对 Δ s42 | **+3.125pp**，3 bad→good，0 good→bad | 同号 ✅ |
+| 配对 Δ s123 | **+1.042pp**，1 bad→good，0 good→bad | 同号 ✅ |
+| 合并 | **+2.083pp**（192 对，4 胜 0 负） | ≥0 ✅ |
+| 开销 | full cmd_mean 27.41 / median 20 vs residual 22.47 / 16（预算 100，无爆炸） | 无病态 ✅ |
+| 拦截 | 40 次全在 full 臂（"Auxiliary verification indicates task is not complete." ×34 + "Task completion not confirmed in observations…" ×6），residual **零拦截** | 机制边界干净 ✅ |
+| 身份门 | 384 记录 policy_digest 全 `944c658d`；component_errors 全空；四格任务集与冻结 decision_dev 96 题面板**逐位匹配**；bank_digest 全 192+192 无漂移（full=a8107d83、residual=60495c0c） | ✅ |
+| parity | formal 不重跑（smoke 已立 champion≡full 逐字节 PASS，report 如实标 NOT_RUN） | ✅（按设计） |
+
+**预登记规则判定**：两种子 Δ 同号 ✓ 且合并 Δ≥0 ✓ 且开销无病态放大 ✓ → **GREEN：`finish_clear_pending` 有资格进入 B1 三臂训练**。
+
+**机制读数（白话）**：4 翻赢局（s42 三局 + s123 一局）全是"残余外挂放行了过早 finish、full 外挂的闸门把它拦下来让模型继续做"——被拦后多花 4~20 个有效命令把任务做完；0 个反例（full 从未把本来能赢的局拦输）。绝对量比 smoke 的 +25pp 小（16 题 smoke 面板偏巧富集了可翻局），但方向一致、两种子一致、零回退——与"职责拆分假设"吻合。
+
+**下一步（按预登记进入训练排产）**：B1 三臂训练发车准备——从预接线模板 `configs/round_20261202/alfworld_27b_roundB1.yaml` 派生 A/B/C 三臂配置（A=aux_weight 0.0+train_arm A；B=train_arm B 消费 min 教师=残余视图；C=模板默认 train_arm C 消费 q 教师），smoke 先行（军规：先烟测完美再正式）。
+
 ### （后续迭代在此追加）
 
 ---
