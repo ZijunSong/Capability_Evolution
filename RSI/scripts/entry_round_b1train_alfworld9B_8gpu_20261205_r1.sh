@@ -271,6 +271,7 @@ PY
   python3 scripts/run_round_pipeline.py prepare-launch --config "$SRC_ARM" \
     --bank "$RESIDUAL_BANK" --overlay "$OVERLAY_BANK" \
     --schedule "$SCHED" --capability-id finish_clear_pending \
+    --batches "$BATCHES" \
     --out-dir "$LAUNCH_DIR" || { step "FATAL: prepare-launch failed for arm $ARM"; exit 1; }
   LAUNCH_CFG="$LAUNCH_DIR/$(basename "$SRC_ARM")"
 
@@ -283,32 +284,38 @@ cfg = yaml.safe_load(open(p))
 t, pol, rt, ex = cfg["training"], cfg["policy"], cfg["runtime"], cfg["execution"]
 assert float(t["learning_rate"]) == 5.0e-06, f"lr must be 5e-6 (9B ALFWorld precedent), got {t['learning_rate']}"
 assert int(t["episodes_per_rank_per_step"]) == 2, "8 ranks x 2 = 16 eps/step (frozen schedule shape)"
-assert int(t["max_rollout_batches"]) == batches and int(t["target_optimizer_steps"]) == batches
-assert int(t["batch_start"]) == 0
-assert t["method"] == "harness_opd_adv_rl" and t["backend"] == "hf_reference"
+assert int(t["max_rollout_batches"]) == batches and int(t["target_optimizer_steps"]) == batches, \
+    f"config budget {t.get('max_rollout_batches')}/{t.get('target_optimizer_steps')} != entry BATCHES={batches} " \
+    f"(prepare-launch --batches must override the template's 21; smoke r2 died here on 21==2)"
+assert int(t["batch_start"]) == 0, f"batch_start {t.get('batch_start')} != 0 (frozen schedule starts at b1_batches[0])"
+assert t["method"] == "harness_opd_adv_rl" and t["backend"] == "hf_reference", \
+    f"method/backend {t.get('method')}/{t.get('backend')} changed"
 assert pol["teacher_sync"] == "frozen_round_start", pol["teacher_sync"]
 assert not t.get("init_adapter"), "B1 has NO init_adapter (frozen base teacher)"
 _txt = open(p).read()
-assert "ROUND_INIT_ADAPTER" not in _txt and "ROUND_TRAIN_BANK" not in _txt
-assert float(cfg["opd"]["lambda"]) == 0.0 and float(t.get("legacy_projected_gap_weight", 0.0)) == 0.0
-assert cfg["suite"]["manifest_is_authoritative"] is True
-assert cfg["suite"]["split_manifest"].endswith("round_20261202_alfworld_split.json")
-assert t["actor_seed_namespace"] == "pair-seed-17"
+assert "ROUND_INIT_ADAPTER" not in _txt and "ROUND_TRAIN_BANK" not in _txt, \
+    "ROUND_* placeholders survived prepare-launch substitution"
+assert float(cfg["opd"]["lambda"]) == 0.0 and float(t.get("legacy_projected_gap_weight", 0.0)) == 0.0, \
+    f"opd.lambda={cfg['opd'].get('lambda')} legacy={t.get('legacy_projected_gap_weight')} must both be 0"
+assert cfg["suite"]["manifest_is_authoritative"] is True, "manifest_is_authoritative must be True"
+assert cfg["suite"]["split_manifest"].endswith("round_20261202_alfworld_split.json"), \
+    f"split manifest {cfg['suite']['split_manifest']} is not the round_20261202 manifest"
+assert t["actor_seed_namespace"] == "pair-seed-17", t.get("actor_seed_namespace")
 assert "aux_weight" in t and float(t["aux_weight"]) == aux_w, (t.get("aux_weight"), aux_w)
-assert t["auxiliary_mode"] == "sampled_teacher_gap"
-assert t.get("aux_capability_gated") is True
+assert t["auxiliary_mode"] == "sampled_teacher_gap", t.get("auxiliary_mode")
+assert t.get("aux_capability_gated") is True, "aux_capability_gated must be True"
 hp = t["harness_plan"]
 assert hp["train_arm"] == arm, (hp.get("train_arm"), arm)
-assert hp["selected_capability_id"] == "finish_clear_pending"
+assert hp["selected_capability_id"] == "finish_clear_pending", hp.get("selected_capability_id")
 assert hp["student_bank"].endswith("round_b1_residual"), hp["student_bank"]
 assert hp["teacher_overlay_bank"].endswith("round_b1_overlay"), hp["teacher_overlay_bank"]
 assert not hp.get("teacher_base_bank"), "B1 leaves teacher_base_bank unset (min teacher = student residual view)"
-assert t["episode_schedule"] == sched and "ROUND_SCHEDULE" not in t["episode_schedule"]
-assert pol["model_path"] == "/tmp/rsi_models/Qwen3.5-9B"
+assert t["episode_schedule"] == sched and "ROUND_SCHEDULE" not in t["episode_schedule"], t.get("episode_schedule")
+assert pol["model_path"] == "/tmp/rsi_models/Qwen3.5-9B", pol.get("model_path")
 assert int(rt["max_extra_llm_calls"]) == 2, "9B runtime contract"
 assert int(ex["panel_workers"]) == 1, "harness_plan refuses pool mode (>=2)"
-assert cfg["reward"]["outcome"] == "official"
-assert cfg["campaign_id"] == cid
+assert cfg["reward"]["outcome"] == "official", cfg["reward"].get("outcome")
+assert cfg["campaign_id"] == cid, (cfg.get("campaign_id"), cid)
 print(f"arm {arm} identity asserts PASS (lr=5e-6 eprps=2 batches={batches} train_arm={arm} aux={aux_w})")
 PY
 

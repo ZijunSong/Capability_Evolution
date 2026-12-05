@@ -128,3 +128,20 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 1. **入口内的 python 块，本地验证必须执行从入口文件提取的逐字代码**（regex 抽 heredoc 直接 subprocess 跑），不许凭记忆重打一份"形似"块——转录顺序差异就是 bug 本身。
 2. **pod 内的 assert 必须带消息**——裸 AssertionError 在平台日志上只有一行，每次定位都要多拉一轮日志。
 3. 军规㉔ 再命中：确定性 assert 死亡会烧尽全部平台重试（本次 retry=5 烧 5 次 ~2.3h）——retry=5 对瞬时基础设施死亡是对的，但对确定性 bug 是放大器；真正的防线是"烟测前逐字重放"而非重试设置。
+
+### 迭代 7（2026-12-05 晚，训练烟测 r2 验尸终局 → 双修复重提 r3）
+
+**现象**：烟测 t-20261205190359-k5gjf 5 次平台重试全灭（~2h × 8 卡）。此前只知道重试 pods 死在 prepare-launch 的「launch 副本已存在」守卫，而 19:24:26 落盘的 launch 副本来历不明。终局验尸：第一遍 pod 是 `…-k5gjf-master-0`（无重试后缀——重试 pods 才带 -1-…-5-），它的日志显示 **prepare-launch 本身成功了**（19:24:27 打出完整 identity JSON、launch 副本落盘），**0.5 秒后**死于下一个 python 块——20 条身份断言的 `<stdin>` line 7，裸 AssertionError（无消息）。
+
+**根因（预算从未接进 launch 副本）**：smoke 模式入口 BATCHES=2，但模板 yaml 的 `target_optimizer_steps/max_rollout_batches` 硬编码 21；prepare-launch 的「smoke 批数替换」写在 `--smoke` 旗标之下，而入口从未传 `--smoke`/`--batches`（死代码）——launch 副本带着 21 的预算出来，断言 `21 == 2` 必炸。line 7 正是这条预算断言。**为什么本地预验证没抓住**：逐字重放只跑了 formal 路径（BATCHES=21，21==21 恰好过）——smoke 分支从未被重放过，「验证了主路径」不等于「验证了每个模式分支」。重试全灭则是次生现象：launch 副本已落盘，重试 pods 全部死在存在守卫，永远到不了真正的死点。
+
+**修复（三件）**：
+1. `run_round_pipeline.py prepare-launch`：预算替换改为显式 `--batches`（顶层，不再埋在 --arm/--smoke 下）；写出改幂等——重新生成解析后配置并**字节比对**，与现存副本逐字节相同则复用（平台重试安全重入），漂移则 FATAL（身份不可静默覆写的本意保留）。
+2. 入口 prepare-launch 传 `--batches "$BATCHES"`（smoke 2 / formal 21 同一来源）。
+3. 20 断言块全部裸断言补消息（军规②）——本次若断言带消息，`config budget 21/21 != entry BATCHES=2` 一眼定案，不用拉第一遍 pod 的日志考古。
+
+**本地逐字重放（军规①，全部 PASS）**：从入口正则提取 SUB/ASSERT 两个 heredoc 原文直接 subprocess 执行——smoke(2) × 三臂、formal(21) × 三臂 全过（launch 副本预算逐份核过 = 模式值）；幂等三态（首写 → 同参重入字节复用 → 篡改后漂移 FATAL rc=2）全过。r2 遗留的错误身份 launch 副本（预算 21）改名归档为 `launch_r2archived_budget21`（身份错误的产物不能留着被幂等复用）。
+
+**军规沉淀：**
+4. **本地预验证必须覆盖每一个模式分支**（smoke/formal 各自的 BATCHES、各开关组合），只重放"会跑的那条路径"= smoke 分支裸奔；r1 教训（转录顺序）+ r2 教训（分支未覆盖）是同一根病的两种症状。
+5. **平台重试幂等必须做在"写产物的地方"（存在 = 重新生成 + 字节比对）**，而不是入口层 skip-if-exists——后者会把身份错误的旧产物当身份默默复用（WebShop 式 skip 的盲区），字节比对既保幂等又保身份漂移必 FATAL。

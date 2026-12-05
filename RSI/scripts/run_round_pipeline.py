@@ -76,8 +76,10 @@ def cmd_prepare_launch(args) -> int:
     ``--arm A|B|C`` (plan v2 §5.1 three-arm derivation from the B1 template):
     resolves ROUND_TRAIN_ARM, forces the arm's aux_weight (A = outcome-only
     0.0), and gives each arm its own campaign_id/runs directory so train
-    artifacts never collide. ``--smoke`` additionally shrinks the optimizer
-    budget to ``--batches`` and renames the campaign under ``_smoke_arm*``.
+    artifacts never collide. ``--batches`` overrides the optimizer budget in
+    the launch copy (smoke passes the entry's BATCHES).  Writes are
+    idempotent: a byte-identical existing copy is reused (platform retries),
+    a drifted copy is a FATAL.
     """
     import hashlib
     import shutil
@@ -89,6 +91,13 @@ def cmd_prepare_launch(args) -> int:
 
     arm = (getattr(args, "arm", "") or "").upper()
     smoke = bool(getattr(args, "smoke", False))
+    # Explicit budget flag: the entry always passes its own BATCHES (smoke 2 /
+    # formal 21) so the launch copy carries the TRUE optimizer budget instead
+    # of the template's hardcoded 21.  r2 smoke postmortem (t-...-k5gjf): the
+    # budget override was wired only under --smoke, which the entry never
+    # passed, so the launch copy kept max_rollout_batches=21 and the runtime
+    # identity asserts died on `21 == 2` 0.5s after prepare-launch.
+    batches_flag = getattr(args, "batches", None)
     if arm and arm not in ("A", "B", "C"):
         print(f"FATAL: --arm must be A|B|C, got '{arm}'", file=sys.stderr)
         return 2
@@ -118,10 +127,6 @@ def cmd_prepare_launch(args) -> int:
         dump_root = str(Path(runs_root) / cid / "dump")
         resolves["ROUND_DUMP_ROOT"] = dump_root
         t = raw.setdefault("training", {})
-        if smoke:
-            batches = int(getattr(args, "batches", 3) or 3)
-            t["target_optimizer_steps"] = batches
-            t["max_rollout_batches"] = batches
         if arm == "A":
             # template default is the C-arm aux_weight; A is outcome-only
             t["aux_weight"] = 0.0
@@ -142,6 +147,14 @@ def cmd_prepare_launch(args) -> int:
                 if p == "ROUND_DUMP_ROOT" and obj.startswith(p):
                     return v + obj[len(p):]
         return obj
+
+    # explicit optimizer-budget override (top-level, independent of --arm):
+    # smoke passes 2, formal passes 21 — the launch copy must match the entry's
+    # BATCHES or the runtime identity asserts are guaranteed to die.
+    if batches_flag is not None:
+        t = raw.setdefault("training", {})
+        t["target_optimizer_steps"] = int(batches_flag)
+        t["max_rollout_batches"] = int(batches_flag)
 
     resolved = _sub(raw)
 
@@ -175,6 +188,8 @@ def cmd_prepare_launch(args) -> int:
             b = load_bank_ref(rp)
             identity[key] = {"path": rp, "bank_digest": b.bank_digest}
     identity["config_sha256"] = hashlib.sha256(json.dumps(resolved, sort_keys=True, default=str).encode()).hexdigest()
+    if batches_flag is not None:
+        identity["optimizer_budget"] = int(batches_flag)
     if arm:
         identity["train_arm"] = arm
         identity["smoke"] = smoke
@@ -186,10 +201,22 @@ def cmd_prepare_launch(args) -> int:
     if arm:
         out_stem += f"_{'smoke_' if smoke else ''}arm{arm.lower()}"
     out = out_dir / f"{out_stem}{src.suffix}"
+    # r2 smoke postmortem (t-...-k5gjf): deterministic platform retries MUST be
+    # able to re-enter prepare-launch — regenerate the resolved copy and
+    # byte-compare against whatever is on disk (reuse on identity, FATAL on
+    # drift) instead of refusing any pre-existing file.
+    new_text = yaml.safe_dump(resolved, sort_keys=False, allow_unicode=True)
     if out.exists() and not args.force:
-        print(f"FATAL: launch copy exists (identity must not be silently overwritten): {out}", file=sys.stderr)
-        return 2
-    out.write_text(yaml.safe_dump(resolved, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        existing = out.read_text(encoding="utf-8")
+        if existing == new_text:
+            print(f"launch copy exists and is byte-identical — idempotent reuse: {out}")
+        else:
+            print(f"FATAL: launch copy exists and DIFFERS from the regenerated identity "
+                  f"(must not be silently overwritten — archive the stale copy or pass --force): {out}",
+                  file=sys.stderr)
+            return 2
+    else:
+        out.write_text(new_text, encoding="utf-8")
     print(json.dumps({"launch_config": str(out), "identity": identity}, indent=2))
     return 0
 
@@ -361,8 +388,10 @@ def main() -> int:
     p.add_argument("--schedule", default="")
     p.add_argument("--capability-id", default="")
     p.add_argument("--arm", default="", help="plan v2 §5.1: derive a per-arm launch (A|B|C) from the B1 template")
-    p.add_argument("--smoke", action="store_true", help="shrink the optimizer budget to --batches for the training smoke")
-    p.add_argument("--batches", type=int, default=3)
+    p.add_argument("--smoke", action="store_true", help="rename the campaign under _smoke_arm* (with --arm)")
+    p.add_argument("--batches", type=int, default=None,
+                   help="override training.target_optimizer_steps/max_rollout_batches "
+                        "(the entry passes its own BATCHES: smoke 2 / formal 21)")
     p.add_argument("--out-dir", default="")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_prepare_launch)
