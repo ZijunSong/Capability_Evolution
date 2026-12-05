@@ -253,10 +253,15 @@ cfg["campaign_id"] = f"{cid}"
 cfg["training"]["aux_weight"] = aux_w
 hp = cfg["training"]["harness_plan"]
 hp["train_arm"] = arm
-assert "ROUND_TRAIN_ARM" not in yaml.safe_dump(cfg)
-assert "ROUND_DUMP_ROOT" not in yaml.safe_dump(cfg)
+# OVERWRITE the dump-dir placeholders FIRST — the round-placeholder asserts
+# below only pass after every placeholder has been substituted (smoke fttds
+# r1 postmortem: asserting before the overwrite re-found the template's
+# ROUND_DUMP_ROOT and died at heredoc line 11, burning 5 platform retries).
 cfg["training"]["decision_dump_dir"] = f"{out_arm}/dump/decisions"
 cfg["training"]["dump_rows_dir"] = f"{out_arm}/dump/rows"
+_s = yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True)
+assert "ROUND_TRAIN_ARM" not in _s, "ROUND_TRAIN_ARM placeholder still present after substitution"
+assert "ROUND_DUMP_ROOT" not in _s, "ROUND_DUMP_ROOT placeholder still present after substitution"
 yaml.safe_dump(cfg, open(dst, "w"), sort_keys=False, allow_unicode=True)
 print(f"arm {arm} source copy: cid={cid} train_arm={arm} aux_weight={aux_w}")
 PY

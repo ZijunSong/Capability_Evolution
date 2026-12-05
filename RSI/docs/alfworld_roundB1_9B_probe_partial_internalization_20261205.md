@@ -117,3 +117,14 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 - 观察项（非门）：extra_llm_calls 全线为 0——9B champion 的 finish_clear_pending veto 路径不收 aux 核验调用费（烟测同形），核验机制口径照实记录
 
 **结论：按预登记排 B1 三臂部分内化训练**（A=纯 outcome / B=min 教师差 / C=q 教师差，每臂 21 有效步，迭代 4 备齐的栈即刻发烟测）。回退路径（9B 原生拆分编译）不触发。
+
+### 迭代 6（2026-12-05 晚，训练烟测 r1 验尸 → 修复重提 r2）
+
+**现象**：烟测 t-20261205164018-fttds（16:40 上车）5 次平台重试全部死于同一处——ARM A 逐臂替换 heredoc 第 11 行 AssertionError，18:56 终态 failed。烧掉 ~2.3h × 8 卡（每次重试 ~27 分钟：dep 链 ~13 min + 阶段推进 + 18:56 同点死亡）。STAGE 1-6 全绿（训练链在 t3am 组合镜像上实证：tripwires 过、triton 3.8.0 赢 import、tilelang 死、调度/身份/bank 钉全过、prepare frozen、prewarm work_train=664）——死点在第一次进臂循环。
+
+**根因（转录 bug，本地验证形似而实非）**：入口的逐臂替换块把 `assert "ROUND_DUMP_ROOT" not in dump` 放在了 dump 目录覆写**之前**——此刻模板值还在，断言必炸。而本地干跑用的是"先覆写、后断言"的正确顺序：**本地预验证跑了形似的代码块而不是入口的逐字代码**，验证通过给了假信心。修复：覆写提前到断言前 + 断言全部加消息（无消息断言在 pod 日志上只剩裸 AssertionError，定位多花了一轮拉日志）。修复后用**正则从入口文件提取的逐字 heredoc** 重放三臂全 PASS。
+
+**军规沉淀：**
+1. **入口内的 python 块，本地验证必须执行从入口文件提取的逐字代码**（regex 抽 heredoc 直接 subprocess 跑），不许凭记忆重打一份"形似"块——转录顺序差异就是 bug 本身。
+2. **pod 内的 assert 必须带消息**——裸 AssertionError 在平台日志上只有一行，每次定位都要多拉一轮日志。
+3. 军规㉔ 再命中：确定性 assert 死亡会烧尽全部平台重试（本次 retry=5 烧 5 次 ~2.3h）——retry=5 对瞬时基础设施死亡是对的，但对确定性 bug 是放大器；真正的防线是"烟测前逐字重放"而非重试设置。
