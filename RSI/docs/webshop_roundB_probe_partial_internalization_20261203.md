@@ -405,3 +405,11 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
   - **判读分支（运行后不改）**：GREEN（bad_to_good ≥ good_to_bad+2）→ 27B B1 部分内化训练重新回到排期桌面（与用户拍板，栈 0b2b769 解封候选）；RED → W1 内化维持判死，校准变体作为"提示文本可校准但语义净收益仍不足"的记录入档，(b) 线收口。
 - **诚实边界**：格式锁句是对称加在 guided 侧的——若 GREEN，其收益归因是"校准提示整体"（拦截语义+格式稳定），不单独归因于格式锁；这与 9B v3 以来的四元测量口径一致（能力的价值主张本来就包含"引导续行且不破坏格式"）。
 - **烟测（t-20261205134259-citkm）succeed（13:43→14:0x，~20 分钟）全绿，formal 发车**：校准 bank digest 钉死断言过（manifest b15bddc8 / bank 8f5b7a4d）、池普查重建齐（43,634/381 finish）、2/189 帧落位、probe_report 完整、drift 真读 0/4。smoke 计数 3/4/0/0 仅验栈不作判读。**formal（t-20261205141613-swvna）14:16 发车（64/32/16，全池）**；判读分支不变（GREEN→B1 回排期桌面；RED→(b) 收口）。
+
+### 迭代 29-27B（2026-12-05 下午，formal swvna 判读 GREEN——校准提示翻案成功，27B B1 回排期桌面）
+
+- **formal（t-20261205141613-swvna）succeed（14:16→15:10，54 分钟）判读输入**：good_plain=69 / good_guided=82 / **bad_to_good=15 / good_to_bad=3** → 规则原文 `bad_to_good ≥ good_to_bad + 2`：**15 ≥ 5 成立 → GREEN**（selection_hint_ok=True）。denominator：64/189 trigger + 32/5244 controls，tasks_covered 96；drift 0/96 干净。
+- **机制（行级取证，口径=入口判读块）**：**plain 侧 15 个 bad 触发行（plain_unparseable 13 + plain_finish 2）被 guided 全部修复**（bad_to_good=15=100% 修复率；13 个散文废→干净 click/search 续行（含多个 buy-now 点击），2 个提前 finish→被拦下转续行）——校准提示的**格式稳定效应**直接可见：guided_unparseable 率 12.5%（xydgk 4/32）→**4.7%（3/64）**，行数翻倍坏行反而 4→3。plain 侧 unparseable 13/64=20.3% 与 census 散文病 20.6% 一致（plain 不变=模型缺陷恒在，校准只修 guided 侧=效应隔离干净）。**3 个 good_to_bad 的失败模式换形**：guided 侧不再散文截断，而是输出 "action"-包裹的错误 schema JSON（g01230/g02707/g03562）——格式锁把主要失败模态从"截断"压成"包裹错误"，残余 3/64。
+- **判读性质（军规⑲）**：真 GREEN，净 +12（xydgk 净 +1），且修复率 15/15 + 坏行率下降——非噪声形态（行数翻倍后效应放大而非稀释）。
+- **按预登记分支执行**：**27B B1 部分内化训练回排期桌面（与用户拍板；栈 0b2b769 解封候选：2×8 卡 entry+submit、配方 lr 5e-6/eprps 1/21 步、ROUND_TRAIN_SMOKE=1 烟测先行）**。诚实归因边界（迭代 28 预登记）照旧：GREEN 归因于"校准提示整体"，不单独分解格式锁贡献。
+- **与 (c) 线的关系**：(c) formal 再生诊断（dlz7d）在途；B1 训练配方是 512 身份（与被探针验证的配置一致）。若 (c) 后续落 768 新运行时身份，属轮次 2 部署形态，不回溯改本轮 B1 配方——两线独立推进，组合形态留待新预登记。
