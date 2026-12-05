@@ -404,3 +404,4 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
   - 栈：entry_round_probev3b_webshop27B_8gpu_20261205_r1.sh（v3 入口克隆，两处变化=bank 路径+n 值+digest 钉死断言，dep 链/池普查/formal 双门逐字保留）+ submit_round_probev3b_webshop27B_8gpu_20261205_r1.sh（同拓扑 2334/p5/retry 2）。本地：bash -n 绿；选择器干跑绿（64/189+32/5244，96 任务覆盖）。
   - **判读分支（运行后不改）**：GREEN（bad_to_good ≥ good_to_bad+2）→ 27B B1 部分内化训练重新回到排期桌面（与用户拍板，栈 0b2b769 解封候选）；RED → W1 内化维持判死，校准变体作为"提示文本可校准但语义净收益仍不足"的记录入档，(b) 线收口。
 - **诚实边界**：格式锁句是对称加在 guided 侧的——若 GREEN，其收益归因是"校准提示整体"（拦截语义+格式稳定），不单独归因于格式锁；这与 9B v3 以来的四元测量口径一致（能力的价值主张本来就包含"引导续行且不破坏格式"）。
+- **烟测（t-20261205134259-citkm）succeed（13:43→14:0x，~20 分钟）全绿，formal 发车**：校准 bank digest 钉死断言过（manifest b15bddc8 / bank 8f5b7a4d）、池普查重建齐（43,634/381 finish）、2/189 帧落位、probe_report 完整、drift 真读 0/4。smoke 计数 3/4/0/0 仅验栈不作判读。**formal（t-20261205141613-swvna）14:16 发车（64/32/16，全池）**；判读分支不变（GREEN→B1 回排期桌面；RED→(b) 收口）。
