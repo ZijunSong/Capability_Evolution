@@ -319,6 +319,7 @@ PY
 
 echo "== P2 paired probe report =="
 python3 scripts/webshop_b0_round_probe.py --eval-dir "$RSI_ROOT/runs/$CAMPAIGN/eval" \
+  --split "$EVAL_SPLIT" \
   --banks "$B0_DIR/arm_banks.json" \
   --expected-tasks "$B0_DIR/expected_tasks.json" \
   --seeds "[${SEEDS// /,}]" \

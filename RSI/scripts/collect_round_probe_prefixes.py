@@ -173,6 +173,12 @@ def main() -> int:
                 sampled = getattr(dec, "sampled_action_token_ids", ())
                 prompt_ids = list(getattr(dec, "student_prompt_token_ids", ()) or ())
                 events_json = [events[i].to_json() for i in range(min(end, len(events)))]
+                # The decision's OWN event (the one its processing pushed at
+                # index ``end``): executed tool/finish events carry action,
+                # veto/parse-fail/budget events carry action=None.  Fork-B
+                # full-episode replay needs it because the per-decision
+                # prefixes stop BEFORE the last decision's own event.
+                own_ev = events[end].to_json() if 0 <= end < len(events) else None
                 rec = {
                     "task_id": tid,
                     "domain": domain,
@@ -184,12 +190,18 @@ def main() -> int:
                         (dec.extra or {}).get("remaining_actions_at_decision", -1)
                     ),
                     "events": events_json,
+                    "own_event": own_ev,
                     # the trigger selector reads candidate["view"]; it IS the
                     # frozen prefix's public events in serialized form — the
                     # overlay predicate handles this dict shape duck-typed.
                     "view": {"task_id": tid, "events": events_json},
                     "student_prompt_token_ids": prompt_ids,
                     "sampled_action_token_ids": list(sampled or ()),
+                    # NOTE: DecisionRecord.executed_action_text is only set when
+                    # a bank component REWROTE the proposal (loop: eff.action is
+                    # not None) — None means "sampled == executed", NOT "nothing
+                    # executed".  Replay must derive executed actions from the
+                    # event stream, never from this field.
                     "executed_action_text": getattr(dec, "executed_action_text", None),
                     "extra": {k: v for k, v in (dec.extra or {}).items()
                               if isinstance(v, (str, int, float, bool, list, dict))},

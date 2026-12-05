@@ -4,7 +4,7 @@
 (plan v2 §4.1 P2, §7.2 statistics; doc webshop_b0_round_probe_20261205.md §3)
 
 Reads the per-(arm, seed) eval artifacts of the B0 campaign
-(runs/<cid>/eval/eval_decision_dev_bank_<digest8>_<seed>_<policy8>.json),
+(runs/<cid>/eval/eval_<split>_bank_<digest8>_<seed>_<policy8>.json),
 validates identity and coverage HARD, then emits:
 
 - ``episode_probe.jsonl``   — one row per (task, seed, arm): official outcome,
@@ -56,8 +56,8 @@ def _load_eval_artifact(fp: str) -> dict:
         return json.load(fh)
 
 
-def _find_artifact(eval_dir: str, seed: int, bank16: str) -> str:
-    pat = os.path.join(eval_dir, f"eval_decision_dev_bank_{bank16[:8]}_{seed}_*.json")
+def _find_artifact(eval_dir: str, seed: int, bank16: str, split: str) -> str:
+    pat = os.path.join(eval_dir, f"eval_{split}_bank_{bank16[:8]}_{seed}_*.json")
     hits = sorted(glob.glob(pat))
     if not hits:
         raise SystemExit(f"FATAL: no eval artifact for seed={seed} bank={bank16[:8]} in {eval_dir} (pattern {pat})")
@@ -144,6 +144,8 @@ def _paired_bootstrap(task_diffs: dict, n: int, seed: int) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval-dir", required=True, help="runs/<cid>/eval with the 6 B0 artifacts")
+    ap.add_argument("--split", default="decision_dev",
+                    help="EVAL_SPLIT the artifacts were written under (smoke: decision_dev_smoke)")
     ap.add_argument("--banks", required=True, help="json {arm: bank_dir} for digest identity")
     ap.add_argument("--expected-tasks", required=True, help="json list or {task_ids:[...]} of the frozen panel")
     ap.add_argument("--seeds", required=True, help="json list of eval seeds, e.g. [42, 123]")
@@ -175,7 +177,7 @@ def main() -> int:
     arm_costs: dict = {}
     for arm in ARMS:
         for seed in seeds:
-            fp = _find_artifact(args.eval_dir, int(seed), bank_digests[arm])
+            fp = _find_artifact(args.eval_dir, int(seed), bank_digests[arm], args.split)
             art = _load_eval_artifact(fp)
             if art.get("policy_digest"):
                 policy_digests.add(art["policy_digest"])

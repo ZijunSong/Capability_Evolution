@@ -94,10 +94,23 @@ v2 计划把这两件事合并升格成正式的 **B0 回合探针**：先用完
 - 提交 smoke（12 题 × 2 seeds × 3 臂 + fork 试车）至队列 2334。
 - 口径修正（提交前自查）：fork A 的 finish 提交改为**解析出的提案原件逐字提交**（预登记写明"提交 finish"），不再新建 `Finish(answer=None)`；fork B 改为纯重放取 final_artifact（轨迹怎么结束就怎么收尾，不额外发明一步 Finish）。两者对 webshop 官方评分等价，但逐字口径与预登记一致。
 
+### 迭代 26（2026-12-05，烟测 t-20261205122751-y5o13 失败诊断 + 三处修复 + 本地回归全绿）
+
+- **烟测失败（13:22 终态 failed）**，双根因，均已从 pod 日志与落盘产物定位：
+  1. **P2 臂产物定位把 split 写死**：`_find_artifact` 的文件名模式硬编码 `eval_decision_dev_bank_*`，而 smoke 产物是 `eval_decision_dev_smoke_bank_*` → FATAL "no eval artifact for seed=42 bank=23e1b316"，exit 1。
+  2. **fork 工具重放源用错了字段**：重放脚本从 `DecisionRecord.executed_action_text` 取已执行动作——但 loop.py 里该字段只在"bank 组件改写了提案"（`eff.action is not None`）时才赋值，w1_only 无改写组件 → 全部 259 条记录该字段为 None → fork 报告 50 个问题（48 个"记录给了 0 个已执行动作"的计数不匹配 + 2 个无证据尾提案），0 个 fork 被评分。
+- **事实核定（读源码）**：每个已记录决策在 `events[public_event_end(d)]` 处恰好推入一个"自有事件"——工具/finish 执行事件带 action，veto/解析失败事件 action=None（预算耗尽决策不记事件不落记录）。已执行动作的真值=事件流中 action≠None 的事件；`Event.to_json()["action"]` 与 `encode_action` 是同一 dict，`json.dumps(..., sort_keys=True)` 可逐字节重建动作文本，`parse_action` 可回环。
+- **修复**：
+  1. P2 加 `--split` 参数（默认 decision_dev），入口传 `--split $EVAL_SPLIT`；
+  2. collector 每条记录新增 `own_event` 字段 = `events[public_event_end(d)]` 的 JSON（fork B 全程重放需要它：逐决策前缀止于最后一决策的提示之前，最后一决策的自有事件不在任何前缀里）；
+  3. fork 工具重写：重放脚本一律从事件流构造（fork A=被否决策的前缀执行事件；fork B=最后决策前缀执行事件+own_event 尾步，尾步同样逐字节比对观测）；提案判定改 own_event 为主证（采出 Finish ∩ 自有事件 action=None ∩ "finish blocked" 开头），later-prefix 扫描降级为 legacy 兜底；**采出 Finish 但自有事件带 action=实际执行过（含被组件改写）→ 正常非候选，不再误报问题**（上一轮 2 个"unverified tail proposal"假阳性的根源）；fork A 新增完整性检查：前缀执行流必须等于前序决策 own_event 执行流（own_event 缺失的 legacy 记录跳过检查只注记）。
+- **本地回归全绿（真实产物）**：16 fork 单测（own_event 夹具+分类+重放/尾步验证）+ 15 bank 单测；P2 对真实 smoke 产物加 `--split decision_dev_smoke` → 6 产物全找到、72 episodes、判定机器走通（RED 为 12 题噪声，预期）；fork 检测层对真实 259 条记录 + 真实 tokenizer → 50 个 finish 提案 = 50 候选（legacy later-prefix 路径）/ 2 no_evidence 如实分类，**580 个重放动作全部 parse OK 且全为 ToolCall**，完整性检查 legacy 跳过 0 假阳。重放执行与打分腿由重发 smoke 在 pod 内端到端验证。
+- 重发 smoke（B0_MODE=smoke，同入口同面板）。
+
 （后续迭代随运行推进追加。）
 
 ---
 
 ## 六、遇到的问题与解决（问题史，随线追加）
 
-1. （空——尚无。按 CLAUDE.md：同一问题连续三次未解决须整理成独立文档上报。）
+1. **烟测 r1（t-20261205122751-y5o13）双根因失败（2026-12-05）**：P2 的产物 glob 写死 split 名；fork 重放源误用 `executed_action_text`（该字段仅在组件改写时才赋值，None≠"没执行"）。均已修复并本地回归（见迭代 26）。**沉淀：字段语义以写入方源码为准，不要按字段名望文生义——"executed_action_text=None" 的真实含义是"采样即执行"，不是"什么都没执行"；探针/重放类工具的执行真值只能取自事件流。**
