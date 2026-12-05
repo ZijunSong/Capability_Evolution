@@ -381,4 +381,10 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - **军规（新）⑱：克隆配置当探针/训练双用途时，训练键必须在训练入口 fixup 处显式覆写+断言，不信任克隆值**——本次 lr/eprps 两个 9B 残留值若不在入口兜住，multinode 下会以 32 局/步撞碎调度合同（或 lr 2 倍于域先例）。克隆≠配置正确，入口断言≠可以放克隆值溜过去。
 - **发车门**：probe formal（xydgk）判读 GREEN + 用户拍板排期 → ROUND_TRAIN_SMOKE=1 烟测 → 绿 → formal。RED → 本栈封存（不删，27B 线收口记录引用）。
 
-（后续迭代按时间追加）
+### 迭代 27-27B（2026-12-05 午后，formal xydgk 判读 RED——27B W1 内化按预登记判死，B1 不排期，线记录性收口）
+
+- **formal（t-20261205112703-xydgk）succeed（11:27→12:05，38 分钟；池普查 ~13 分钟建全池 43,634 候选 + prefix_candidates.jsonl 2.9GB，探针采样 11:40→12:05 约 25 分钟——烟测推的"reference-impl 慢速 ~3h"投影过于悲观，实测 ~31s/帧）**。
+- **判读输入（probe_report.json + summary，judge 计数逐字）**：good_plain=34 / good_guided=36 / **bad_to_good=5 / good_to_bad=4** → 规则原文 `bad_to_good ≥ good_to_bad + 2`：**5 ≥ 6 不成立 → RED**（入口自算 selection_hint_ok=false 一致）。denominator：**32/189 trigger 候选**（plain_finish frame: 189 of 38,390 trigger-pool states）+ 16/5,244 controls，tasks_covered 48；bad_reason_breakdown（trigger 行）={"guided_unparseable": 4, "plain_unparseable": 4, "plain_finish": 1}；flip 明细：bad_to_good=[g00997,g01239,g01292,g01598,g01865]、good_to_bad=[g00656,g01119,g01339,g01569]；plain_rebuild_drift **0/48**（采样态上 residual 零触发，与帧=finish 决胜态、W2 提示=搜索环触发的机制一致，隔离干净）。
+- **判读性质（诚实刻画，不挪门）**：这是本线四台探针里**第一个净方向为正**的 RED（9B v2 RED=仪器功率不足 0v1；9B v3 RED=真实双侧抵消 6v6 净零；9B W2 RED=净负 4v6；27B=**净正 +1 但低于 +2 裕度门**）。且 9 个翻转里 **8 个是格式介导的**（plain_unparseable 4 个=散文/无 JSON 把 plain 判坏、guided_unparseable 4 个=overlay 增补文本把 27B 推过 512 上限判坏——census 发现的 20.6% 散文病在探针两侧都显形），**真正的 W1 语义翻转只有 1 个**（plain_finish 提前收尾被 guided 拦下修好——W1 拦截语义在 27B 上确实存在并起效过一次）。+2 裕度门本就是为"32 触发行上 +1 净差落在采样噪声内"这种情形设的防噪声闸——按预登记逐字判 RED。
+- **按预登记分支执行（运行后不改）**：**27B W1 内化判死，27B B1 部分内化训练不排期**；GREEN 分支备好的训练栈（提交 0b2b769：entry+submit+配方预登记 lr 5e-6/eprps 1）**封存不删**，源配置修复（f854763）保留。27B 线以三件真发现记录性收口：①census truth（2181 局：购买 47.4% / finish 收尾 17.5% / 无动作散文 20.6%——模型真相非栈 bug）；②散文病=运行时可修复缺陷的轮次 2 线索；③本探针判词（净正欠裕度 + 格式介导主导 + 语义拦截在场）。与 9B 线讨论记录文档（WebShop_9B_B线尝试与讨论全程记录_20261205.md 第三节）互引：判死=分类非死亡，W1/W2 的正确归宿是运行时 harness。
+- **军规⑲（判读类）**：四台探针四种 RED 形态（功率不足/净零抵消/净负/净正欠裕度）——**RED 不是单一结论，判读必须把"仪器问题 vs 真实抵消 vs 裕度内噪声"的形态刻画写进判词**，否则后续轮次会把不同性质的 RED 混为一谈（本线 9B v2 RED 与 v3 RED 的判读性质变更即为先例）。
