@@ -742,15 +742,6 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     panel_workers = int(
         os.environ.get("RSI_PANEL_WORKERS") or cfg.section("execution").get("panel_workers", 1) or 1
     )
-    if _harness_plan_on and panel_workers >= 2:
-        # collect_rollouts_mp has no harness_plan wiring (no overlay bank, no
-        # capability probe, no v2-row pair fields) — a pool-mode harness-plan
-        # run would silently produce UNGATED, PAIRLESS rows.
-        raise ProtocolViolation(
-            "harness_plan runs require the in-process episode path "
-            "(panel_workers < 2): the pool collector cannot render the two "
-            "teacher views or the g_i probe (plan v2 §5.2)"
-        )
 
     step_reports: list[JointStepReport] = []
     reward_trace: list[float] = []
@@ -1471,6 +1462,16 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             barrier(dist_info)
         elif panel_workers >= 2:
             # single-node pool mode (rollout workers on pinned GPUs)
+            if _harness_plan_on:
+                # collect_rollouts_mp has no harness_plan wiring (no overlay
+                # bank, no capability probe, no v2-row pair fields) — a
+                # pool-mode harness-plan run would silently produce UNGATED,
+                # PAIRLESS rows.
+                raise ProtocolViolation(
+                    "harness_plan runs require the in-process episode path: "
+                    "the pool collector cannot render the two teacher views or "
+                    "the g_i probe (plan v2 §5.2)"
+                )
             from rsi.training.collector_parallel import collect_rollouts_mp
 
             lora_state_path = None
