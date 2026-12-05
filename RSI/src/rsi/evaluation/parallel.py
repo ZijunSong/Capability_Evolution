@@ -357,6 +357,12 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "bank_digest": bank.bank_digest,
                     "policy_digest": policy.policy_artifact.policy_id,
                     "component_errors": dict(result.component_errors),
+                    # Round B1 probe telemetry (plan v2 §4.2/§7.3) — must be
+                    # present in BOTH the serial and the parallel record paths
+                    # (the two paths build records independently).
+                    "component_triggers": dict(result.component_triggers),
+                    "component_effects": dict(result.component_effects),
+                    "budget": dict(result.budget_snapshot),
                 }
             )
             print(
@@ -566,6 +572,10 @@ def run_panel_mp(
                 "policy_digest": item["policy_digest"],
                 "synthetic": record.synthetic,
                 "component_errors": dict(item.get("component_errors") or {}),
+                "component_triggers": dict(item.get("component_triggers") or {}),
+                "component_effects": dict(item.get("component_effects") or {}),
+                "budget": dict(item.get("budget") or {}),
+                "cost": dict(item.get("cost") or {}),
             }
     records.sort(key=lambda r: (r.domain, r.task_id))
     suite = aggregate_scores(records, aggregate=str(suite_cfg.get("aggregate", "equal_domain_macro")))

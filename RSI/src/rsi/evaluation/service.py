@@ -253,6 +253,14 @@ def run_panel(
                     # WHAT failed, not just that it failed.  Persisted per task in
                     # the eval json; EvidenceStore reads these directly.
                     "steps": _bounded_steps(result.trace),
+                    # Round B1 probe (plan v2 §4.2/§7.3): per-episode telemetry so
+                    # paired round probes can report trigger engagement, veto
+                    # (changed before_finish) counts and verifier (extra-LLM)
+                    # spend without re-running the panel.
+                    "component_triggers": dict(result.component_triggers),
+                    "component_effects": dict(result.component_effects),
+                    "budget": dict(result.budget_snapshot),
+                    "cost": total_cost(result.trace.events).to_json(),
                 }
                 env.close()
                 # qk2il postmortem (2026-12-05): serial analysis episodes share

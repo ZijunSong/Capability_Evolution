@@ -1,0 +1,70 @@
+# ALFWorld 9B Round-B1 回合探针与部分内化实验记录（2026-12-05 开线）
+
+对应计划：`/mnt/songzijun/HarnessOPD_RSI_Code_and_Experiment_Plan_v2.md` §4.2（ALFWorld B1）与 §9.4。
+本文用白话记录这条线为什么做、怎么做、每一步遇到什么问题。产物目录：`runs/round_b1_probe_alfworld9b_20261205/`（正式）与 `runs/round_b1_probe_alfworld9b_smoke_20261205/`（烟测）。
+
+## 一、背景：为什么现在做这个实验
+
+1. **round-A（全量再迭代）在 9B 上没有产出**。12-05 凌晨 7xu1o formal 收口：PLATEAU 停机、合法无冠军——从 M_F 起点再进化一轮，三代候选都没能超过 ±1% 的门槛。按计划 §9.4「A 增益未获确认时启动 B1」，9B 的下一步就是 B1。
+2. **B1 要回答的问题（白话版）**：第一代 runtime harness（champion bank）里有一条「没做完不许结束」的看门职责（CompletionGate 的 finish_clear_pending 范围）。这一轮我们想把这个职责**从运行时摘掉、塞进模型权重里**——也就是"部分内化"。但在花训练预算之前，必须先用一个便宜 probe 确认：这个职责在完整回合里**真的值 ≥2 个百分点**，而且它的价值可以用"提示文本"投影出来（这样才能被训练消费）。不值就不训。
+3. **与 27B 的关系**：计划里 ALFWorld B1 的原始设计是 27B 的；本线是它的 9B 实例化——轮首模型换成 9B 的 M_0，职责边界和编译产物沿用计划指定的同一套（理由见下节"身份"）。
+
+## 二、实验身份（每项都查过源码/manifest，不是凭记忆）
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 轮首模型 M_0 | Qwen3.5-9B **纯基座**（无 adapter），评测时拷到 `/tmp/rsi_models/Qwen3.5-9B` | `configs/adv_pilot_20261122/alfworld_1ep9b_harnessopd.yaml` 的 `policy.initial_artifact: null` |
+| 计划发布的 residual R | `banks/round_20261202/round_b1_residual`，loader digest `60495c0c5ee9…` | build_round_banks.py 编译产物 |
+| 完整 runtime E（=R+q，§5.1 明确） | `banks/round_20261202/round_b1_full`，loader digest `a8107d83161f…` | 同上 |
+| 编译来源（第一代 champion） | E1 27B runtime champion `83ae9fdf…`（files digest `48dac8fe…`） | 计划 §2.1.4 指定；入口脚本断言 digest 防漂移 |
+| 面板 | `decision_dev` 96 题（从 weight_dev 冻结切出，组不拆散） | `runs/round_20261202/panels/round_20261202_panels.json`（digest 62f9b00c…）；split manifest `data/splits/round_20261202_alfworld_split.json`（fe6d3b76…） |
+| 评测种子 | 42、123（计划 §2.1.2 的 decision 默认） | 同上 |
+| 打分 | 官方 scorer（appworld_strict_success，任务级 0/1） | eval 模板 `configs/rsi_alfworld_react_9b_v3.yaml` |
+| 评测预算 | max_actions 100、max_new_tokens 512、temperature 1.0、thinking off | 同上 |
+| 辅助核验预算 | max_extra_llm_calls=2（9B runtime contract）→ E 臂的 gate 辅助核验每局最多 2 次 | `configs/h0_contract.json` |
+| 不参加的 | 无 adapter（M_F 不上场）；教师/训练通道本轮不涉及 | 探针只评 M_0 |
+
+**为什么用 27B champion 编译的 bank 而不是 9B 自己的 E1 champion（c31e0e88）**：
+- 计划 §2.1.4/§6 明确指定 ALFWorld B 线的职责边界就是这套编译产物（owner 拆分的单测 `test_finish_owner_split.py` 也是对着它写的）；
+- 9B 自己的 E1 champion 是另一个结构更简单的 gate（纯关键词、无辅助核验），拆出来的"能力定义"会和计划定义的 finish_clear_pending 不是同一个东西，跨尺度没法比；
+- 组件是模型无关的文本/逻辑钩子，跨尺度移植在本项目有先例（WebShop 27B 轨道移植 9B 编译的 W1 bank）。
+- **回退路径**：如果探针显示这个移植职责在 9B M_0 上是惰性的（E≈R≈min、拦截数为 0），按预登记判 RED 并把"改用 9B 原生 champion 拆分"列为候选项，不挪门槛。
+
+## 三、预登记（跑 formal 前冻结，判读逐字按此执行）
+
+- **臂**：min（H0 地板）/ R（residual，职责已摘除）/ E（full，champion delegate）。同一模型同一面板同种子，组件开关式对照。
+- **主读数**：`E − R`（配对任务级差值，官方 success）。
+- **排训门槛（GREEN）**：点估计 ≥ +2.0 pp **且** 两个 seed 方向一致（都 ≥0）。GREEN → 排 B1 三臂训练（每臂 21 有效优化步，A/B/C 布局按计划 §5.1/§6）。不达标 → RED，B1 训练不排期，如实记录。
+- **区间与报告**：10,000 次任务级配对 bootstrap（同一任务的全部 seed 一起重采样），95% 双侧区间（计划 §7.2 口径）。
+- **伴随读数**：R − min、E − min；每臂 gate 的 before_finish 调用数/拦截数；每局辅助核验调用数（extra_llm_calls）与 token；terminated_reason 失败分布。
+- **engagement 前置**：E 臂必须有真实的 gate 拦截（changed_action>0 的 episode 数>0），否则视为移植惰性，走上面的回退路径。
+
+## 四、实现（都落在仓库里，改动最小化）
+
+1. `src/rsi/evaluation/service.py` + `src/rsi/evaluation/parallel.py`：eval 的 per-task 记录新增 4 个字段——`component_triggers`、`component_effects`（含 finish_owner_gate 的 invoked/changed_action=拦截数）、`budget`、`cost`（含 extra_llm_calls）。串行和并行两条 record 路径都补了。这是计划 §6 第 3 行明说允许的收集扩展。
+2. `src/rsi/cli.py`：eval 增加 `--max-per-domain`（透传给 run_eval 已有参数），smoke 用它把 decision_dev 截到前 6 题。
+3. `scripts/analyze_round_b1_probe_alfworld9b.py`：配对分析器。身份硬门（臂/种子齐全、policy digest 全臂一致、config digest 一致、bank digest 对上编译产物、任务集完全一致、面板题数对上）→ `episode_probe.jsonl` + `paired_probe_report.json`。任何身份不符 exit 1。
+4. `scripts/entry_round_b1probe_alfworld9B_8gpu_20261205_r1.sh`：8 卡入口。依赖链逐字克隆已验证的 t3am 9B 评测链（torch 2.10 钉族、fla/tilelang/cuda-bindings、textworld/alfworld 装链、模型预拷贝、load cache 预热）；臂循环带**幂等跳过**（平台重试继承磁盘产物，已有同身份产物不重跑）；最后跑分析器 + 遥测字段在场硬门。
+5. `scripts/submit_round_b1probe_alfworld9B_8gpu_20261205_r1.sh`：提交脚本（队列 2334、优先级 5、8 卡、retry 2、描述按规范六要素）。
+6. **不改**编译 bank、不改 owner 拆分边界代码——本轮零触碰已确认 artifacts。
+
+## 五、运行方式
+
+```bash
+# 烟测（先跑，必须实质全绿才许 formal）
+ROUND_B1PROBE_MODE=smoke bash scripts/submit_round_b1probe_alfworld9B_8gpu_20261205_r1.sh
+# 正式
+ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_20261205_r1.sh
+```
+
+烟测内容：decision_dev 前 6 题 × seed 42 × 三臂 = 18 局，外加身份断言、遥测字段在场检查、配对报告端到端。预估 50 分钟。正式：96 题 × 2 seed × 三臂 = 576 局，预估 5 小时。
+
+## 六、迭代记录（问题与解决）
+
+### 迭代 1（2026-12-05，设计+实现+本地自测，未发车）
+- 设计定案：探针主对比 = E − R（§5.1 明确 E=R+q，R+q 即完整 runtime，不是"residual+提示"的另一种拼法）；零新 bank 代码。
+- 本地自测：分析器用伪造的 6 份 eval JSON 走了 GREEN/RED/缺行三条路（576 行配对、bootstrap 区间、门槛判定、exit 1 行为全部符合预期）；单测子集 39 用例全绿（telemetry/owner_split/panel_watchdog/adapter_wiring）；两个脚本 bash -n 过；CLI 新旗标注册确认。
+- 已知风险（发车前记录）：
+  - 9B M_0 在 decision_dev 上从未有过 min/R/E 任何基线——探针同时就是这三条基线的首次测量；
+  - 移植 bank 若在 9B 上惰性，按预登记走回退（9B 原生拆分编译）而不是挪门槛；
+  - eval 文件是"独占创建"语义，重跑同身份会拒绝——入口已用幂等跳过消化平台重试。
