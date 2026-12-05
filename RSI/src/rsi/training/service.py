@@ -81,6 +81,11 @@ def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
     # Off = legacy ungated runs (rows must carry capability_applies == -1/0/1
     # and 0/1 rows are rejected as a contract violation — see hf_reference).
     aux_capability_gated = bool(training.get("aux_capability_gated", False))
+    # Plan v2 §5.2: auxiliary mode + train arm (validated again in the backend
+    # __post_init__ — construction is the enforcement point).
+    auxiliary_mode = str(training.get("auxiliary_mode", "paired_differential") or "paired_differential")
+    _hp_cfg = training.get("harness_plan") or {}
+    train_arm = str(_hp_cfg.get("train_arm", "") or "") if _hp_cfg else ""
     if backend_name == "hf_reference":
         from rsi.training.hf_reference import HFReferenceBackend
 
@@ -104,6 +109,8 @@ def _build_backend(cfg: CampaignConfig, policy: Any, device: str | None = None):
             aux_task_id_prefixes=aux_task_id_prefixes,
             decision_dump_dir=decision_dump_dir,
             aux_capability_gated=aux_capability_gated,
+            auxiliary_mode=auxiliary_mode,
+            train_arm=train_arm,
         )
         if device:
             kwargs["device"] = device
@@ -270,10 +277,28 @@ def _resolve_round_plan(
         "harness_plan_on": False,
         "student_bank": None,
         "teacher_overlay_bank": None,
+        "teacher_plain_bank": None,
         "capability_id": "",
+        "train_arm": "",
+        "auxiliary_mode": "paired_differential",
     }
+    # Plan v2 §5.2: the auxiliary mode + train arm are resolved BEFORE the
+    # harness-plan early return so a mode declared without a plan is caught.
+    auxiliary_mode = str(training_cfg.get("auxiliary_mode", "paired_differential") or "paired_differential")
+    if auxiliary_mode not in ("paired_differential", "sampled_teacher_gap"):
+        raise ProtocolViolation(
+            f"training.auxiliary_mode {auxiliary_mode!r} unknown (expected "
+            "'paired_differential' or 'sampled_teacher_gap' — plan v2 §5.2)"
+        )
+    plan["auxiliary_mode"] = auxiliary_mode
     harness_plan_cfg = training_cfg.get("harness_plan") or {}
     if not harness_plan_cfg:
+        if auxiliary_mode != "paired_differential":
+            raise ProtocolViolation(
+                "auxiliary_mode=sampled_teacher_gap requires training.harness_plan — "
+                "the two teacher views (min base + capability overlay) are rendered "
+                "by the harness-plan collector path (plan v2 §5.2)"
+            )
         return plan
     plan["harness_plan_on"] = True
     student_ref = str(harness_plan_cfg.get("student_bank", "") or "")
@@ -287,6 +312,42 @@ def _resolve_round_plan(
         )
     student_bank = load_bank_ref(student_ref)  # residual R_r drives rollouts
     plan["teacher_overlay_bank"] = load_bank_ref(overlay_ref)
+    # Plan v2 §5.2 three-arm routing.  train_arm is only meaningful (and only
+    # allowed) under sampled_teacher_gap: A = outcome-only (aux_weight must be
+    # 0.0), B = min-teacher gap, C = q-teacher gap (aux_weight must be > 0).
+    # B consumes the PLAIN (min) teacher score, C the GUIDED (q) score; both
+    # scores are collected on the same gated set, so D_global is shared.
+    train_arm = str(harness_plan_cfg.get("train_arm", "") or "")
+    teacher_base_ref = str(harness_plan_cfg.get("teacher_base_bank", "") or "")
+    _aux_w = float(training_cfg.get("aux_weight", 0.0))
+    if auxiliary_mode == "sampled_teacher_gap":
+        if train_arm not in ("A", "B", "C"):
+            raise ProtocolViolation(
+                f"auxiliary_mode=sampled_teacher_gap requires harness_plan.train_arm "
+                f"'A'|'B'|'C', got {train_arm!r} (plan v2 §5.2)"
+            )
+        if train_arm == "A" and _aux_w != 0.0:
+            raise ProtocolViolation(
+                f"train_arm='A' is outcome-only: aux_weight must be 0.0, got {_aux_w!r}"
+            )
+        if train_arm in ("B", "C") and _aux_w <= 0.0:
+            raise ProtocolViolation(
+                f"train_arm={train_arm!r} consumes the teacher gap term: aux_weight "
+                f"must be > 0 (plan v2 §5.2: 0.01), got {_aux_w!r}"
+            )
+        if teacher_base_ref:
+            # B2-style override: the min-teacher (x_0) prefix renders from this
+            # bank instead of the student's rollout bank.  B1 leaves it unset
+            # (min teacher == student's residual view).
+            plan["teacher_plain_bank"] = load_bank_ref(teacher_base_ref)
+    else:
+        if train_arm or teacher_base_ref:
+            raise ProtocolViolation(
+                "harness_plan.train_arm / harness_plan.teacher_base_bank are only "
+                "meaningful under auxiliary_mode=sampled_teacher_gap (plan v2 "
+                "§5.2) — refusing a silently miscombined legacy config"
+            )
+    plan["train_arm"] = train_arm
     # WebShop 27B missing-key incident class: a gated run without
     # training.aux_weight makes L_H structurally dead (silent 0 signal).
     if "aux_weight" not in training_cfg:
@@ -340,6 +401,9 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     _harness_plan_on = _round_plan["harness_plan_on"]
     _teacher_overlay_bank = _round_plan["teacher_overlay_bank"]
     _selected_capability_id = _round_plan["capability_id"]
+    _auxiliary_mode = _round_plan["auxiliary_mode"]
+    _train_arm = _round_plan["train_arm"]
+    _teacher_plain_bank = _round_plan["teacher_plain_bank"]
     if _harness_plan_on:
         student_bank = _round_plan["student_bank"]
     # PR-09 (guide §8.2): build the runtime parts ONCE, before the execution-
@@ -615,6 +679,11 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
         "episode_schedule_ref": _episode_schedule_ref,
         "aux_weight": float(training_cfg.get("aux_weight", 0.0)),
         "aux_capability_gated": bool(training_cfg.get("aux_capability_gated", False)),
+        "auxiliary_mode": _auxiliary_mode,
+        "train_arm": _train_arm,
+        "teacher_plain_bank_digest": (
+            _teacher_plain_bank.bank_digest if _teacher_plain_bank is not None else ""
+        ),
         "target_optimizer_steps": int(training_cfg.get("target_optimizer_steps", 0) or 0),
         "policy_digest": policy.policy_artifact.policy_id,
     }
@@ -623,6 +692,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
         "init_adapter_digest", "round_start_snapshot_digest", "bank_ref", "bank_digest",
         "student_bank_digest", "teacher_overlay_bank_digest", "selected_capability_id",
         "harness_plan_enabled", "episode_schedule_ref", "aux_weight", "aux_capability_gated",
+        "auxiliary_mode", "train_arm", "teacher_plain_bank_digest",
         "target_optimizer_steps", "policy_digest",
     )
     if dist_info.is_main:
@@ -672,6 +742,15 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
     panel_workers = int(
         os.environ.get("RSI_PANEL_WORKERS") or cfg.section("execution").get("panel_workers", 1) or 1
     )
+    if _harness_plan_on and panel_workers >= 2:
+        # collect_rollouts_mp has no harness_plan wiring (no overlay bank, no
+        # capability probe, no v2-row pair fields) — a pool-mode harness-plan
+        # run would silently produce UNGATED, PAIRLESS rows.
+        raise ProtocolViolation(
+            "harness_plan runs require the in-process episode path "
+            "(panel_workers < 2): the pool collector cannot render the two "
+            "teacher views or the g_i probe (plan v2 §5.2)"
+        )
 
     step_reports: list[JointStepReport] = []
     reward_trace: list[float] = []
@@ -838,6 +917,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             )
         return batches
     _optimizer_steps_done = 0  # real optimizer updates (backend.step_count carries truth)
+    _optimizer_updates_with_aux = 0  # plan v2 §5.2 funnel: steps whose merged backward carried L_H
     _zero_signal_streak = 0
     _zero_reward_streak = 0
     _rollout_batches_done = 0
@@ -940,6 +1020,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             all_v2: list[Any] = []
             local_rewards: list[float] = []
             local_infra = 0
+            _teacher_scoring_ms_local = 0.0  # plan v2 §5.2 aux compute cost
             if _replay_glob:
                 # E1 §6.1 fixed-batch replay: NO rollout — load the dumped
                 # batch, shard deterministically (index stride), then flow
@@ -1073,6 +1154,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                         capability_id=_selected_capability_id,
                         teacher_mode=_teacher_mode,
                         round_start_snapshot=_round_start_snapshot,
+                        teacher_plain_bank=_teacher_plain_bank,
                     )
                         all_rl.extend(batch.rl_rows)
                         all_opd.extend(batch.opd_rows)
@@ -1081,6 +1163,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                             # reward (centering pass below rewrites outcome_advantage)
                             all_v2.extend(batch.v2_rows)
                         local_rewards.extend(batch.rewards)
+                        _teacher_scoring_ms_local += float(batch.teacher_pair_scoring_ms)
                     except (NameError, UnboundLocalError, ProtocolViolation, KeyError, TypeError, AttributeError) as e:
                         # PR-09 (guide §8.2): programming/config errors are NOT
                         # episode outcomes.  Swallowing them produced the "job
@@ -1132,7 +1215,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     )
                 )
             )
-            g_tokens, g_opd_w, g_rsum, g_rcount, g_rsq, g_infra, g_absadv, g_tokens_l, g_aux_d, g_n_trigger, g_n_differ, g_n_nonzero = all_reduce_sum(
+            g_tokens, g_opd_w, g_rsum, g_rcount, g_rsq, g_infra, g_absadv, g_tokens_l, g_aux_d, g_n_trigger, g_n_differ, g_n_nonzero, g_n_decisions = all_reduce_sum(
                 [
                     float(norm_local.global_action_tokens),
                     float(norm_local.global_opd_weight),
@@ -1152,6 +1235,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     _n_trigger_loc,
                     _n_views_differ_loc,
                     _n_nonzero_loc,
+                    float(len(all_v2)),
                 ],
                 dist_info,
             )
@@ -1257,6 +1341,10 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             else:
                 _zero_signal_streak = 0
                 _optimizer_steps_done += 1
+            # plan v2 §5.2 funnel: a REAL optimizer update whose merged backward
+            # actually carried the aux term L_H (rows entering loss eligibility).
+            if float(report.rl_metrics.get("aux_entered_backward", 0.0)) > 0.0:
+                _optimizer_updates_with_aux += 1
             _global_summary = {
                 "step": step,
                 "global_episodes": int(g_rcount),
@@ -1268,6 +1356,13 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                 "global_action_tokens": int(g_tokens_l),
                 "global_abs_advantage_sum": g_absadv,
                 "global_aux_decisions": _aux_decisions,
+                # plan v2 §5.2 funnel chain (global, all-reduced):
+                # n_decisions → n_trigger → n_teacher_inputs_differ →
+                # n_common_valid_pairs → n_nonzero_q_gap_pairs →
+                # n_aux_rows_used (rl_metrics) → n_optimizer_updates_with_aux
+                "funnel_n_decisions": int(g_n_decisions),
+                "funnel_n_common_valid_pairs": int(g_aux_d),
+                "optimizer_updates_with_aux": _optimizer_updates_with_aux,
                 # plan §5.2 funnel: n_trigger / n_views_differ /
                 # n_nonzero_trigger_pairs are the collector-side pre-gate
                 # counts; n_aux_rows_used & gate-blocked counters live in
@@ -1304,6 +1399,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                             "rewards": local_rewards,
                             "n_rl_rows": len(all_rl),
                             "n_opd_rows": len(all_opd),
+                            "teacher_pair_scoring_ms": _teacher_scoring_ms_local,
                         },
                         ensure_ascii=False,
                     )
@@ -1416,6 +1512,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
             all_opd = []
             all_v2 = []
             _serial_rewards: list[float] = []
+            _serial_teacher_scoring_ms = 0.0  # plan v2 §5.2 aux compute cost
             for domain in {s["domain"] for s in ep_specs}:
                 bundle = registry.get(domain)
                 provider = bundle.task_provider_factory()
@@ -1449,6 +1546,7 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     capability_id=_selected_capability_id,
                     teacher_mode=_teacher_mode,
                     round_start_snapshot=_round_start_snapshot,
+                    teacher_plain_bank=_teacher_plain_bank,
                 )
                 all_rl.extend(batch.rl_rows)
                 all_opd.extend(batch.opd_rows)
@@ -1456,6 +1554,13 @@ def run_train(cfg: CampaignConfig, *, bank_ref: str, policy: Any | None = None, 
                     all_v2.extend(batch.v2_rows)
                 reward_trace.extend(batch.rewards)
                 _serial_rewards.extend(float(x) for x in batch.rewards)
+                _serial_teacher_scoring_ms += float(batch.teacher_pair_scoring_ms)
+            if _serial_teacher_scoring_ms > 0 and dist_info.is_main:
+                print(
+                    f"[train] step {step}: teacher pair scoring "
+                    f"{_serial_teacher_scoring_ms:.0f} ms (plan v2 §5.2 aux cost)",
+                    flush=True,
+                )
             if spec.opd_as_advantage and all_v2:
                 # E1 §6.1 serial dump: raw (pre-centering) rows + episode
                 # rewards — replay-comparable with the distributed dump.

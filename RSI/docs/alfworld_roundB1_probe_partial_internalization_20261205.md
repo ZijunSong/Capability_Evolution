@@ -67,6 +67,24 @@ B1 这一轮只拆**一个候选职责**：外挂里的"完成闸门"（Completi
 
 **smoke 作业**：见提交记录（rsi-roundb1-probe-smoke-alfworld-27b-8gpu-20261205-r1）。
 
+### 迭代 2（2026-12-05 中午，smoke 在轨；§5.2 sampled_teacher_gap 训练侧实现落盘）
+
+smoke 2ohrm 在轨期间（监视器后台轮询），把计划 v2 §5.2 要求的 B/C 臂教师目标（`sampled_teacher_gap` 显式模式）实现在训练侧——这是 B1 三臂训练的公共关键路径，与探针结果无关、必须先就位。
+
+**先核 lp_ref 语义（计划 §5.2 明确要求的核对项，结论=无需新增字段）**：rollout 行为分数 `old_logprobs` 来自 `providers/tiny_hf.py` 采样路径第 432 行——**对原始 step logits 做全词表 log_softmax**，top_p 只影响采到哪个 token、不参与打分分布；教师打分 `teacher_force_logprobs`（同文件第 463 行）用**完全相同的约定**。两者都是"采样前原始 logits 全词表 log_softmax"，不存在 top-p/top-k 重整化分布 → `lp_ref` 直接读 `row.old_logprobs`，CISPO ratio 也照旧读行为字段。已在代码注释与测试文件头记录此核对结论。
+
+**实现落点**（§5.2 公式逐条对应）：
+- `opd/advantage.py`：新增 `sampled_teacher_gap_vector`（d_j = clip(lp_Tj − lp_ref, ±2) × 共同有效 mask）与 `cispo_sampled_teacher_gap_row_loss`（L_H(j) = −(1/D_global)·g_i·Σ_{共同有效 token} w_it·d_j·new_lp / |共同有效|——**分母用共同有效 token 数，与 legacy 配对项的"全部动作 token"分母不同**，这是 §5.2"Action 内只对共同有效 token 取均值"的逐字实现）。
+- `training/hf_reference.py`：后端新增 `auxiliary_mode`（`paired_differential`=legacy 默认 / `sampled_teacher_gap`）与 `train_arm`（A/B/C）；backward 的 aux 块按模式分流——**B 臂消费 plain（min 教师）侧、C 臂消费 guided（q 教师）侧**，两教师分数在同一门控集合上都已采集（collector 双前缀打分既有），B/C 共享同一共同 mask、同一 D_global；新增诊断 `q_gap_raw_mean`（lp_Tq − lp_Tmin 原始均值）与 `n_nonzero_q_gap_rows`（§5.2 要求日志化的 q 差值）。
+- `training/service.py`：`_resolve_round_plan` 解析 `auxiliary_mode` + `harness_plan.train_arm` + `harness_plan.teacher_base_bank`（可选，B2 式"min 教师=空 bank"覆写；B1 不设=min=学生自身残余视图）；校验链=模式无 plan 拒 / train_arm 在 legacy 模式下拒 / A 臂 aux_weight≠0 拒 / B、C 臂 aux_weight≤0 拒 / teacher_base_bank 在 legacy 模式下拒；**harness_plan + panel_workers≥2 拒**（并行 collector 无 harness_plan 接线，池模式会静默产出无配对无门控行）。run manifest 身份锁新增 auxiliary_mode/train_arm/teacher_plain_bank_digest 三字段。
+- collector：`teacher_plain_bank` 参数（仅影响配对渲染的 plain 侧）。
+- 漏斗补齐：`funnel_n_decisions`（全局 all-reduce 第 13 槽）、`funnel_n_common_valid_pairs`、`optimizer_updates_with_aux`（累计"合并 backward 真带 L_H 的真实 optimizer step 数"）；§5.2 漏斗链其余环节已有——n_trigger=`funnel_n_trigger`、n_teacher_inputs_differ=`funnel_n_views_differ`、n_nonzero_q_gap_pairs=`funnel_n_nonzero_trigger_pairs`（sampled 模式下 guided 侧即 q 教师，g≠p 即 q 差非零）、n_aux_rows_used=`rl_metrics.n_aux_rows`。
+- `config.py`：KNOWN_TRAINING_KEYS 注册 `auxiliary_mode`（军规②）。
+
+**A 臂形态说明**：三臂共用同一 actor 运行时（harness_plan.student_bank=残余 R），A 臂 = 同 plan + `aux_weight: 0.0`（outcome-only，aux 块天然跳过；collector 教师打分照跑，代价可接受）。B1 的 min 教师 = 残余 R（学生自身运行时视图），q 教师 = 残余 + overlay 提示，与计划 §5.2"min 与 min+q"一致。
+
+**回归测试**：新增 `tests/unit/test_sampled_teacher_gap.py` 18 用例（向量 clamp/mask、行损失逐字参考值、共同有效分母 vs legacy 分母的差异钉死、B/C/legacy 三侧消费钉死 via d_bank_abs_mean、q 差诊断、arm A outcome-only、构造校验、plan 校验全链）+ 相邻五套件 51 用例全绿。
+
 ### （后续迭代在此追加）
 
 ---

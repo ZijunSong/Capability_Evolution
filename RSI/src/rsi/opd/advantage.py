@@ -228,3 +228,86 @@ def cispo_paired_aux_row_loss(
     per_tok = -(w * d_bank.detach().float() * new * mask)
     row_mean = per_tok.sum() / mask.sum().clamp_min(1.0)
     return row_mean * float(capability_gate) / float(aux_decisions_global) * float(aux_weight)
+
+
+# ---------------------------------------------------------------------------
+# Plan v2 §5.2: the sampled_teacher_gap auxiliary mode (B1/B2 arms B and C).
+#
+# The legacy paired-differential term above scores d_bank = guided - plain
+# (teacher-vs-teacher).  The sampled mode instead scores each teacher j
+# against the ROLLOUT ACTOR's own frozen score logprob:
+#
+#   lp_ref_it  = stop_gradient(rollout_actor_score_logprob_it)   (= old_logprobs)
+#   d_j,it     = stop_gradient(clip(lp_Tj,it - lp_ref_it, -2, 2))
+#   L_H(j)     = -(1/D_global) * Σ_i [g_i * masked_mean_t(w_it * d_j,it * new_lp_it)]
+#
+# Arm B consumes lp_Tmin (the plain/min-teacher prefix score), arm C consumes
+# lp_Tq (the guided/q-teacher overlay prefix score); BOTH teacher scores are
+# collected on the same gated decision set so B and C share one common token
+# mask, one D_global, and the lp_Tq - lp_Tmin diagnostic.  `lp_ref` semantics
+# were verified 2026-12-05: behavior logprobs (providers/tiny_hf.py sample
+# path) are full-vocab log_softmax over the RAW step logits — the SAME
+# convention as teacher_force_logprobs — so no separate actor-scoring field
+# is needed (plan v2 §5.2 line-139 check resolved: no top-p/top-k renormalized
+# distribution involved).
+# ---------------------------------------------------------------------------
+
+def sampled_teacher_gap_vector(
+    teacher_lp: torch.Tensor,
+    ref_lp: torch.Tensor,
+    pair_mask: torch.Tensor,
+    *,
+    gap_clip: float = DEFAULT_GAP_CLIP,
+) -> torch.Tensor:
+    """Per-token clamped teacher-vs-actor gap, invalid slots forced to 0.
+
+    All inputs 1-D ``[T]``.  ``pair_mask`` is the common valid mask (a slot
+    missing EITHER teacher score never enters the gap — plan v2 §5.2 common
+    valid-pair contract)."""
+    d = (teacher_lp.float() - ref_lp.float()) * pair_mask.float()
+    return d.clamp(-float(gap_clip), float(gap_clip))
+
+
+def cispo_sampled_teacher_gap_row_loss(
+    new_lp: torch.Tensor,
+    old_lp: torch.Tensor,
+    d_j: torch.Tensor,
+    action_mask: torch.Tensor,
+    pair_mask: torch.Tensor,
+    *,
+    aux_decisions_global: float,
+    aux_weight: float = 1.0,
+    clip_low: float = 0.8,
+    clip_high: float = 1.2,
+    capability_gate: float = 1.0,
+) -> torch.Tensor:
+    """One decision's L_H(j) contribution in the sampled_teacher_gap mode.
+
+    Spec-exact (plan v2 §5.2): the mean runs over the COMMON VALID tokens only
+    (``mask ∧ pair_mask``), NOT over all action tokens like the legacy
+    ``cispo_paired_aux_row_loss`` — a partially-invalid pair keeps its
+    surviving tokens at full weight instead of being diluted by dead slots.
+
+    ``d_j`` [T] is the clamped teacher-vs-actor gap (stop-grad); ``new_lp``
+    [T] carries the gradient; ``capability_gate`` g_i multiplies the row
+    NUMERATOR only (|D_H| denominator is computed BEFORE the gate, same
+    semantics as the legacy paired term).  ``aux_decisions_global`` is the
+    GLOBAL all-reduced |D_H| (<=0 is a caller bug — gate before backward).
+    """
+    if aux_decisions_global <= 0:
+        raise ProtocolViolation(
+            "cispo_sampled_teacher_gap_row_loss called with aux_decisions_global<=0 — "
+            "gate aux-ineligible batches before backward (plan v2 §5.2)"
+        )
+    if float(capability_gate) not in (0.0, 1.0):
+        raise ProtocolViolation(
+            f"capability_gate must be 0.0 or 1.0 (prefix gate g_i), got {capability_gate!r}"
+        )
+    new = new_lp.float()
+    old = old_lp.detach().float()
+    m = action_mask.float() * pair_mask.float()  # common valid tokens ONLY
+    log_ratio = new - old
+    w = log_ratio.clamp(-20.0, 20.0).exp().clamp(float(clip_low), float(clip_high)).detach()
+    per_tok = -(w * d_j.detach().float() * new * m)
+    row_mean = per_tok.sum() / m.sum().clamp_min(1.0)
+    return row_mean * float(capability_gate) / float(aux_decisions_global) * float(aux_weight)

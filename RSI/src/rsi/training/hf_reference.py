@@ -27,8 +27,10 @@ from rsi.opd.advantage import (
     build_advantage,
     cispo_adv_loss,
     cispo_paired_aux_row_loss,
+    cispo_sampled_teacher_gap_row_loss,
     extreme_log_ratio_fraction,
     paired_d_bank_vector,
+    sampled_teacher_gap_vector,
 )
 from rsi.opd.losses import (
     DEFAULT_CLIP_HIGH,
@@ -92,6 +94,16 @@ class HFReferenceBackend:
     # WebShop missing-key class: a gated run must never silently fall back to
     # ungated behavior).
     aux_capability_gated: bool = False
+    # Plan v2 §5.2 auxiliary mode: "paired_differential" (legacy, d_bank =
+    # guided - plain) or "sampled_teacher_gap" (d_j = clip(lp_Tj - lp_ref)):
+    # arm B consumes the plain/min-teacher score, arm C the guided/q-teacher
+    # score; lp_ref = row.old_logprobs (raw full-vocab logits log_softmax,
+    # same convention as the teacher scorer — verified 2026-12-05).
+    auxiliary_mode: str = "paired_differential"
+    # plan v2 §5.2 train arm routing — only meaningful (and only allowed) under
+    # auxiliary_mode="sampled_teacher_gap": "A" = outcome-only (aux_weight 0),
+    # "B" = min-teacher gap, "C" = q-teacher gap.
+    train_arm: str = ""
     device: str = "cpu"
     # PR-09 (guide §8.4): the ORIGINAL policy/tokenizer identity.  export_policy()
     # previously constructed HFPolicy(self.model) without a tokenizer, which
@@ -104,6 +116,29 @@ class HFReferenceBackend:
     grad_sync_hook: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.auxiliary_mode not in ("paired_differential", "sampled_teacher_gap"):
+            raise ProtocolViolation(
+                f"unknown auxiliary_mode {self.auxiliary_mode!r} (expected "
+                "'paired_differential' or 'sampled_teacher_gap' — plan v2 §5.2)"
+            )
+        if self.auxiliary_mode == "sampled_teacher_gap":
+            if self.train_arm not in ("A", "B", "C"):
+                raise ProtocolViolation(
+                    f"auxiliary_mode=sampled_teacher_gap requires train_arm 'A'|'B'|'C' "
+                    f"(A = outcome-only, B = min-teacher gap, C = q-teacher gap), "
+                    f"got {self.train_arm!r}"
+                )
+            if self.train_arm == "A" and self.aux_weight != 0.0:
+                raise ProtocolViolation(
+                    "train_arm='A' is outcome-only (plan v2 §5.2): aux_weight must be "
+                    "0.0, got {self.aux_weight!r}"
+                )
+        elif self.train_arm:
+            raise ProtocolViolation(
+                f"train_arm={self.train_arm!r} is only meaningful under "
+                "auxiliary_mode=sampled_teacher_gap — refusing a silently "
+                "miscombined config (plan v2 §5.2)"
+            )
         from rsi.providers.tiny_hf import tune_torch_threads
 
         tune_torch_threads()
@@ -231,6 +266,11 @@ class HFReferenceBackend:
         d_bank_abs_sum = 0.0
         d_bank_n = 0
         d_base_abs_sum = 0.0
+        # plan v2 §5.2 sampled-mode diagnostics: lp_Tq - lp_Tmin on the common
+        # valid slots (raw + nonzero-row count) — logged for BOTH arms.
+        q_gap_raw_sum = 0.0
+        q_gap_n = 0
+        q_gap_nonzero_rows = 0
         for row in rows:
             row.validate()
             new_lp = self._token_logprobs(row.prompt_token_ids, row.action_token_ids)
@@ -310,17 +350,38 @@ class HFReferenceBackend:
                     device=self.device,
                 )
                 d_bank = paired_d_bank_vector(guided, plain, pm, gap_clip=self.gap_clip)
-                loss_aux = cispo_paired_aux_row_loss(
-                    new_lp,
-                    old_lp,
-                    d_bank,
-                    mask,
-                    aux_decisions_global=aux_D,
-                    aux_weight=self.aux_weight,
-                    clip_low=self.clip_low,
-                    clip_high=self.clip_high,
-                    capability_gate=_cap_gate,
-                )
+                if self.auxiliary_mode == "sampled_teacher_gap":
+                    # plan v2 §5.2: arm B consumes the MIN (plain) teacher
+                    # score, arm C the Q (guided) teacher score — each against
+                    # the rollout actor's own frozen score logprob (lp_ref =
+                    # old_lp, verified same scoring convention).  d_bank here is
+                    # the generic per-token gap vector slot.
+                    _teacher_j = plain if self.train_arm == "B" else guided
+                    d_bank = sampled_teacher_gap_vector(_teacher_j, old_lp, pm, gap_clip=self.gap_clip)
+                    loss_aux = cispo_sampled_teacher_gap_row_loss(
+                        new_lp,
+                        old_lp,
+                        d_bank,
+                        mask,
+                        pm,
+                        aux_decisions_global=aux_D,
+                        aux_weight=self.aux_weight,
+                        clip_low=self.clip_low,
+                        clip_high=self.clip_high,
+                        capability_gate=_cap_gate,
+                    )
+                else:
+                    loss_aux = cispo_paired_aux_row_loss(
+                        new_lp,
+                        old_lp,
+                        d_bank,
+                        mask,
+                        aux_decisions_global=aux_D,
+                        aux_weight=self.aux_weight,
+                        clip_low=self.clip_low,
+                        clip_high=self.clip_high,
+                        capability_gate=_cap_gate,
+                    )
             elif (
                 self.aux_weight > 0.0
                 and aux_D > 0.0
@@ -357,6 +418,12 @@ class HFReferenceBackend:
                         if self.aux_capability_gated:
                             db_trig_abs_sum += float(d_bank[pm_bool].abs().mean().item())
                             db_trig_n += 1
+                        if self.auxiliary_mode == "sampled_teacher_gap":
+                            _qgap = guided[pm_bool] - plain[pm_bool]
+                            q_gap_raw_sum += float(_qgap.mean().item())
+                            q_gap_n += 1
+                            if bool((_qgap.abs() > 1e-8).any().item()):
+                                q_gap_nonzero_rows += 1
             with torch.no_grad():
                 vals = learning_adv[0]
                 pos_adv += float(vals[vals > 0].sum().item())
@@ -433,6 +500,10 @@ class HFReferenceBackend:
             "d_bank_abs_mean": (d_bank_abs_sum / d_bank_n) if d_bank_n else 0.0,
             "d_bank_abs_mean_trigger": (db_trig_abs_sum / db_trig_n) if db_trig_n else 0.0,
             "d_base_abs_mean": (d_base_abs_sum / d_bank_n) if d_bank_n else 0.0,
+            # plan v2 §5.2 sampled-mode additions
+            "aux_uses_min_teacher": (float(self.train_arm == "B") if self.auxiliary_mode == "sampled_teacher_gap" else 0.0),
+            "q_gap_raw_mean": (q_gap_raw_sum / q_gap_n) if q_gap_n else 0.0,
+            "n_nonzero_q_gap_rows": float(q_gap_nonzero_rows),
         }
 
     def backward_opd(

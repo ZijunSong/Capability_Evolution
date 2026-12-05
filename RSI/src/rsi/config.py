@@ -155,6 +155,10 @@ KNOWN_TRAINING_KEYS = frozenset(
         # capability-gated harness plan; all consumed in training/service.py
         "batch_start", "episode_schedule", "init_adapter", "cli_bank",
         "harness_plan", "aux_capability_gated",
+        # plan v2 §5.2 sampled_teacher_gap (consumed in training/service.py +
+        # training/hf_reference.py; harness_plan.train_arm / teacher_base_bank
+        # live inside the harness_plan mapping)
+        "auxiliary_mode",
     }
 )
 

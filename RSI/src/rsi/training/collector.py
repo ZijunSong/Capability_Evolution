@@ -36,6 +36,10 @@ class RolloutBatch:
     wall_ms: float = 0.0
     alignment_records: tuple[DecisionAlignmentRecord, ...] = ()
     v2_rows: tuple[PolicyGradientRowV2, ...] = ()
+    # plan v2 §5.2: total wall time spent teacher-force scoring the sampled
+    # action tokens under BOTH prefixes (the aux computation cost, recorded
+    # separately from the actor rollout cost).
+    teacher_pair_scoring_ms: float = 0.0
 
     @property
     def n_episodes(self) -> int:
@@ -163,6 +167,7 @@ def collect_rollouts(
     capability_id: str = "",
     teacher_mode: str = "frozen_residual_disable",
     round_start_snapshot: Any = None,
+    teacher_plain_bank: LoadedBank | None = None,
 ) -> RolloutBatch:
     """Run Student rollouts (H0), score outcomes, build RL rows, align OPD.
 
@@ -185,6 +190,10 @@ def collect_rollouts(
     - ``capability_id`` — recorded on every v2 row together with the g_i
       prefix-gate verdict (``capability_applies``) so the aux eligibility can
       be checked at consumption time.
+    - ``teacher_plain_bank`` — plan v2 §5.2 B2-style override: the MIN
+      teacher (x_0) prefix renders from this bank instead of the student's
+      rollout bank.  None (default, B1) keeps the §5.1 routing
+      (plain == student_bank).  Only consumed by the aux pair rendering.
     """
     from rsi.opd.teacher import TeacherForkRunner
 
@@ -198,6 +207,7 @@ def collect_rollouts(
     v2_rows: list[PolicyGradientRowV2] = []
     alignment_records: list[DecisionAlignmentRecord] = []
     cost = CostRecord()
+    _pair_scoring_ms = 0.0  # plan v2 §5.2 aux compute cost (both prefixes)
     t0 = time.perf_counter()
     _spawn_cfg_path = spawn_cfg_path
     _bank_ref_for_child = bank_ref_for_child
@@ -332,7 +342,7 @@ def collect_rollouts(
                         events=trace.events,
                         task=task,
                         tool_catalog=env.tool_catalog(),
-                        plain_bank=student_bank,
+                        plain_bank=student_bank if teacher_plain_bank is None else teacher_plain_bank,
                         guided_bank=guided_bank,
                         context_policy=context_policy,
                         encode_fn=teacher_policy.encode,
@@ -347,6 +357,7 @@ def collect_rollouts(
                         teacher_snapshot_digest=_snapshot_digest,
                     )
                     _scored.append((decision, prefixes, score))
+                    _pair_scoring_ms += score.latency_ms
             finally:
                 if _round_scope_entered:
                     _round_scope.__exit__(None, None, None)
@@ -461,4 +472,5 @@ def collect_rollouts(
         cost=cost,
         wall_ms=wall_ms,
         alignment_records=tuple(alignment_records),
+        teacher_pair_scoring_ms=_pair_scoring_ms,
     )
