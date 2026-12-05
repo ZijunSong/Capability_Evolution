@@ -135,7 +135,17 @@ if _rc != 0 or _n < MIN_GPUS or not _tv.startswith("2.10"):
 from transformers.models import qwen3_5  # noqa: F401
 pip("flash-linear-attention==0.6.0", limit=600)
 pip("triton==3.8.0", limit=600)
-pip("--no-deps", "tilelang", limit=300)
+# 12-05 smoke attempt-1 postmortem (z01pj): unpinned tilelang now resolves to
+# 0.1.16 (mirror gained it after 11-27 — then it did not exist) whose bundled
+# tvm needs tvm_ffi, and the cloned "--no-deps" skipped the dependency ->
+# ModuleNotFoundError.  Fix per the 11-28 proven 9B chain: PIN tilelang==0.1.15
+# (9B HV=32 verified) and let pip install its real deps — 0.1.15 requires
+# apache-tvm-ffi<0.1.13 (verified present on the mirror, 0.1.12 wheel).  Its
+# torch dep is satisfied by the installed 2.10.0 so no torch churn.  Explicit
+# rc gate per the 5gpao lesson (ignored rc = silent drift).
+_rc_tl = pip("tilelang==0.1.15", limit=900)
+if _rc_tl != 0:
+    sys.exit(f"[FATAL] tilelang==0.1.15 install failed rc={_rc_tl}")
 pip("cuda-bindings~=13.3", limit=600)
 pip("accelerate", limit=300)
 _vfla = subprocess.run([sys.executable, "-c",

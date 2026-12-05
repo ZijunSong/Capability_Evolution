@@ -20,12 +20,12 @@ cml custom_train submit \
   --job_name "${JOB_NAME}" \
   --description "场景标签: MemQA-General-V5。项目: RSI round B1 ALFWorld 9B。目的: B1回合探针(plan v2 §4.2/§9.4预登记)——9B M_0纯基座上第一代CompletionGate的finish_clear_pending职责完整回合配对值, 三臂min/R/E, 冻结decision_dev×seeds 42/123, 官方scorer, 主读数E−R≥+2.0pp且双seed同向→排B1三臂内化训练, RED→不排训。预估: smoke 50min / formal 5h。产出: runs/round_b1_probe_alfworld9b_20261205/eval与probe/paired_probe_report.json。停止: preflight或任一臂非零rc即FATAL; 报告落盘后收车。" \
   --access_type PRIVATE --tag MemQA-General-V5 \
-  --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
+  --image_url micr.cloud.mioffice.cn/cloudml-preset/vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1 \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":1,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --env ROUND_B1PROBE_SMOKE="${SMOKE}" \
-  --retry_config '{"enableRetry":true,"maxRetryTimes":2,"policySets":["JobFailed"]}' \
+  --retry_config '{"enableRetry":true,"maxRetryTimes":5,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \
   --alert_config '{"enableAlert":true,"alertItems":[{"alertConditions":["FAILED"],"alertLevel":"P2","alertReceivers":{"persons":["songzijun"]}}]}' \
   --image_command "$(cat "${ENTRY}")"

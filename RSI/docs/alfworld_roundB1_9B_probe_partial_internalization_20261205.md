@@ -70,3 +70,14 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
   - eval 文件是"独占创建"语义，重跑同身份会拒绝——入口已用幂等跳过消化平台重试。
 - **发车前最后一查抓到一个真 bug**：拿真实历史 eval JSON（eval_1ep_threearm_27b_harnessopd）核对了 run_eval 的落盘命名，实际是 `eval_{split}_{harness}_{bank摘要8}_{seed}_{policy16}.json`，其中 harness 段只会是字面量 `minimal`/`bank`，不会出现臂标签 R/E。入口的幂等跳过 glob 原本用臂标签拼路径，R/E 两臂永远匹配不上——首次运行无害，但平台重试时会绕过跳过、撞上独占创建直接 FATAL。已改为按真实 harness 段 + bank 摘要8 匹配（R/E 两臂靠摘要8 区分：60495c0c / a8107d83）。同时核对确认分析器假设的全部字段名（harness/bank_digest/policy_digest/config_digest/per_task 的 success/terminated_reason/n_decisions）与真实产物逐字一致。
 - **平台坑再现：description≤500 字**。首次烟测提交被平台拒收（"描述信息不能超过 500 字符"，实测首版 601 字）。这坑在 A4 线就踩过，这次写提交脚本时又超了。已压缩到 381 字重提，六要素（场景标签/项目/目的/预估/产出/停止）全保留。**军规强化：提交脚本的 description 写完必须当场 `python3 len()` 计数，≤450 才提交**（留余量）。
+
+### 迭代 2（2026-12-05 午后，烟测 attempt-1 死亡尸检 → r2 重提）
+
+**现象**：烟测 t-20261205120604-z01pj attempt-1 起跑约 25 分钟后 FATAL：`[FATAL] cuda.bindings/tilelang import probe failed`，底层是 `ModuleNotFoundError: No module named 'tvm_ffi'`（tilelang 0.1.16 的 bundled tvm 在 `__init__` 第 26 行 `from tvm_ffi import ...`）。平台自动重试 attempt-2 也确定性复死于同因（依赖预装失败发生在任何产物落盘之前，幂等跳无从谈起），整任务终态 failed 已删。烧掉约 50 分钟 × 8 卡。
+
+**根因（三层叠加，逐层取证）**：
+1. **镜像错配（根本层）**：入口的依赖链逐字克隆自 11-26/11-27 三条真跑绿的 9B ALFWorld eval entry，但那些 entry 提交在 **preset 镜像 `vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1`** 上；我的提交脚本却用了自定义镜像 `songzijun-cto:3050749`（抄的是近期 WebShop round 线提交的写法——WebShop 链不需要 tilelang，所以从没暴露）。克隆代码 ≠ 克隆环境。
+2. **镜像漂移（未 pin = 每次重装都在漂移的实锤）**：`pip --no-deps tilelang` 取镜像最新版。11-27 当时小米镜像**没有** 0.1.16（装了会静默失败但 rc 被忽略，反而无害）；12-05 镜像已有 0.1.16，装上后其 bundled tvm 需要 `tvm_ffi`，`--no-deps` 跳过依赖 → import 必死。
+3. **依赖闭包认知修正**：考古进一步发现 0.1.15 的 bundled tvm **也** import tvm_ffi（本地解包 METADATA+wheel 实证），且其 `libtilelang.so` 还要 `libz3.so.4.15`。11-27 能绿是因为 preset vllm 镜像自带这套底座（11-28 legh5 上 0.1.15 的 JIT 实跑过 = libz3 在该镜像存在）。
+
+**修复（r2，双保险）**：① 提交镜像换回 9B ALFWorld eval 全家族实证的 preset `vllm:0.29.0-cu13.0.2-py3.12-ubuntu24.04-0.1`（拓扑其余项与实证 entry 对齐：队列 2334/优先级 5/同节点，retry 提到 5 对齐实证值）；② 入口 tilelang 钉 `==0.1.15` 并**去掉 --no-deps**（连带装 apache-tvm-ffi<0.1.13，已实证镜像上有 0.1.12 wheel；其 torch 依赖被已装的 2.10.0 满足不会动 torch），安装 rc 显式 FATAL 不再忽略。**军规沉淀：克隆 dep 链必须连同 image_url 一起克隆；换镜像 = 未验证环境，tilelang/fla 这类深底座组件必须重过烟测**。
