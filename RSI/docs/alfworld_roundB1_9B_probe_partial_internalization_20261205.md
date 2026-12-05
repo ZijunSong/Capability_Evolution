@@ -69,3 +69,4 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
   - 移植 bank 若在 9B 上惰性，按预登记走回退（9B 原生拆分编译）而不是挪门槛；
   - eval 文件是"独占创建"语义，重跑同身份会拒绝——入口已用幂等跳过消化平台重试。
 - **发车前最后一查抓到一个真 bug**：拿真实历史 eval JSON（eval_1ep_threearm_27b_harnessopd）核对了 run_eval 的落盘命名，实际是 `eval_{split}_{harness}_{bank摘要8}_{seed}_{policy16}.json`，其中 harness 段只会是字面量 `minimal`/`bank`，不会出现臂标签 R/E。入口的幂等跳过 glob 原本用臂标签拼路径，R/E 两臂永远匹配不上——首次运行无害，但平台重试时会绕过跳过、撞上独占创建直接 FATAL。已改为按真实 harness 段 + bank 摘要8 匹配（R/E 两臂靠摘要8 区分：60495c0c / a8107d83）。同时核对确认分析器假设的全部字段名（harness/bank_digest/policy_digest/config_digest/per_task 的 success/terminated_reason/n_decisions）与真实产物逐字一致。
+- **平台坑再现：description≤500 字**。首次烟测提交被平台拒收（"描述信息不能超过 500 字符"，实测首版 601 字）。这坑在 A4 线就踩过，这次写提交脚本时又超了。已压缩到 381 字重提，六要素（场景标签/项目/目的/预估/产出/停止）全保留。**军规强化：提交脚本的 description 写完必须当场 `python3 len()` 计数，≤450 才提交**（留余量）。
