@@ -92,6 +92,7 @@ v2 计划把这两件事合并升格成正式的 **B0 回合探针**：先用完
 - 写 P2 配对驱动、P1 分叉工具、入口与提交脚本；本地验证链：22/22 单测（bank 15 + fork 7）、P2 合成数据端到端（注入真值 +50pp→GREEN 判定正确；覆盖洞→exit 2 fail-closed）、入口 bash -n、面板生成双模式模拟（smoke 12/fork 12，formal 96/fork 24）。
 - 关键机制核对（读源码确认，非假设）：veto 分支的 decision 无 executed_action_text、sampled ids 即提案原文；veto 反馈事件落在提案决策的 public_event_end 之后（下一决策前缀可见）；无效动作也带 action 事件与 executed_text（对齐 1:1）；encode_action↛parse_action 可回环。
 - 提交 smoke（12 题 × 2 seeds × 3 臂 + fork 试车）至队列 2334。
+- 口径修正（提交前自查）：fork A 的 finish 提交改为**解析出的提案原件逐字提交**（预登记写明"提交 finish"），不再新建 `Finish(answer=None)`；fork B 改为纯重放取 final_artifact（轨迹怎么结束就怎么收尾，不额外发明一步 Finish）。两者对 webshop 官方评分等价，但逐字口径与预登记一致。
 
 （后续迭代随运行推进追加。）
 

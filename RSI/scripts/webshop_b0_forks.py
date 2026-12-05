@@ -156,10 +156,13 @@ def _replay(adapter, events_ref: list[dict], executed_texts: list[str], problems
     return {"ok": True, "n_actions": len(executed_texts), "n_verified": checked, "n_unverified_tail": n_tail}
 
 
-def _score(bundle, provider, task_id: str, adapter) -> dict:
-    from rsi.contracts.action import Finish
-
-    adapter.step(Finish(answer=None))  # official finish path → done
+def _score(bundle, provider, task_id: str, adapter, submit_finish=None) -> dict:
+    """Score the adapter's final artifact.  ``submit_finish`` (fork A): the
+    VERBATIM parsed proposal is stepped first — the outcome the veto prevented.
+    fork B passes None: the replay already ended the way the recorded episode
+    ended, so the artifact is taken as-is (no extra Finish is invented)."""
+    if submit_finish is not None:
+        adapter.step(submit_finish)
     artifact = adapter.final_artifact()
     record = bundle.scorer_factory().evaluate(artifact, provider.private_ref(task_id))
     det = record.details or {}
@@ -173,11 +176,12 @@ def _score(bundle, provider, task_id: str, adapter) -> dict:
 
 
 def _fork_outcome(bundle, provider, task, adapter, events_ref, executed_texts, problems,
-                  fork_label) -> dict:
-    rep = _replay(adapter, events_ref, executed_texts, problems, fork_label)
+                  fork_label, *, submit_finish=None) -> dict:
+    rep = _replay(adapter, events_ref, executed_texts, problems, fork_label,
+                  tail_unverified_ok=submit_finish is None)
     if not rep["ok"]:
         return {"replay": rep, "scored": False, "scorer": None}
-    score = _score(bundle, provider, task.task_id, adapter)
+    score = _score(bundle, provider, task.task_id, adapter, submit_finish=submit_finish)
     return {"replay": rep, "scored": True, "scorer": score}
 
 
@@ -336,12 +340,20 @@ def main() -> int:
         if summary_row is None:
             problems.append(f"fork {tid}#{d}: no collector summary row for truth cross-check")
 
-        # fork A: prefix replay + verbatim Finish
+        # fork A: prefix replay + the VERBATIM parsed proposal (the outcome
+        # the veto prevented)
+        from rsi.contracts.action import Finish, parse_action
+
+        proposal_action = parse_action(c["proposal_text"])
+        assert isinstance(proposal_action, Finish), (
+            f"fork {tid}#{d}: proposal no longer parses to Finish: {type(proposal_action).__name__}"
+        )
         adapter_a = bundle.adapter_factory()
         try:
             adapter_a.reset(task, c["seed"])
             a_out = _fork_outcome(bundle, provider, task, adapter_a, events_ref,
-                                  prefix_texts, problems, f"forkA {tid}#{d}")
+                                  prefix_texts, problems, f"forkA {tid}#{d}",
+                                  submit_finish=proposal_action)
         finally:
             adapter_a.close()
         row["fork_A"] = a_out
