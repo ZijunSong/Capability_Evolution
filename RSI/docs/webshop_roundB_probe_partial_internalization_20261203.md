@@ -360,4 +360,25 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - 预登记决策分支：GREEN → 27B B1 训练排期决策（与 9B v3 RED 后的 W2 转向并列汇报用户）；RED → 27B W1 内化如实判死，27B 线以 census truth + 散文发现 + 探针判读记录性收口。无论结果，denominator/帧普查/bad_reason_breakdown/flip 明细/drift 全落盘。
 - **烟测 r1 失败与修复（t-20261204220250-xpesl，190s failed）**：pod 日志定位——池普查块 `from transformers import AutoTokenizer`（块内第 19 行）在 dep preflight（pip 装 transformers）**之前**执行，且 tokenizer 依赖的模型预拷贝也在其后 → ModuleNotFoundError。9B v3 入口没有池普查段（其池直接复用 v2 采集产物带 sha256 门），故该顺序缺陷只在 27B 克隆时引入。**修复：池普查整块移到 dep preflight + model pre-copy 之后**（依赖 transformers + 本地 tokenizer，顺序即其依赖序）；本地用真实 census 分片（partial，36207 候选 / 312 finish 提议 / 1804 行）复跑该块 rc=0 验证逻辑不变。修复后烟测重发 r2（tag 后缀），绿后才发 formal。**军规⑭：克隆入口新增的 python 段若引第三方库/本地大文件，其位置必须在对应依赖准备段之后——按依赖序排段，不按叙事序。**
 
+### 迭代 25-27B（2026-12-05 中午，烟测 r2 全绿收读 + census 2181 完备确认 + formal 探针发车）
+
+- **烟测 r2（t-20261204234538-rviyf）succeed（23:45→01:20，1h35m），判读全绿**。依赖顺序修复生效：池普查块正常执行落盘 `pool_census.json`（partial 池 40,164 候选 / 346 finish 提议 / 8,673 unparseable / census 快照 2,034 行）；`transplant_provenance.json` 落盘（overlay/residual manifest sha256 + rationale：27B champion 无 W1 组件、9B 编译 bank 移植）。探针 2/2/1 仅验栈：帧选择落位（2/175 trigger，plain_finish frame: 175 of 35,440 trigger-pool states；2/4724 controls），`probe_report.json` schema 完整，drift 账本从进程内报告真实读出（plain_rebuild_drift 0/4）。**栈侧新观察（不作判读）**：27B 控制态 g00554 plain 侧输出思考散文（无 JSON），guided 侧在 overlay 提示下输出可解析 click——散文病在探针采样侧同样可见，与迭代 21 census 发现互证；27B finish 帧密度显著低于 9B（175/35,440 vs 9B 939/11,362），符合 census truth（finish_ended 仅 17.5%）。
+- **census（t-soylr）完备确认**：8 分片 summary 行 273×5+272×3=**2181/2181 齐**，`SCOUT COMPLETE`；27B 硬集 v2 落盘（schema `webshop_probe_v2_hardset_v2`，hard=381，stats：episodes 2181 / purchased_truth 1034（47.4%）/ finish_ended 381（17.5%）/ other_unpurchased 766（35.1%）/ artifact_truth_missing 0 / avg_decisions 20.01）。formal 门两个前提（2181 完备 + 硬集 v2）全部满足。
+- **formal 发车**：**t-20261205112703-xydgk**（rsi-roundb-probev3-webshop27b-8gpu-20261204-r1，ROUND_PROBEV3_MODE=formal，pool_mode=full，32/16/8，min-tasks 8，queue 2334 / priority 5 / retry 2）。输出根隔离 `runs/round_20261203_webshop27b/probe_v3/`（与 smoke 目录分离）。预估 ~1.5h。判读块逐字沿用 9B v3：四元计数 + selection_hint_ok + denominator_note + bad_reason_breakdown + flip 明细 + drift。
+- **预登记决策分支（重申，运行后不改）**：GREEN（bad_to_good ≥ good_to_bad+2）→ 27B B1 部分内化训练排期决策（与用户拍板）；RED → 27B W1 内化如实判死，27B 线以 census truth + 散文发现 + 探针判读记录性收口。
+
+### 迭代 26-27B（2026-12-05 下午，GREEN 分支准备：27B B1 训练栈落地（入口+submit+配方预登记），probe formal 在途并行完成）
+
+- **目的**：与 probe formal（xydgk 在途）并行，把 GREEN 分支的排期前置时间压到零——探针一绿、用户一拍板，直接发训练烟测。与迭代 21 的"GREEN 分支准备（410c86c，9B ROUND_TRAIN_SMOKE）"同方法论。
+- **配方预登记（先于任何训练运行落盘；这是 27B B1 训练配方的首次预登记）**：
+  1. **拓扑**：2 节点 × 8 卡 = 16 rank（27B 16 卡 formal 先例：t3am 1ep / ALFWorld threearm / ALFWorld round train 同形），torchrun --nnodes=2 + 2 节点 barrier + NODE_RANK/MASTER_ADDR 平台环境变量。
+  2. **episodes_per_rank_per_step 2→1**：16 rank × 1 = 16 局/步，与冻结 42 批调度（16 槽/批）对齐，同 ALFWorld 27B formal（"episodes_per_rank=1, 16 eps/batch 与 9B 同批量"）。源配置从 9B 克隆带的是 2（8 卡形态），27B 下不改正会导致 32 局/步与调度错位。
+  3. **learning_rate 1e-5→5e-6**：WebShop × 27B 域×尺度先例 = t3am 1ep formal（configs/adv_pilot_20261122/webshop_27b_t3am_1ep_onlyrl.yaml lr 5.0e-06）。对照：9B B1 用 9B 先例 1e-5、ALFWorld 27B B1 用 ALFWorld 27B 先例 2e-6——规则统一为"B1 lr=本域×尺度已验证 RL formal lr"。源配置克隆带的是 9B 的 1e-5（探针不消费训练键所以烟测/formal 探针均未暴露）。
+  4. 其余逐字同 9B B1 配方：21 步（42 批调度 0..20 段）、seed 17、pair-seed-17、aux_weight 0.01、aux_capability_gated、outcome official、CISPO、checkpoint_every 5、无 init_adapter（空快照=冻结基座教师）、harness_plan=移植 residual+overlay 双 bank、student rollout 挂 residual、capability finish_clear_pending。
+- **源配置遗留问题登记**：`configs/round_20261202/webshop_27b_roundB1.yaml` 的 lr/eprps 两键仍是 9B 值（克隆时探针用不到训练键，未置换）。**修复策略=双保险**：入口运行时 fixup 无条件覆写为 27B 值并断言（belt），probe formal 完车后再把源配置改成 27B 值（braces，改前必须等 xydgk 完车——它现在是探针的活配置）。已写进迭代 27 待办。
+- **落地物**：`scripts/entry_round_train_webshop27B_16gpu_20261205_r1.sh`（9B WebShop B1 入口接线 + ALFWorld 27B round train 多节点脚手架嫁接：node0 独占 pytest/prepare-launch、双节点各自 model 预拷贝与 /tmp 配置拷贝、2 节点 barrier、torchrun 2x8、node0 独占 train-health 漏斗断言、ROUND_TRAIN_SMOKE 单模式词=军规⑧）；`scripts/submit_round_train_webshop27B_16gpu_20261205_r1.sh`（nodeNumber 2 拓扑、queue 2334/priority 5/**retry 5**——27B 多节点先例 t3am formal 用 5，qk2il 2/2 烧尽教训（军规⑰）；RSI_TRAIN_RESUME=1+train_valid 幂等使重试=续跑）。bash -n ×2 绿。
+- **本地 CPU 干跑全绿**：prepare-launch（scratch 目录，不碰真 launch 目录——身份不可变）→ fixup+断言链（两条 recipe override 按预期触发：lr 1e-05→5e-06、eprps 2→1，其余断言全绿，bank digest 与预登记一致 eba4106e/e5caf6bb）；smoke 改写分支干跑绿（cid→_smoke、batches=2、产物目录隔离）。
+- **军规（新）⑱：克隆配置当探针/训练双用途时，训练键必须在训练入口 fixup 处显式覆写+断言，不信任克隆值**——本次 lr/eprps 两个 9B 残留值若不在入口兜住，multinode 下会以 32 局/步撞碎调度合同（或 lr 2 倍于域先例）。克隆≠配置正确，入口断言≠可以放克隆值溜过去。
+- **发车门**：probe formal（xydgk）判读 GREEN + 用户拍板排期 → ROUND_TRAIN_SMOKE=1 烟测 → 绿 → formal。RED → 本栈封存（不删，27B 线收口记录引用）。
+
 （后续迭代按时间追加）
