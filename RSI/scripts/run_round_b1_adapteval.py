@@ -312,6 +312,27 @@ def main() -> int:
         ident[a]["eval_policy_id"] = wid
     print("[adapteval] eval worker identities: " + " ".join(
         f"{a}=…{ident[a]['eval_policy_id'][:8]}" for a in arms_needed), flush=True)
+
+    # ---- freshness pre-flight (§7.5 assert_fresh_eval_dir made fail-fast) ----
+    # The service's exclusive-create check fires at the WRITE step — after a
+    # full cell has already run.  A stale namespace from a previous attempt
+    # must abort BEFORE any episode (onp8e retry burned 2h behind this).
+    from pathlib import Path as _P
+    _runs_root = cfg.resolve_path(str(cfg.section("execution").get("runs_root", "runs")))
+    _eval_dir = _P(str(_runs_root)) / cfg.campaign_id / "eval"
+    _stale = []
+    for _s in seeds:
+        for _c in cells:
+            _sp = CELLS[_c]
+            _tag = (f"{panel}_bank_{bank_ids[_sp['bank']][:8]}_{_s}"
+                    f"_{ident[_sp['arm']]['eval_policy_id'][:16]}")
+            if (_eval_dir / f"eval_{_tag}.json").exists():
+                _stale.append(str(_eval_dir / f"eval_{_tag}.json"))
+    if _stale:
+        print("FATAL: stale eval outputs from a previous attempt — assert_fresh_eval_dir "
+              "would fire after the cells ran.  Archive the namespace first:",
+              *_stale, sep="\n  ", file=sys.stderr)
+        return 2
     bank_ids = {}
     for bk in sorted({CELLS[c]["bank"] for c in cells}):
         from rsi.evaluation.service import resolve_bank
@@ -492,7 +513,9 @@ def main() -> int:
     (out / "adapteval_report.json").write_text(
         json.dumps(report, indent=1, ensure_ascii=False))
 
-    brief = {k: {"pooled": v["pooled"]} for k, v in matrix.items()}
+    brief = {k: ({"pooled": v["pooled"]} if "pooled" in v
+                 else {"skipped": v.get("skipped", True)})
+             for k, v in matrix.items()}
     print(json.dumps({"ok": True, "matrix_brief": brief,
                       "report": str(out / "adapteval_report.json")}, indent=2),
           flush=True)

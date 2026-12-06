@@ -113,6 +113,16 @@ for a, d in arms.items():
     print(f"  arm {a}: policy …{pid[:8]} parent …{parent[:8]} ok")
 print("adapter identity pre-checks PASS (3/3)")
 PYCK
+# Fresh-namespace guard (§7.5 assert_fresh_eval_dir): a previous attempt's
+# aggregates in this campaign's eval dir would make every write fail AFTER
+# its cell ran.  Archive the whole namespace up front — nothing is deleted,
+# provenance preserved under a timestamped name.
+EVAL_NS="$RSI_ROOT/runs/eval_${CAMPAIGN}"
+if [ -d "$EVAL_NS" ] && [ -n "$(ls -A "$EVAL_NS" 2>/dev/null)" ]; then
+  ARCH_TS=$(date +%Y%m%d_%H%M%S)
+  mv "$EVAL_NS" "${EVAL_NS}_archived_${ARCH_TS}"
+  step "archived stale eval namespace -> $(basename "${EVAL_NS}_archived_${ARCH_TS}")"
+fi
 step "STAGE 3/5 DONE"
 
 step "STAGE 4/5: adapter eval cells panel=$PANEL max=$MAXT seeds=[$SEEDS] mode=$MODE"
