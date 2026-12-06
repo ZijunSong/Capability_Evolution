@@ -95,6 +95,13 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
   - 修两个自测抓到的 bug:①`run_r2_cell` 默认参数 `split=SPLIT` 在定义前求值(import 即 NameError)→ 改 None 调用时解析;②能力轴初版含 `unpurchased_finish_end_rate`(冻结 R 实测恒 0 死轴)→ 换成买错率/未购率/max_actions 收尾计数。
 - 下一步:验收烟测(**t-20261207022123-rqhqv**,12 题 × 42/123,R 冻结烟测产物复用)全绿 → 验收 formal(96 × 42/123)出预登记判定。
 
+### 迭代 5(2026-12-07 02:50,验收烟测 rqhqv succeed 链路全绿 → 形状预警记档 → formal 发车)
+
+- **烟测车 t-20261207022123-rqhqv succeed,机器面全绿**:accept_report problems=[]、身份链端到端(R2 worker 521d90aa… = sha256(63eea503|dedba8bd) 运行时算,adapter 实跑生效)、R 冻结复用干净(24 行 identity 门全过)、驱动链/报告门/report schema 全通。n=12 判 RED 是预期(烟测只验链,formal 96 题才是判定门)。
+- **能力轴形状预警(如实记档,formal 判定)**:R2 购买率 **100%**(R 66.7%)、买错率 **79.2%**(R 50%)、决策数 **5.7**(R 19.2)、veto **0**(R 46)、token/任务 **150.7**(R 841.2,5.6×省)——"早买抓部分分"形状。
+- **机制核实(设计假设与实际信号不符,重要)**:collector 无 reward_fn 覆写 → 训练奖励 = `record.value` = **官方 WebShop 塑形奖励**(相似度 0-1,webshop_env.py:636;买错也拿 0.33-0.8,harsh_success 才是 ==1.0,webshop_env.py:647)。迭代 1 写的"买错/没买=0"是设计假设错误;训练 mean_r 0.74 > dev 成功 0.48 的差值就是部分分。**预登记门量的是 harsh_success(任务级 diffs 取 harsh_success 1.0/0.0),formal 会如实测出"塑形奖励是否买来部分分而牺牲买对"**——若成立,RED 形态=部分分农场(reward hacking on partial credit),这是本轮最有信息量的可能结局。
+- **formal 按预登记发车**(烟测绿 → CLAUDE.md 流程直发 formal,优先级 5)。
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **(设计层,记录备查)round_manifest 的 role 戳对轮次 2 仍是 "B1"**:service 按 (init_adapter, harness_plan) 组合派生 role,与 campaign 名无关。健康断言保留 role=="B1" 并加注释说明这是戳语义——不要被名字带偏。
