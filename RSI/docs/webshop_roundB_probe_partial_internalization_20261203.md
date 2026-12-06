@@ -474,3 +474,28 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 **处置**：入口补 OPENAI_API_KEY 哨兵行；r3 = t-20261207012541-mli6a 已发车（监视器 bbuil3oyx）。本地复现栈已装齐可复用（gym 0.26.2/selenium/cleantext tgz/nltk/emoji/unidecode/rank_bm25/pyserini 2.0.0 + RSI_WEBSHOP_FULL_ALLOW=1 + OPENAI_API_KEY 哨兵 → env.reset 本地可跑通到 GPU 步之前）。
 
 **军规升级（合并进 ㉜）**：克隆 dep 链 = 连**全部** export 行逐字照搬，含哨兵占位值（看似打码≠敏感凭据，pyserini 导入链需要非空 OPENAI_API_KEY）；判读"面板是否真跑"的指纹 = got 是否为裸 base id + 是否有 done 打印，两者组合才能区分 skip/error/真跑。
+
+### 迭代 33-27B（2026-12-07 凌晨 02:1x，r3 mli6a 烟测实质全绿 → formal o5e2c 按预登记发车）
+
+**r3 = t-20261207012541-mli6a succeed，实质全绿（哨兵 key 修复生效，一次过）**：
+- **身份链端到端实证**：T_R 记录 policy_digest=1c787cb21ec50993（组合 worker digest，与本地公式 sha256(base|adapter) 逐位一致）；M_E=944c658da474face（base）。worker 身份链 pod 上完整工作——r1/r2 的"面板空转→base 回退"根因闭环确认。
+- **episode 实跑健康**：T_R 97 决策/2 废（2.1%）vs M_E 145 决策/20 废（13.8%）——剪除部署废决策率大幅下降（散文病改善方向）；terminated：T_R 7 env_done+1 max_actions，M_E 3 env_done+2 finish+3 max_actions。
+- **配对方向**：T_R−M_E=+46.88pp（4 up/0 down/4 same，n=8 仅验栈不作 formal 结论）——方向强烈正向。
+- **formal 发车 = t-20261207021200-o5e2c**（decision_dev 96 × seeds {42,123} 双格，监视器 bwibvo9te，外推 panel ~12× smoke ≈ 4-6h 全程）。判读规则不变：pooled paired delta T_R−M_E ≥ −2.0pp（bootstrap 10k seed 20261206）→ 发布 H_1=R_1 剪除部署；FAIL → 保留运行时 harness 如实留档。
+
+### 迭代 34-27B（2026-12-07 上午，§7 部署验收 formal o5e2c = PASS 决定性——训后 adapter 剪除部署显著超越运行时 harness，B1 部分内化主线收口）
+
+**formal = t-20261207021200-o5e2c succeed（实质全绿，02:12 发车 ~1h 内收车，远快于 4-6h 外推）**：
+
+| 格 | seed | score | n | 废决策 | infra/model |
+|----|------|-------|---|--------|-------------|
+| T_R（剪除部署=adapter 2be0edc3+residual eba4106e） | 42 | **0.6813** | 96 | 24/848=2.8% | 0/0 |
+| T_R | 123 | **0.6691** | 96 | 17/735=2.3% | 0/0 |
+| M_E（运行时 harness=父+校准 overlay 8f5b7a4d） | 42 | 0.3678 | 96 | 168/1517=11.1% | 0/0 |
+| M_E | 123 | 0.4217 | 96 | 205/1730=11.8% | 0/0 |
+
+- **配对判据（预登记）：T_R−M_E = +28.05pp，CI95 [21.68, 34.32]**（192 对=96×2 seeds，bootstrap 10k seed 20261206，95% 双侧）；95 up / 17 down / 80 same。
+- **判定：PASS_release_pruned_deploy** —— 不仅过 −2.0pp 非劣线，是 CI 下界 +21.7pp 的显著超越。
+- **身份链 formal 级复核**：四格 episode 96 行×4 全一——T_R 两 seed 全=1c787cb21ec50993（组合 worker digest），M_E 两 seed 全=944c658da474face（base）；服务内 expected 硬门全过。
+- **科学结论（§7 预登记问题的答案）**：B1 训后 adapter（21 步、残差 bank 剪除运行时 overlay）在 decision_dev 96×2 seeds 官方 scorer 下**显著优于**它要替换的运行时 harness（+28pp），且废决策率 ~4× 改善（2.3-2.8% vs 11.1-11.8%，散文病灶收敛）、terminated 分布更干净（env_done 88-93/96 vs 51-53/96）。**部分内化路线成立：训练内化 > 运行时注入，剪除部署可发布（H_1=R_1）。**
+- 与 ALFWorld 线结论同构（内化>运行时挂 harness），跨环境第二次复制该方向。
