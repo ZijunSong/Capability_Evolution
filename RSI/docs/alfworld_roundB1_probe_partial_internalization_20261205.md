@@ -290,6 +290,10 @@ got c000e2e2a1cfce4c, expected a0d3612e158f163b — the eval ran a different mod
 
 **军规（新）**：**失败判读必先问"这是根因还是重试的后果"**——rc=1 之后的 crash 现场可能是重试实例的二次伤，真凶要看第一次运行的完整生命周期；`| tail -N` 管道会把整段输出缓冲到 EOF 才吐，pod console 时间戳是冲刷时间不是事件时间，实时信号必须走共享盘 tee 文件。
 
+### 迭代 13（2026-12-06 深夜，smoke r3（85nf1）验尸：预检自身 UnboundLocal + entry 归档路径双重前缀——双修重提 r4）
+
+r3 在 64 分钟处失败（零 episode 损耗）：driver 在新鲜度预检处 `UnboundLocalError: bank_ids`——预检块被插在它依赖的 bank digest 循环之前。同时发现 r3 的 entry 归档步**根本没触发**：`EVAL_NS="$RSI_ROOT/runs/eval_${CAMPAIGN}"` 多拼了一层 `eval_` 前缀（campaign 名本身以 eval_ 开头，真实目录 `runs/eval_round_b1_adapteval_27b_smoke`），`-d` 恒假——r2 的四份陈旧产物仍留在活命名空间。双修（9782dba）：预检移到 bank_ids 之后（仍在任何 episode 前）；EVAL_NS 改 `runs/${CAMPAIGN}`（路径存在性离线验证）。r4 = **t-20261206220325-j319f**（9782dba 驱动；entry 将首次实测归档路径）。注意失败链条均为本链自码 bug 逐层暴露（digest 面→brief 打印→预检依赖序→归档路径），评测本体自 r2 起已实证有效；每次失败均零 episode 浪费或已归档留证。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
