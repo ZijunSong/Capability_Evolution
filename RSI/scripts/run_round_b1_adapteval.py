@@ -22,10 +22,13 @@ Pre-registered §7.1 development matrix (paired by (task, seed), bootstrap
   post-prune delivery     C_R − (M_parent,E) (non-inferior: >= -2.0 pp)
   residual runtime value  C_E − C_R          (replaceability: UB < +2.0 pp)
 
-Adapter identity: every adapter cell passes the arm's exported policy_id as
+Adapter identity: every adapter cell passes the arm's EVAL-WORKER policy
+digest (sha256(base_policy_id|adapter_digest), the factory composition) as
 run_eval(expected_policy_digest=...) — a hard failure inside the eval
-service on any mismatch; per-task rows re-checked here (component_errors
-must be empty, policy digest prefix must match the cell's arm).
+service on any mismatch; the export-face policy_id is a different hash and
+is recorded for provenance only.  Per-task rows re-checked here
+(component_errors must be empty, policy digest prefix must match the
+cell's arm's eval-worker digest).
 """
 
 from __future__ import annotations
@@ -123,6 +126,32 @@ def load_arm_identity(arm: str) -> dict:
         f"arm {arm}: parent {parent[:8]} is not M_0 — wrong export"
     assert (ARMS[arm] / "adapter.pt").is_file(), f"arm {arm}: adapter.pt missing"
     return {"policy_id": pid, "adapter_digest": adig, "dir": str(ARMS[arm])}
+
+
+def eval_worker_policy_id(cfg, arm: str) -> tuple[str, str]:
+    """Eval-side worker identity = sha256(base_policy_id + "|" + adapter_digest).
+
+    The eval worker refreshes its artifact in ``_maybe_load_trained_adapter``
+    with THIS composition (providers/factory.py); the export-time
+    ``PolicyArtifact.make(kind="trained")`` policy_id is a DIFFERENT hash face
+    and must NOT be passed as expected_policy_digest (smoke qz5tb lesson,
+    迭代 11: ProtocolViolation after a full A_R cell had already run).
+    Cross-checks the reloaded adapter content digest against the export
+    artifact, so the whole chain export→reload→identity is verified offline
+    BEFORE any pod time is spent.
+    """
+    import torch
+
+    from rsi.providers.factory import policy_identity_digest
+    from rsi.training.lora import adapter_digest
+
+    base_id = str(policy_identity_digest(cfg))
+    assert base_id.startswith(M_PARENT_POLICY_PREFIX), \
+        f"cfg base policy {base_id[:8]} is not M_0 ({M_PARENT_POLICY_PREFIX})"
+    state = torch.load(ARMS[arm] / "adapter.pt", map_location="cpu", weights_only=False)
+    adig = str(adapter_digest(state))
+    worker_id = hashlib.sha256(f"{base_id}|{adig}".encode()).hexdigest()
+    return worker_id, adig
 
 
 def load_baseline_rows(path: Path, panel_ids: list, seeds: list) -> dict:
@@ -269,6 +298,20 @@ def main() -> int:
     # ---- identity sources (fail-loud BEFORE any eval) ------------------------
     arms_needed = sorted({CELLS[c]["arm"] for c in cells})
     ident = {a: load_arm_identity(a) for a in arms_needed}
+    # Eval-side worker identity (the hash face run_eval actually gates on).
+    # Computed here — before a single episode — from the SAME factory formula
+    # the workers use, so a composition drift fails in seconds, not after a
+    # 2h cell (smoke qz5tb burned a full A_R cell behind the old bug).
+    for a in arms_needed:
+        wid, adig = eval_worker_policy_id(cfg, a)
+        assert adig == ident[a]["adapter_digest"], \
+            f"arm {a}: reload digest {adig[:8]} != export digest " \
+            f"{ident[a]['adapter_digest'][:8]} — export/reload chain broken"
+        assert len(wid) == 64 and wid != ident[a]["policy_id"], \
+            f"arm {a}: eval worker identity malformed: {wid!r}"
+        ident[a]["eval_policy_id"] = wid
+    print("[adapteval] eval worker identities: " + " ".join(
+        f"{a}=…{ident[a]['eval_policy_id'][:8]}" for a in arms_needed), flush=True)
     bank_ids = {}
     for bk in sorted({CELLS[c]["bank"] for c in cells}):
         from rsi.evaluation.service import resolve_bank
@@ -307,7 +350,7 @@ def main() -> int:
                 split=panel,
                 seed=seed,
                 max_per_domain=(cap or None),
-                expected_policy_digest=ad["policy_id"],
+                expected_policy_digest=ad["eval_policy_id"],
                 expected_bank_digest=bank_ids[spec["bank"]],
                 expected_task_ids=want,
                 write=True,
@@ -336,7 +379,7 @@ def main() -> int:
             problems.append(f"coverage cell={cell} seed={seed}: "
                             f"missing={sorted(want - got)[:4]}")
         expect_prefix = (M_PARENT_POLICY_PREFIX if cell == "M_parent_E"
-                         else ident[CELLS[cell]["arm"]]["policy_id"][:8])
+                         else ident[CELLS[cell]["arm"]]["eval_policy_id"][:8])
         for r in rows:
             if r["component_errors"]:
                 problems.append(f"component_errors cell={cell} seed={seed} "
@@ -405,6 +448,7 @@ def main() -> int:
         "seeds": seeds,
         "cells": cells,
         "arms": {a: {"policy_id": ident[a]["policy_id"],
+                     "eval_policy_id": ident[a]["eval_policy_id"],
                      "adapter_digest": ident[a]["adapter_digest"],
                      "adapter_sha256": sha256_file(ARMS[a] / "adapter.pt"),
                      "export_dir": ident[a]["dir"]} for a in arms_needed},

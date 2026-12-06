@@ -91,9 +91,12 @@ print(f"prewarm done: {time.time()-t0:.0f}s", flush=True)
 PY
 export RSI_ALFWORLD_LOAD_CACHE=/tmp/rsi_alfworld_load_cache.json
 export RSI_PANEL_WORKERS="${RSI_PANEL_WORKERS:-8}"
-# Adapter identity pre-checks: every cell arm's export must exist, carry a
-# policy_artifact with parent=M_0, and a matching adapter.pt.  The driver
-# re-reads these as run_eval(expected_policy_digest=...) — hard identity.
+# Adapter identity pre-checks (cheap structural pass): every cell arm's
+# export must exist, carry a policy_artifact with parent=M_0, and a matching
+# adapter.pt.  The DIGEST-face check (eval worker identity = factory formula
+# sha256(base|adigest), cross-checked against the export digest) happens in
+# the driver BEFORE any episode — smoke qz5tb lesson: a structural-only
+# pre-check passed while the digest gate failed after a full cell ran.
 unset RSI_POLICY_ADAPTER RSI_POLICY_ADAPTER_RANK RSI_POLICY_ADAPTER_ALPHA 2>/dev/null || true
 python3 - << 'PYCK'
 import json, os, sys
