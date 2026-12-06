@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""ALFWorld 27B round-B1 three-arm ADAPTER development eval (plan v2 §7.1/§7.2).
+"""ALFWorld round-B1 three-arm ADAPTER development eval (plan v2 §7.1/§7.2).
+
+Model-line agnostic: the 27B line runs it with defaults (frozen exports
+runs/round_b1_27b_20261202_r1_arm*, M_0 prefix 944c658d); the 9B line passes
+--arm-dir A=.../B=.../C=... --m-parent-prefix 63eea503 --baseline-rows <9B
+probe formal rows>.  Banks are shared model-agnostic compiled artifacts.
 
 Four eval cells, same tasks / env seeds / official scorer, all under the
 frozen round runtime config:
@@ -115,20 +120,20 @@ def per_task_rows(cell: str, seed: int, res: dict) -> list:
     return rows
 
 
-def load_arm_identity(arm: str) -> dict:
-    art = json.load(open(ARMS[arm] / "policy_artifact.json"))
+def load_arm_identity(arm: str, export_dir: Path, mpp: str) -> dict:
+    art = json.load(open(export_dir / "policy_artifact.json"))
     inner = art.get("artifact", art)
     pid = str(inner.get("policy_id") or "")
     parent = str(inner.get("parent_policy_id") or "")
     adig = str(inner.get("adapter_digest") or art.get("adapter_digest") or "")
     assert len(pid) == 64, f"arm {arm}: policy_id not 64-hex: {pid!r}"
-    assert parent.startswith(M_PARENT_POLICY_PREFIX), \
-        f"arm {arm}: parent {parent[:8]} is not M_0 — wrong export"
-    assert (ARMS[arm] / "adapter.pt").is_file(), f"arm {arm}: adapter.pt missing"
-    return {"policy_id": pid, "adapter_digest": adig, "dir": str(ARMS[arm])}
+    assert parent.startswith(mpp), \
+        f"arm {arm}: parent {parent[:8]} is not M_0 ({mpp}) — wrong export"
+    assert (export_dir / "adapter.pt").is_file(), f"arm {arm}: adapter.pt missing"
+    return {"policy_id": pid, "adapter_digest": adig, "dir": str(export_dir)}
 
 
-def eval_worker_policy_id(cfg, arm: str) -> tuple[str, str]:
+def eval_worker_policy_id(cfg, export_dir: Path, mpp: str) -> tuple[str, str]:
     """Eval-side worker identity = sha256(base_policy_id + "|" + adapter_digest).
 
     The eval worker refreshes its artifact in ``_maybe_load_trained_adapter``
@@ -146,29 +151,33 @@ def eval_worker_policy_id(cfg, arm: str) -> tuple[str, str]:
     from rsi.training.lora import adapter_digest
 
     base_id = str(policy_identity_digest(cfg))
-    assert base_id.startswith(M_PARENT_POLICY_PREFIX), \
-        f"cfg base policy {base_id[:8]} is not M_0 ({M_PARENT_POLICY_PREFIX})"
-    state = torch.load(ARMS[arm] / "adapter.pt", map_location="cpu", weights_only=False)
+    assert base_id.startswith(mpp), \
+        f"cfg base policy {base_id[:8]} is not M_0 ({mpp})"
+    state = torch.load(export_dir / "adapter.pt", map_location="cpu", weights_only=False)
     adig = str(adapter_digest(state))
     worker_id = hashlib.sha256(f"{base_id}|{adig}".encode()).hexdigest()
     return worker_id, adig
 
 
-def load_baseline_rows(path: Path, panel_ids: list, seeds: list) -> dict:
-    """(M_parent,E) = probe formal 'full' arm rows (M_0 + full bank)."""
+def load_baseline_rows(path: Path, panel_ids: list, seeds: list, mpp: str,
+                       baseline_arm: str = "full") -> dict:
+    """(M_parent,E) = probe formal full-harness arm rows (M_0 + full bank).
+
+    baseline_arm is the probe artifact's label for that arm: "full" on the
+    27B probe, "E" on the 9B probe (same identity — M_0 + round_b1_full)."""
     want = set(panel_ids)
     rows: dict[int, list] = {s: [] for s in seeds}
     n_seen = 0
     with open(path) as f:
         for line in f:
             r = json.loads(line)
-            if r.get("arm") != "full" or int(r.get("seed")) not in rows:
+            if r.get("arm") != baseline_arm or int(r.get("seed")) not in rows:
                 continue
             n_seen += 1
             problems = []
             pd = str(r.get("policy_digest") or "")
-            if pd and not pd.startswith(M_PARENT_POLICY_PREFIX):
-                problems.append(f"policy {pd[:8]} != {M_PARENT_POLICY_PREFIX}")
+            if pd and not pd.startswith(mpp):
+                problems.append(f"policy {pd[:8]} != {mpp}")
             bd = str(r.get("bank_digest") or "")
             if bd and not bd.startswith(BANK_DIGEST_PREFIX["full"]):
                 problems.append(f"bank {bd[:8]} != full")
@@ -273,6 +282,15 @@ def main() -> int:
     ap.add_argument("--cells", nargs="+", choices=sorted(CELLS), default=None)
     ap.add_argument("--baseline-rows", default=str(BASELINE_ROWS_DEFAULT))
     ap.add_argument("--out", required=True)
+    ap.add_argument("--arm-dir", action="append", default=None, metavar="ARM=DIR",
+                    help="override an arm export dir, e.g. --arm-dir A=/path/export "
+                         "(repeatable; default = the 27B line's frozen exports)")
+    ap.add_argument("--m-parent-prefix", default=M_PARENT_POLICY_PREFIX,
+                    help="parent-policy digest prefix for M_0 identity gates "
+                         "(default = 27B round start; 9B line uses 63eea503)")
+    ap.add_argument("--baseline-arm", default="full",
+                    help="arm label of the (M_parent,E) rows in the probe "
+                         "artifact (27B probe: 'full'; 9B probe: 'E')")
     args = ap.parse_args()
 
     mode = args.mode
@@ -280,6 +298,17 @@ def main() -> int:
     seeds = args.seeds or ([42] if mode == "smoke" else [42, 123])
     cells = args.cells or sorted(CELLS)
     cap = args.max_tasks or 0
+    mpp = str(args.m_parent_prefix)
+
+    arms = dict(ARMS)
+    for spec in (args.arm_dir or []):
+        k, _, v = spec.partition("=")
+        k = k.strip().upper()
+        if k not in {"A", "B", "C"} or not v:
+            print(f"FATAL: --arm-dir expects A=<dir>/B=<dir>/C=<dir>, got {spec!r}",
+                  file=sys.stderr)
+            return 2
+        arms[k] = Path(v)
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -297,13 +326,13 @@ def main() -> int:
 
     # ---- identity sources (fail-loud BEFORE any eval) ------------------------
     arms_needed = sorted({CELLS[c]["arm"] for c in cells})
-    ident = {a: load_arm_identity(a) for a in arms_needed}
+    ident = {a: load_arm_identity(a, arms[a], mpp) for a in arms_needed}
     # Eval-side worker identity (the hash face run_eval actually gates on).
     # Computed here — before a single episode — from the SAME factory formula
     # the workers use, so a composition drift fails in seconds, not after a
     # 2h cell (smoke qz5tb burned a full A_R cell behind the old bug).
     for a in arms_needed:
-        wid, adig = eval_worker_policy_id(cfg, a)
+        wid, adig = eval_worker_policy_id(cfg, arms[a], mpp)
         assert adig == ident[a]["adapter_digest"], \
             f"arm {a}: reload digest {adig[:8]} != export digest " \
             f"{ident[a]['adapter_digest'][:8]} — export/reload chain broken"
@@ -347,7 +376,8 @@ def main() -> int:
     if "C_R" in cells and mode == "formal":
         # (M_parent,E) reuse covers decision_dev only — smoke (probe_dev)
         # validates wiring and runs the C−B / C−A comparisons without it.
-        baseline_by_seed = load_baseline_rows(Path(args.baseline_rows), panel_ids, seeds)
+        baseline_by_seed = load_baseline_rows(Path(args.baseline_rows), panel_ids, seeds, mpp,
+                                              baseline_arm=str(args.baseline_arm))
 
     print(f"[adapteval] mode={mode} panel={panel} tasks={len(panel_ids)} "
           f"seeds={seeds} cells={cells}", flush=True)
@@ -401,7 +431,7 @@ def main() -> int:
         if got != want:
             problems.append(f"coverage cell={cell} seed={seed}: "
                             f"missing={sorted(want - got)[:4]}")
-        expect_prefix = (M_PARENT_POLICY_PREFIX if cell == "M_parent_E"
+        expect_prefix = (mpp if cell == "M_parent_E"
                          else ident[CELLS[cell]["arm"]]["eval_policy_id"][:8])
         for r in rows:
             if r["component_errors"]:
@@ -470,15 +500,17 @@ def main() -> int:
         "panel_role": panel,
         "seeds": seeds,
         "cells": cells,
+        "m_parent_prefix": mpp,
         "arms": {a: {"policy_id": ident[a]["policy_id"],
                      "eval_policy_id": ident[a]["eval_policy_id"],
                      "adapter_digest": ident[a]["adapter_digest"],
-                     "adapter_sha256": sha256_file(ARMS[a] / "adapter.pt"),
+                     "adapter_sha256": sha256_file(arms[a] / "adapter.pt"),
                      "export_dir": ident[a]["dir"]} for a in arms_needed},
         "banks": {bk: {"path": str(BANKS[bk]), "digest": bank_ids[bk],
                        "manifest_sha256": sha256_file(BANKS[bk] / "manifest.json")}
                   for bk in bank_ids},
         "baseline_rows": (str(Path(args.baseline_rows)) if baseline_by_seed is not None else None),
+        "baseline_arm": str(args.baseline_arm),
         "cfg_path": str(args.config),
         "mode": mode,
         "bootstrap": {"n": BOOTSTRAP_N, "seed": BOOTSTRAP_SEED},
