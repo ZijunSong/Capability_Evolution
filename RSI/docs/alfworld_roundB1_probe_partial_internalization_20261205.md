@@ -208,7 +208,9 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 
 **失败形态定性（r2 验尸要的答案）**：全部失败都是 `prefix_build_failed:public_context_changed`——§5.1 preserves_public_context 契约在工作：引导侧加 hint 后若把公开历史事件挤出渲染窗，整对判废。每步失败 58~175 次（失败率 25~40%/步，随轮次上下文变长而升），**不是基建病而是契约内行为**：配对判废→aux 归零→outcome 行保留，有效对覆盖率仍 60~75%，每步真实 aux 信号入 backward。口径教训：teacher_score_failures 在 rank_metrics 是每秩每步行，此前把 3 步累计（389）对单步决策数（432）比得出 90% 的假读数——漏斗计数器（metrics_global）是**每步口径**，跨步对数必须先按步切齐。
 
-**三臂 formal 发车**：配额 APPLIED=896 LEFT=0（满载），三车按队列调度排队起跑；retry 5 + RSI_TRAIN_RESUME=1 + train_valid 幂等使重试续跑。每臂 21 批，冻结调度 0..20 段。产物目录 `runs/round_b1_27b_20261202_r1_arm{a,b,c}/`。
+**三臂 formal 发车**：配额 APPLIED=896 LEFT=0（满载），三车按队列调度排队起跑；retry 5 + RSI_TRAIN_RESUME=1 + train_valid 幂等使重试续跑。每臂 21 批，冻结调度 0..20 段。产物目录 `runs/round_b1_27b_20261202_r1_arm{a,b,c}/`。三个 job：**A=t-20261206083628-ilp0y、B=t-20261206083629-rfqct、C=t-20261206083631-ht2jj**（08:36 提交）。
+
+**提交附记**：本节内容随 8dc0e86 入库（该 commit message 归属 9B 线验尸，27B 迭代 8 为并行会话捎带；正式发车 job ID 由本附记补记）。另：并行 9B 线在 hf_reference.py backward 加了 empty_cache OOM 防护（其 48 用例验证），27B formal pod 晚于该改动落盘，按当前工作树部署——对 27B 为保护性变化（27B 大模型 backward 同样有 autotune OOM 风险），接受并在 provenance 里如实记录。
 
 ### （后续迭代在此追加）
 
