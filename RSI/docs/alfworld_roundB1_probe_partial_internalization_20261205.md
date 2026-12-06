@@ -296,7 +296,7 @@ r3 在 64 分钟处失败（零 episode 损耗）：driver 在新鲜度预检处
 
 ### 迭代 14（2026-12-06 深夜，smoke r4（j319f）干净收口=烟测门完美通过 → formal 发车）
 
-r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry 全 STAGE 含报告门 rc=0。**终判读**：report ok=True、64 行 episode、四格全跑、三臂 eval-worker 身份面（c000e2e2/aec52cc1/0d6e646c）+双 bank（60495c0c/a8107d83）全对；**确定性重放对照：eval_table 4/4 格与 r2 逐位一致（A_R 12/16、B_R=C_E=C_R 10/16）、matrix 3/3 项逐位一致（C−B=0.0pp、C−A=−12.5pp、C_E−C_R=0.0pp 全平局退化 CI[0,0]）——固定种子下评测链完全确定**。entry 归档路径修复首次实测生效（r2 产物 → eval_..._archived_20261206_222048）。**烟测阶段终局：四车三 bug 全修（digest 面/brief 打印+预检前置/预检依赖序+归档路径），实质自 r2 起始终绿。** formal 发车 = decision_dev 96 题 × seeds 42/123 × 4 格 = 768 局 + (M_parent,E) 基线复用 192 行重门，外推 ≈4.3h（6×smoke 格时 287s×12 波 ×8 cell-seed + 启动）。
+r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry 全 STAGE 含报告门 rc=0。**终判读**：report ok=True、64 行 episode、四格全跑、三臂 eval-worker 身份面（c000e2e2/aec52cc1/0d6e646c）+双 bank（60495c0c/a8107d83）全对；**确定性重放对照：eval_table 4/4 格与 r2 逐位一致（A_R 12/16、B_R=C_E=C_R 10/16）、matrix 3/3 项逐位一致（C−B=0.0pp、C−A=−12.5pp、C_E−C_R=0.0pp 全平局退化 CI[0,0]）——固定种子下评测链完全确定**。entry 归档路径修复首次实测生效（r2 产物 → eval_..._archived_20261206_222048）。**烟测阶段终局：四车三 bug 全修（digest 面/brief 打印+预检前置/预检依赖序+归档路径），实质自 r2 起始终绿。** formal 发车 = decision_dev 96 题 × seeds 42/123 × 4 格 = 768 局 + (M_parent,E) 基线复用 192 行重门。**启动门全过**（三臂身份预检 ✓、基线 192 行复用门 ✓、新鲜度预检 ✓）。**时长修正（12-07 02:00 实测）**：初估 4.3h 系把 smoke 格时线性外推的错误——decision_dev 单局 ~34min（难任务长视野，与 chqvl 进化面板 ~2-4h/95 题先例一致），实测 A_R s42 2h50m 完成 39/96 → **~2.2h/cell-seed × 8 ≈ 17.5h，终态预计 12-07 傍晚**；watcher 已换 23h 长程版。
 
 ---
 
