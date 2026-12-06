@@ -57,3 +57,35 @@ formal = t-…（ADAPTEVAL_MODE=formal）：decision_dev 96 × s42/123 × 4 格 
 - 可替代运行时 q = C_E−C_R 区间**上界** < +2.0pp → 部分内化成立，读数方向与探针 +15.1pp 呼应
 - smoke 读数不进正式结论（16 题富集面板）；formal 过开发晋级后按 plan §7.1"职责剪除"段处置（(C,R) 登记候选发布对 → (C,E) 挂回检查 → 决定 (C,R) 或 (C,E) 交付）
 - 开销读数（n_commands、finish_block 直方）随报告交付；成本上限按部署计划
+
+### 迭代 3（2026-12-07 上午，formal 判读完成 = 开发晋级未过、机制读数干净；attempt-0 崩溃 salvage 闭环）
+
+**t-20261207001219-xr5z1 attempt-0（00:17→03:40）**：8 格 768 局全部跑完、身份门全过、episode_adapteval.jsonl 已落盘，**死在纯分析段**——baseline 复用行（9B 探针 artifact schema）缺 `n_commands` 键，`paired_delta` KeyError（`finish_block_reasons` 同族缺口随后在 salvage 中补修 `.get`）。平台 03:54 起重试（attempt -1-，其 STAGE 3 把 attempt-0 完整命名空间归档 `_archived_20261207_035401`）。
+
+**salvage 闭环（军规⑧逐字重放执行）**：`scripts/replay_b1_adapteval_from_evaljson.py` = **驱动本体 main() 照跑**，仅 episode 执行层替换为它自己落盘的 8 格归档 res dict（补丁内照断言 run_eval 的 ok/bank/policy/split/seed/覆盖硬门），campaign 重定向到 `*_salvage` 命名空间只为过新鲜度预检（身份 campaign 不变性已在迭代 1 离线证）。rc=0，正式报告落地 `runs/round_b1_adapteval_alfworld9b_formal_r1_attempt0_salvage/replay/`。判定=**formal artifact（attempt-0 数据，salvage 重放分析）**；attempt-1 数据废弃（确定性同点崩溃前无分析产物）；正在跑的 attempt -1- 收车后平台会以修好的驱动（repo 重钉）发起 attempt -2- 独立复跑，落地后与 salvage 互为复制验证。
+
+**§7.1 预登记矩阵（decision_dev 96 × seeds 42/123，官方 scorer，逐题配对 10k bootstrap）**：
+
+| 格 | s42 | s123 | 合格率 |
+|---|---|---|---|
+| A_R（纯 outcome） | 43.75% | 47.92% | 均值 45.83% |
+| B_R（min 教师） | 45.83% | 44.79% | 45.31% |
+| C_R（q 教师） | 44.79% | 44.79% | 44.79% |
+| C_E（C+运行时 q） | 44.79% | 44.79% | 44.79% |
+| M_parent_E（复用 baseline） | 34.38% | 46.88% | 40.63%（=探针 formal E 40.625% 逐位一致 ✓） |
+
+**预登记四门判读**：
+1. 教师特异增益 C−B = **−0.521pp CI[−6.25,+5.21]**（17/18 翻转对）→ **FAIL**（门 ≥+2pp）
+2. 配方总价值 C−A = **−1.042pp CI[−6.77,+4.69]** → **FAIL**（门 ≥0）
+3. 剪除交付 C_R−M_parentE = **+4.167pp CI[−2.08,+10.42]**（s42 +10.4 CI 正 / s123 −2.1 CI 负，种子分歧大）→ 非劣门 **PASS**（点估计正）
+4. 残余运行时价值 C_E−C_R = **0.0pp，CI[0.0,0.0]，192/192 逐题零翻转** → 上界 <2pp 门 **PASS（最强形态）**
+
+**开发晋级结论：未通过**（四门二过二败）。plan §7.1 处置：C 臂不晋级 champion；(C,R) 不登记候选发布对。
+
+**机制结论（如实入档）**：
+- **9B×21 步下教师信号没有跑赢纯 outcome**：三臂在 decision_dev 上统计不可分（全部 44-46% 区间，CI 互相覆盖零），配方层级（A/B/C）差异被种子方差淹没
+- **C_E−C_R 恰 0（192/192 零翻转、CI[0,0]）= 最干净的机制读数**：训后 C 策略对运行时 q 的在场性完全不变（既无收益也无干扰）。结合 C 臂训练期确实消费了 q 教师信号（trigger 11-55 行/步、奖励上行），两种解释并存：(a) q 已内化进权重（运行时再挂回多余）；(b) C 学会无视该职责区。**因 C 未跑赢 A/B，预登记语义下不能据此宣布"部分内化成功"**——内化声明需要教师臂优于 outcome 臂这一前提，前提未成立
+- **开销形态**：A/C 臂 cmd 中位 50（顶到 max_actions 帽）、B 臂 34；C_E 仅 3 次 aux 拦截（"Auxiliary verification indicates task is not complete"）——运行时 q 对训后 C 几乎不再触发有效干预，与 0.0 读数一致
+- baseline 开销口径注：M_parent_E 行来自探针 schema（无 n_commands，有 budget.tool_calls_used），cmd_delta 对 baseline 恒 0（驱动 metering_notes 已注），如需对照用 probe 口径另算，不混用
+
+**遗留**：① attempt -2-（修后驱动独立复跑）在轨，收车后比对 salvage 矩阵是否复制；② 27B 线 formal 将踩同一分析 bug——修复已在共享驱动（paired_delta/block_hist `.get` 化），其 entry 每次 STAGE 0 重钉即自动生效。

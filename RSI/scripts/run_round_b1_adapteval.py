@@ -206,7 +206,9 @@ def load_baseline_rows(path: Path, panel_ids: list, seeds: list, mpp: str,
 def block_hist(rows: list) -> dict:
     hist: dict[str, int] = {}
     for r in rows:
-        for reason in r["finish_block_reasons"]:
+        # baseline rows (probe artifact reuse) lack this field (xr5z1
+        # salvage: same schema-gap family as n_commands)
+        for reason in (r.get("finish_block_reasons") or []):
             hist[reason[:120]] = hist.get(reason[:120], 0) + 1
     return dict(sorted(hist.items(), key=lambda kv: -kv[1]))
 
@@ -219,8 +221,13 @@ def paired_delta(base_rows: list, treat_rows: list) -> dict:
     per_task, b2g, g2b, ties = [], [], [], 0
     for tid in shared:
         d = (t[tid]["value"] or 0.0) - (b[tid]["value"] or 0.0)
+        # baseline rows (probe artifact reuse) may lack n_commands (formal
+        # xr5z1 attempt-0 died here: KeyError 'n_commands' AFTER all 8 cells
+        # had run) — .get, and the cmd_delta against a baseline without the
+        # field degrades to 0 rather than killing a completed formal.
         per_task.append({"task_id": tid, "delta": d,
-                         "cmd_delta": (t[tid]["n_commands"] or 0) - (b[tid]["n_commands"] or 0)})
+                         "cmd_delta": (t[tid].get("n_commands") or 0)
+                                      - (b[tid].get("n_commands") or 0)})
         if d > 0:
             b2g.append(tid)
         elif d < 0:
@@ -486,7 +493,7 @@ def main() -> int:
     overhead = {}
     for cell in sorted({c for (c, _) in rows_by_key}):
         rws = [r for (cc, _), rs in rows_by_key.items() if cc == cell for r in rs]
-        cmds = [r["n_commands"] or 0 for r in rws]
+        cmds = [r.get("n_commands") or 0 for r in rws]
         overhead[cell] = {
             "n_episodes": len(rws),
             "n_commands_mean": round(statistics.fmean(cmds), 2) if cmds else None,
