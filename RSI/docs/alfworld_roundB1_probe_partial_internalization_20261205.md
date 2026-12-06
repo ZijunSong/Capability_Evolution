@@ -230,6 +230,29 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 
 **下一步（计划 v2 §5.1 后续段）**：三臂 adapter 产物评测——设计以 1ep 三臂线先例（adapter 评测 69~73 min/seed）与冻结 decision_dev 面板为底，比较三臂对 finish_clear_pending 的内化程度与残余外挂的相性；评测链单独触发（不自动打 final），设计定稿后再发车。
 
+### 迭代 10（2026-12-06 下午，三臂 adapter 开发评测链落盘 + smoke 发车）
+
+计划 §7.1/§7.2 预登记的开发验收矩阵落成评测链。四格同任务/同种子/同官方 scorer：
+
+| 格 | 部署 | 回答的问题（§7.1） | 晋级阈值 |
+|---|---|---|---|
+| **A_R** | A 臂 adapter + 残余 R | 训练配方总价值的基线 | — |
+| **B_R** | B 臂 adapter + 残余 R | min 教师配方 | — |
+| **C_R** | C 臂 adapter + 残余 R | q 教师配方 | C−B≥+2.0pp、C−A≥0 |
+| **C_E** | C 臂 adapter + 完整 E_1 | 训后运行时 q 的残余价值 | 上界 < +2.0pp（可替代性） |
+| (M_parent,E) | M_0 + 完整运行时（**复用探针 formal full 臂产物**，身份重门） | 剪除后能否交付 | C_R−(M_parent,E)≥−2.0pp |
+
+**落点**：
+- `scripts/run_round_b1_adapteval.py`（探针 driver 的姊妹件，探针 driver 本身语义已钉死不动）：每格经 `run_eval(expected_policy_digest=臂导出 policy_id, expected_bank_digest=冻结 bank digest, expected_task_ids=面板集)` 三重硬身份门；adapter 经 `RSI_POLICY_ADAPTER` env 注入（factory 严格加载=每 wrapped 模块双键全查）；配对统计+**10k 固定种子 paired bootstrap（seed 20261206）95% 双侧区间**；身份门=逐任务 policy 前缀+component_errors 空+覆盖精确。
+- `scripts/entry_round_b1_adapteval_27B_8gpu_20261206_r1.sh`：探针入口 fork（同一依赖链/模型预拷/运行时配置构造），STAGE 3 改为**三臂 adapter 身份预检**（policy_artifact parent=M_0+adapter.pt 在位，烧评测前 fail-loud）。
+- `scripts/submit_round_b1_adapteval_27B_8gpu_20261206_r1.sh`：8 卡单节点、队列 2334、优先级 5、retry 3。
+
+**身份事实**（导出实测）：A policy `a0d3612e…` / B `29402e8b…` / C `02956416…`，adapter digest e5b1f5dd/c7648503/905cf2b7，父身份全部 944c658d（M_0）；bank digest 冻结复核 residual 60495c0c / full a8107d83（经 eval 链 resolve_bank 实测，非 manifest 静态字段——digest 是加载时计算的，第一版读 manifest 键为空被离线干跑揪出）。
+
+**离线验证全过**：bash -n ×2、driver 编译、三臂身份链+bank digest+baseline 复用门（192 行=96×2 种子，policy/bank/component_errors 重门）+配对/bootstrap 单元自检（合成 55% 胜率 → mean 57.29pp ∈ CI[47.9,66.7]；全平局退化 → CI[0,0]）。**smoke 设计**：probe_dev 16 题 × seed 42 × 4 格 = 64 局（baseline 复用只在 formal 加载——probe_dev 面板与 decision_dev 产物不匹配属预期，smoke 只验接线，跑 C−B/C−A 两对比）。
+
+**smoke 发车**：见提交记录（rsi-b1adapteval-smoke-alfworld27b-8gpu-20261206-r1）。
+
 ### （后续迭代在此追加）
 
 ---
