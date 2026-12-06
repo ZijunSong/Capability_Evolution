@@ -276,6 +276,20 @@ got c000e2e2a1cfce4c, expected a0d3612e158f163b — the eval ran a different mod
 
 **军规（新）**：同一实体可能有**多个哈希身份面**（export 面 / eval worker 面）——给校验门传 expected 前必须先读**校验方源码**确认它算的是哪一面，不许拿"我这边产出的 digest"想当然；修复时用校验方同源函数离线重算并逐位对上事故现场，才算公式闭环。
 
+### 迭代 12（2026-12-06 晚，smoke r2（onp8e）验尸：实质全绿、死于收尾打印；双修重提 r3）
+
+**现象**：onp8e 运行 3h16m 失败。表面 crash 是第二次实例在 A_R 写盘步撞 `assert_fresh_eval_dir`（"eval output already exists …c000e2e2…json"）——**但这不是根因，是重试的后果**。
+
+**真相（pod console 时间戳考古）**：pod console 里 18:21:55 一次性冲刷出全部缓冲输出（`| tail -60` 只在管道 EOF 时吐）——**driver 第一次运行其实完整跑完了四格**（17:37→18:21，287s/格，四份聚合 18:02-18:21 落盘、report ok=True、64 行 episode、身份门全过=迭代 11 修复端到端实证），**死于最后的收尾打印：`KeyError: 'pooled'`**——smoke 模式 matrix 里 `post_prune_delivery` 是 skipped 字典没有 pooled 键，`brief` 循环无防护。rc=1 → 平台重试 → 第二实例 tee 覆盖 console、重跑 A_R 两小时 → 撞第一次的产物（exclusive-create 按设计拒绝）。**两小时损失纯属重试放大，评测本体早已成功**。
+
+**smoke r2 实质判读（probe_dev 16×s42，产物完整有效）**：A_R 75.0%（12/16）、B_R/C_E/C_R 各 62.5%；C−B=0.0pp（2进2退12平）、C−A=−12.5pp（1进3退）、C_E−C_R=0.0pp 全平局退化 CI[0,0]（离线预演过的形态）。接线全部验证：四格、逐格身份、bootstrap、报告。
+
+**修复（bfcbf24）**：① `brief` 打印对无 pooled 项发 `{"skipped": …}`；② **新鲜度预检前置**——driver 在跑任何 episode 前按服务同款 tag 公式（`split_bank<8>_<seed>_<policy16>`）检查全部计划产物，存在即秒级 FATAL（同一 §7.5 契约从写盘步前移）；③ entry STAGE 3 新增**陈旧评测命名空间归档**（`mv` 到 `*_archived_<ts>`，不删任何产物），重试/重提从干净命名空间起步。
+
+**处置**：r2 产物归档 `runs/round_b1_adapteval_27b_smoke_r2_substance_green_rc1_briefcrash/`（含 report+episode rows+pod console 冲刷快照）；r3 重提 = **t-20261206205112-85nf1**。r3 两重意义：拿干净 rc=0 的烟测门记录 + **确定性重放对照**（同任务同种子，r3 数字应与 r2 逐位一致——不一致即非确定性发现）。
+
+**军规（新）**：**失败判读必先问"这是根因还是重试的后果"**——rc=1 之后的 crash 现场可能是重试实例的二次伤，真凶要看第一次运行的完整生命周期；`| tail -N` 管道会把整段输出缓冲到 EOF 才吐，pod console 时间戳是冲刷时间不是事件时间，实时信号必须走共享盘 tee 文件。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
