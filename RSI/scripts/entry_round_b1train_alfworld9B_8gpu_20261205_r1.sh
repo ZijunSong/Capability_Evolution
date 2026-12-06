@@ -426,7 +426,8 @@ for arm in ("A", "B", "C"):
     tr = json.load(open(f"{d}/train_result.json"))
     lines = [json.loads(l) for l in open(f"{d}/metrics_global.jsonl") if l.strip()]
     rs = [x.get("global_reward_mean") for x in lines if x.get("global_reward_mean") is not None]
-    ck = sorted(x for x in lines if x.get("optimizer_steps_done"))[-1]["optimizer_steps_done"] if lines else "?"
+    ck = max((int(x["optimizer_steps_done"]) for x in lines
+              if x.get("optimizer_steps_done") is not None), default="?")
     print(f"  arm {arm}: ok={tr.get('ok')} opt={tr.get('optimizer_steps_done')}/{batches} "
           f"last_reward={rs[-1] if rs else 'N/A'} ckpt_step={ck}")
 print("B1 three-arm training complete — decision_dev acceptance is a SEPARATE stage-gated eval (plan §7)")
