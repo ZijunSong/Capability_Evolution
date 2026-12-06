@@ -130,6 +130,16 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 - **修复**:①配对工具语义翻转——policy_digest(模型身份)两臂**必须相等**(这才是单变量检查);②入口新增**在舱管道断言**:用与 worker 完全相同的代码路径(load_config→build_runtime_parts)构造 ContextPolicy,断言 max_chars==16000——这是窗口操纵唯一可用的直接验证;③替身自测复验 0.00。
 - 失败产物按军规⑥归档后重发烟测。
 
+### 迭代 6(2026-12-06,烟测 r2 t-20261206181108-rjbym succeed,机制/管道全绿 → formal 发车)
+
+- **管道门 PASS**:在舱用 worker 同路径构造 ContextPolicy,`max_chars=16000` 断言过——窗口操纵在舱坐实(此验证不依赖产物)。
+- 评测 2/2 产物满覆盖;身份正确(banks 相等 23e1b316、模型 digest 相等 63eea503——修正后语义)。
+- 配对报告成型;烟测面板 −4.17pp 为 24 局噪音不作判读。
+- 行为佐证(仅记录):16000 窗口下决策 21.4 vs 19.2、veto 89 vs 46、tok/task 924.9 vs 841.2——窗口变大模型探索更多;墙钟持平(并行 worker 吸收)。
+- formal t-20261206183635-6etea 发车(96 题 × 2 seed,预算臂 prompt ≈2×,预计 ~1.5h)。
+
+（后续迭代随 formal 终判读追加。）
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **组件加载器要求四钩子齐全**(build 时 load_bank_ref 报 missing hook 'after_proposal'):组件协议是完整钩子面,中立行为也要显式实现——补 after_proposal/before_finish 中立钩子后过。
