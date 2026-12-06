@@ -288,3 +288,13 @@ fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 
 - 逐题零差 = 选拔统计下 NO_SUPPORTED_IMPROVEMENT 的最干净形态（候选不仅没赢，根本没有行为差异）；gen1 proposer 换采样可能提出接线正确的组件——run 的科学价值要看 gen1/gen2 是否出现首个非零差。
 
 **watch 面板身份修正（探测方法教训）**：`grep panel_worker | sort 进度取最大` 会把历史面板的最大进度当当前进度（本次 90-95/95 误读实为 cand1 面板的历史残留）；正确做法 = 按 tiny_hf worker 启动簇分段后取各段尾部进度。gen 世代周期实测 ≈13.3h（父面板 3.7h + 串行 analysis 2.25h + proposer + 双候选面板 7.4h）；若 plateau 3 代无冠军，chqvl 预计 12-06 深夜~12-07 凌晨收口。
+
+### 迭代 20（2026-12-06 上午，chqvl gen1 收口：首个真实激活候选变差落选；流文件本地直读判不可信）
+
+**方法修正（重要）**：本机直读 `evolve_stream_formal.log` 出现行号漂移/行数缩水/新旧内容混合（同一文件两次读取 md5 稳定但与历史读取矛盾，P1 段 done 行数 565→348 漂移）——**JuiceFS 陈旧页缓存使流文件的本地行级考古不可信**（pod 侧为 append-only 单写者，pod 未重启、entry 仅一次、retry=0，实时日志核验过）。此前的"截断重写/行号分段"推断作废；**可信源=cml describe/logs/metrics + evolve/archive/runtime_archive.jsonl（小文件新写）+ 候选目录 mtime**。迭代 19 的 gen0 零差结论不受影响——它如今由归档宏分独立印证（gen0 双候选 0.4592/0.4577 vs incumbent 推断 ~0.459，±0.002=无行为差的签名），组件源码触发面分析（结构性零触发）依然成立；流配对零差降级为"佐证（带缓存警告）"。
+
+**gen1 全段收口（可信源时间线）**：gen1 父面板 21:12→~00:50（与 gen0 父面板确定性重放，浪费但协议内）→ 串行 analysis 64/64（→~02:30）→ proposer 双候选（03da7374 dir 02:34 / 28f0dcf1 dir 05:31，均 e1_salvage）→ 候选1面板 →05:30 宏 **0.4305**、候选2面板 →08:23 宏 **0.4366**（archive mtime=08:23，4 记录齐）→ gen1 选拔 ~08:23 → **NO_SUPPORTED_IMPROVEMENT（stale=2）**。
+
+**科学实质（矩阵首个"真被试过"的候选）**：gen1 双候选组件接线到了真实错误面——cand1 监听观测文本 `"invalid action"` 子串；cand2 监听 `error_kind∈{invalid action, no action json}` 或观测文本 `'no action JSON object found'`（与 runtime 实际错误消息逐字对应，即 gen0 想接而没接对的那一层）。**真触发了、真改变了行为，宏分比 incumbent 低 ~0.023-0.029 = 提示注入式恢复（"CRITICAL: 只输出 JSON"）在 M_F 27B 上净负**——无效动作后的强制格式指令扰乱了模型原本的自然恢复路径。这是比"结构性空转"更有信息量的负结果：机制面找对了，干预本身有害。
+
+**gen2 预期（收口预计 ~20:30-21:00 12-06）**：gen2 父面板 ~08:25 起（又一轮确定性重放）→ analysis → proposer → 双候选面板 → 选拔 ~20:30；若再 NO_SUPPORTED_IMPROVEMENT（stale=3=plateau_patience）→ **PLATEAU 停机**，矩阵四格全部"无冠军"结题。watch 要点=gen2 双候选宏分是否继续低于父（负结果加固）或出现 >tolerance 的正差（首冠）。
