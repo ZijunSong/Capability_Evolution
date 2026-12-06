@@ -69,7 +69,7 @@
 - **RED → 512 保留，(c) 线以 census+regen+eval 三层真发现收口**（散文病机制链完整入档：20.6% 发生率 → 83.8% 截断 → 双峰种子方差 + 上限净边际 +13.7pp → 整局净效应）。
 
 **栈**（scripts/entry_prose_eval_webshop27B_8gpu_20261205_r1.sh + submit 同名，克隆 11-27 baseline eval entry 全部 proven 块：dep 链/model 预拷贝/split manifest 绝对路径/OPENAI_API_KEY 导出/RSI_PANEL_WORKERS=8/per-arm resume/首臂 sanity 门）：
-- 模式词 **WEBSHOP_PROSE_EVAL_MODE=smoke|formal**（军规⑧）；smoke 用 `--max-per-domain 4`（8 任务/臂 × 2 臂）+ campaign id 加 `_smoke` 后缀隔离。
+- 模式词 **WEBSHOP_PROSE_EVAL_MODE=smoke|formal**（军规⑧）；smoke 用 `--max-per-domain 8`（8 任务/臂 × 2 臂；r2 五连 failed 后从 4 扩到 8，见问题记录）+ campaign id 加 `_smoke` 后缀隔离。
 - 双配置渲染自 `configs/rsi_webshop_react_27b_v3.yaml`（11-27 同源），campaign 目录隔离 `eval_prose_cap512/768_webshop_27b_20261205`；**展平单键 diff 断言**（唯一变化 max_new_tokens）。
 - EVALF 定位 = campaign 目录 + config_digest 钉死匹配（比 11-27 mtime+digest 前缀更强的定位）。
 - 尾部聚合块：四臂行 + 同 seed 配对 delta + 副指标 + 预登记 verdict 判词，落 `runs/eval_prose_cap_webshop_27b_20261205/aggregate_prose_eval.json`。
@@ -81,6 +81,7 @@
 - 迭代 1：诊断脚本首跑在 34.4 秒完成（43,634 行流式解码+解析）；无问题。
 - 迭代 2：选择器本地干跑一次失败（PYTHONPATH 未带 → ModuleNotFoundError: rsi）——补 PYTHONPATH=src 后绿（12 态三层 8/2/2，分层可用计数 7,329/556/1,525 与迭代 1 直方图账目差 1 行：两脚本对"含 think 标签且无括号"行的归类键不同，不影响分层抽样与判读）。select 阶段在 pod 内必须排在依赖预装之后（军规⑭，入口已按此序排段）。
 - 迭代 4：**烟测 r1（t-20261205225645-xwsi4，269s failed）**——配置渲染块 `import yaml` 排在 dep preflight（装 pyyaml）**之前**：`ModuleNotFoundError: No module named 'yaml'`，军规⑭第三次实锤（探针 r1 xpesl 的 transformers 版、regen select 的 rsi 版、本次的 pyyaml 版——同一类病：克隆入口时新增 python 段按"叙事上想早 fail"排段，不看依赖）。修复=渲染块移到 dep preflight 之后、52GB 模型预拷贝之前（保住 fail-fast 精神：坏配置仍在最贵的 stage 前死）。**r2（t-20261205230305-lbdkd）发车**。
+- 迭代 4 续：**烟测 r2（lbdkd）五连 failed（每 attempt 各烧 12min panel 后死同一断言）双根因**：①**首跑（pod-0）在旧代码快照上跑完 4 任务 panel 写出 eval JSON（旧 schema 浮点 per_task、config_digest 48b39df8、4 题全 0）后死在 smoke sanity 门**——②**smoke sanity 门 `nonzero>=1` 是设计缺陷**：官方 final_test 首 4 题（g00000-3）历史真值 1/4 nonzero（11-27 minimal s17 artifact 逐题核对），0/4 完全在采样噪声内——环境明明健康，门却判"fake green"；pod-0 死在 write 后 mark 前 → arms_done 无记录 → 重试每次重跑 12min panel → 撞 `assert_fresh_eval_dir`（eval 文件名不携 config_digest，异版遗留产物也挡路）×5。**修复（r3）三件**：①smoke 扩到 `--max-per-domain 8`（n=8）且 sanity 换结构性 tripwire（总决策数 ≥8 + infra/model failures=0 + 无 skipped——假绿环境是"episode 没跑/基础设施坏"，不是"分数低"）；②run_arm 加**产物级幂等**：同身份（seed+harness+config_digest）eval JSON 已存在→直接采信跳 panel；同名但异 config_digest（旧驱动/异渲染遗留）→改档归档 `_stale_cfg_<dig8>_<ts>` 再跑，聚合永不混入；③formal 门（n=500/nz≥25/score≥0.05）不动（深 tripwire 合理）。**军规⑳新条：eval 类入口的 sanity 门在 n<10 时禁用分数类断言（nz≥1 在 30% 基线上 n=4 假警报率 ~24%），只允许结构性断言；eval 文件名不携 config_digest → 重试幂等必须在入口做产物级对账，不能依赖 arm_mark 单点。**
 
 ## 四、与其它线的关系
 

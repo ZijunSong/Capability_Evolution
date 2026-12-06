@@ -39,7 +39,7 @@ SRC_CFG=$RSI_ROOT/configs/rsi_webshop_react_27b_v3.yaml
 SPLIT_MANIFEST=$RSI_ROOT/data/splits/eval_h0_webshop_qwen35_9b.json
 MODE="${WEBSHOP_PROSE_EVAL_MODE:-formal}"   # smoke | formal
 case "$MODE" in
-  smoke)  SFX="_smoke"; MAXPD_FLAG="--max-per-domain"; MAXPD=4;;
+  smoke)  SFX="_smoke"; MAXPD_FLAG="--max-per-domain"; MAXPD=8;;
   formal) SFX=""; MAXPD_FLAG=""; MAXPD="";;
   *) echo "FATAL: WEBSHOP_PROSE_EVAL_MODE must be smoke|formal"; exit 1;;
 esac
@@ -230,14 +230,67 @@ run_arm() {  # run_arm <name> <config-path> <campaign-dir> <expected-config-dige
     step "-- arm $NAME already collected (resume skip) --"
     return 0
   fi
-  step "-- arm $NAME (config $CFGP): $* --"
-  local T0=$(date +%s)
-  python3 -m rsi.cli eval --config "$CFGP" "$@" --split final_test \
-    2>&1 | tee "/tmp/prose_eval_${NAME}.log" | tail -4
-  local T1=$(date +%s)
-  echo "  arm $NAME wall $((T1-T0))s"
-  local EVALF
-  EVALF=$(EVAL_DIR="$RSI_ROOT/runs/$CAMP/eval/" python3 - "$NAME" "$CFGDIG" <<'PY'
+  # artifact-level idempotency (lbdkd postmortem): the eval filename does NOT
+  # carry config_digest, so ANY crash between run_eval's write and arm_mark
+  # makes every CloudML retry re-run the whole panel and then die on
+  # assert_fresh_eval_dir (5 retries burned on exactly that).  Instead:
+  #  - an existing eval JSON with THIS arm's exact identity (seed + harness +
+  #    config_digest) is ADOPTED as the arm's artifact (skip the panel);
+  #  - same filename identity but a DIFFERENT config_digest = stale/foreign
+  #    artifact (older driver / other render) — archived, never re-run over,
+  #    never mixed into aggregation.
+  local ADOPT RC=0
+  ADOPT=$(EVAL_DIR="$RSI_ROOT/runs/$CAMP/eval/" CFGDIG="$CFGDIG" python3 - <<'PY'
+import glob, json, os, shutil, sys, time
+base, cfgdig = os.environ["EVAL_DIR"], os.environ["CFGDIG"]
+adopt = None
+for fp in glob.glob(base + "eval_final_test_*.json"):
+    try:
+        d = json.load(open(fp))
+    except Exception:
+        continue
+    if d.get("harness") != "minimal" or d.get("seed") is None:
+        continue
+    if d.get("config_digest") == cfgdig:
+        cand = (os.path.getmtime(fp), fp)
+        if adopt is None or cand > adopt:
+            adopt = cand
+os.makedirs(base, exist_ok=True)
+if adopt is not None:
+    print(adopt[1]); sys.exit(0)
+# no adoptable artifact — archive stale same-name files (any identity file the
+# writer would collide with: final_test_minimal_<bank8>_<seed>_<policy16>) so
+# run_eval's exclusive-create never trips on leftovers.
+import re
+stale = []
+for fp in glob.glob(base + "eval_final_test_*.json"):
+    try:
+        d = json.load(open(fp))
+    except Exception:
+        stale.append(fp)
+    else:
+        if d.get("harness") == "minimal" and d.get("config_digest") != cfgdig:
+            stale.append(fp)
+for fp in stale:
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    dst = fp.replace(".json", f"_stale_cfg_{cfgdig[:8]}_{ts}.json")
+    shutil.move(fp, dst)
+    print(f"[ARCHIVE] stale eval artifact moved: {os.path.basename(fp)} -> {os.path.basename(dst)}", file=sys.stderr)
+sys.exit(2)
+PY
+) || RC=$?
+  if [ "$RC" -eq 0 ]; then
+    step "-- arm $NAME: ADOPTED existing artifact (skip panel) --"
+    local EVALF="$ADOPT"
+  else
+    step "-- arm $NAME (config $CFGP): $* --"
+    local T0=$(date +%s)
+    python3 -m rsi.cli eval --config "$CFGP" "$@" --split final_test \
+      2>&1 | tee "/tmp/prose_eval_${NAME}.log" | tail -4
+    local T1=$(date +%s)
+    echo "  arm $NAME wall $((T1-T0))s"
+    local EVALF
+    EVALF=$(EVAL_DIR="$RSI_ROOT/runs/$CAMP/eval/" python3 - "$NAME" "$CFGDIG" <<'PY'
 import json, glob, os, sys
 name, cfgdig = sys.argv[1], sys.argv[2]
 base = os.environ["EVAL_DIR"]
@@ -255,7 +308,8 @@ if not hits:
 print(hits[0][1])
 PY
 )
-  echo "  eval file: $EVALF"
+    echo "  eval file: $EVALF"
+  fi
   # sanity gate on the FIRST arm only: a broken env fake-greens with zeros
   # (zuoee r8). Gate must run BEFORE arm_mark so a failed arm stays unmarked
   # and a CloudML retry re-runs it.
@@ -278,8 +332,16 @@ if os.environ["MODE"] == "formal":
     assert nz >= 25, f"[FATAL] sanity: nonzero={nz} < 25/500 — env broken (fake green)"
     assert score >= 0.05, f"[FATAL] sanity: score={score} < 0.05 — env broken (fake green)"
 else:
-    assert n == 4, f"[FATAL] smoke sanity: n={n} != 4 (--max-per-domain 4, single domain)"
-    assert nz >= 1, f"[FATAL] smoke sanity: nonzero={nz} — env broken (fake green)"
+    # lbdkd postmortem: nz>=1 on an n=4 draw false-fires (historical truth for
+    # g00000-3 is 1/4 nonzero; 0/4 is inside sampling noise).  Smoke uses a
+    # STRUCTURAL tripwire instead: episodes actually ran (decisions spent) and
+    # the harness didn't fail infrastructurally.
+    ndec = sum((e or {}).get("n_decisions", 0) for e in pt.values() if isinstance(e, dict))
+    costs = r.get("costs", {})
+    assert n == 8, f"[FATAL] smoke sanity: n={n} != 8 (--max-per-domain 8, single domain)"
+    assert ndec >= 8, f"[FATAL] smoke sanity: total decisions={ndec} < 8 — episodes never ran (env broken)"
+    assert costs.get("infra_failures", 0) == 0 and costs.get("model_failures", 0) == 0, (
+        f"[FATAL] smoke sanity: infra/model failures {costs.get('infra_failures')}/{costs.get('model_failures')} — env broken")
 mode = os.environ["MODE"]
 print(f"[SANITY] first arm PASS ({mode})")
 PY
