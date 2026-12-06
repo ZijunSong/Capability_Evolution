@@ -33,6 +33,13 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # the chain; missing this made probe_executable False -> every task silently
 # domain_skipped -> worker identity empty -> policy gate fell back to base id)
 export RSI_WEBSHOP_FULL_ALLOW=1
+# zuoee r8 postmortem (prose-eval r1 line 224-226): WebAgentTextEnv's import
+# chain reaches pyserini.encode._openai which constructs openai.OpenAI at
+# MODULE IMPORT time — a non-empty sentinel key satisfies the constructor
+# (value is never validated on this import path). Missing = every task dies
+# silently at env.reset with task_error -> worker identity empty -> base-id
+# gate failure (round two of the export-line clone lesson).
+export OPENAI_API_KEY="${OPENAI_API_KEY:-**-***-*******-***********}"
 MODE="${ADAPTEVAL_MODE:-smoke}"
 TAG="${ADAPTEVAL_TAG:-r1}"
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-27B

@@ -457,3 +457,20 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - ㉟ pod console 是缓冲冲刷（时间戳≠事件时间、缺行），**入口 tee 到共享盘的实时日志才是真现场**——本次真凶是在本地 CPU 复现 registry 探针命中的，不是 pod 日志。
 
 **遗留观察项**：parallel.py 两条静默分支（per-task except / domain_skipped）应加 print——但 ALFWorld 27B formal（duohi）正在跑且 spawn worker 会从共享盘重新 import 该文件，修 src 需等 duohi 终态后另行提交，本线不阻塞。
+
+### 迭代 32-续（2026-12-07 凌晨，r2 evych 同门再炸 → 真凶二段：pyserini 导入链 OPENAI_API_KEY——zuoee r8 军规二次踩坑；r3 mli6a 已发车）
+
+**r2（evych）死因**：环境变量补齐后 panel 真跑了（gym 警告+JVM incubator 警告=env 构建链真启动），但 0 个 done、~90s 内仍死于同一 T_R 身份门（got=base）。本地 CPU 复现（1TB RAM + Java 21，逐步装齐 thefuzz/spacy/gym/selenium/cleantext/rank_bm25/pyserini 走到 env.reset）命中决定性现场：
+
+```
+pyserini/search/lucene/_impact_searcher.py → pyserini/encode/_openai.py line 30:
+  client = openai.OpenAI(api_key=api_key, ...)   # 模块导入时执行！
+openai.OpenAIError: Missing credentials → NotImplementedCapability:
+WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → base 回退 → 门拒
+```
+
+**prose-eval 入口 line 224-226 的"zuoee r8 postmortem"注释早就写明了这个坑**（"dropping this export fake-greens the whole panel with task_error zeros"）——`export OPENAI_API_KEY="${OPENAI_API_KEY:-**-***-*******-***********}"` 里看似打码的串是**哨兵占位值**：pyserini 导入链只要求非空、不验证真伪。我克隆 dep 链时把它当敏感凭据跳过了。**同一条 export-行军规的第二、三次踩坑**（RSI_WEBSHOP_FULL_ALLOW=1 → OPENAI_API_KEY → 此前 PYTHONUNBUFFERED）：**"逐字克隆"必须逐到每一行 export，包括看似打码的哨兵值。**
+
+**处置**：入口补 OPENAI_API_KEY 哨兵行；r3 = t-20261207012541-mli6a 已发车（监视器 bbuil3oyx）。本地复现栈已装齐可复用（gym 0.26.2/selenium/cleantext tgz/nltk/emoji/unidecode/rank_bm25/pyserini 2.0.0 + RSI_WEBSHOP_FULL_ALLOW=1 + OPENAI_API_KEY 哨兵 → env.reset 本地可跑通到 GPU 步之前）。
+
+**军规升级（合并进 ㉜）**：克隆 dep 链 = 连**全部** export 行逐字照搬，含哨兵占位值（看似打码≠敏感凭据，pyserini 导入链需要非空 OPENAI_API_KEY）；判读"面板是否真跑"的指纹 = got 是否为裸 base id + 是否有 done 打印，两者组合才能区分 skip/error/真跑。
