@@ -117,7 +117,7 @@ PYCK
 # aggregates in this campaign's eval dir would make every write fail AFTER
 # its cell ran.  Archive the whole namespace up front — nothing is deleted,
 # provenance preserved under a timestamped name.
-EVAL_NS="$RSI_ROOT/runs/eval_${CAMPAIGN}"
+EVAL_NS="$RSI_ROOT/runs/${CAMPAIGN}"
 if [ -d "$EVAL_NS" ] && [ -n "$(ls -A "$EVAL_NS" 2>/dev/null)" ]; then
   ARCH_TS=$(date +%Y%m%d_%H%M%S)
   mv "$EVAL_NS" "${EVAL_NS}_archived_${ARCH_TS}"

@@ -313,10 +313,19 @@ def main() -> int:
     print("[adapteval] eval worker identities: " + " ".join(
         f"{a}=…{ident[a]['eval_policy_id'][:8]}" for a in arms_needed), flush=True)
 
+    bank_ids = {}
+    for bk in sorted({CELLS[c]["bank"] for c in cells}):
+        from rsi.evaluation.service import resolve_bank
+        dig = str(resolve_bank("bank", str(BANKS[bk])).bank_digest)
+        assert dig.startswith(BANK_DIGEST_PREFIX[bk]), \
+            f"bank {bk}: digest {dig[:8]} != frozen {BANK_DIGEST_PREFIX[bk]}"
+        bank_ids[bk] = dig
+
     # ---- freshness pre-flight (§7.5 assert_fresh_eval_dir made fail-fast) ----
     # The service's exclusive-create check fires at the WRITE step — after a
     # full cell has already run.  A stale namespace from a previous attempt
-    # must abort BEFORE any episode (onp8e retry burned 2h behind this).
+    # must abort BEFORE any episode (onp8e retry burned 2h behind this; 85nf1
+    # burned its own pre-flight first — this block must sit AFTER bank_ids).
     from pathlib import Path as _P
     _runs_root = cfg.resolve_path(str(cfg.section("execution").get("runs_root", "runs")))
     _eval_dir = _P(str(_runs_root)) / cfg.campaign_id / "eval"
@@ -333,13 +342,6 @@ def main() -> int:
               "would fire after the cells ran.  Archive the namespace first:",
               *_stale, sep="\n  ", file=sys.stderr)
         return 2
-    bank_ids = {}
-    for bk in sorted({CELLS[c]["bank"] for c in cells}):
-        from rsi.evaluation.service import resolve_bank
-        dig = str(resolve_bank("bank", str(BANKS[bk])).bank_digest)
-        assert dig.startswith(BANK_DIGEST_PREFIX[bk]), \
-            f"bank {bk}: digest {dig[:8]} != frozen {BANK_DIGEST_PREFIX[bk]}"
-        bank_ids[bk] = dig
 
     baseline_by_seed = None
     if "C_R" in cells and mode == "formal":
