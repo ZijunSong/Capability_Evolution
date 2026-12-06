@@ -62,7 +62,23 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 - 本地验证:bash -n 双脚本过;config 解析过、无 init_adapter 占位符;student bank digest 钉 23e1b316 实核过;desc 314 字节 ≤500。
 - 烟测计划:ROUND_TRAIN_MODE=smoke(2 步,smoke-only cid `round2_webshop9b_20261206_r1_smoke`),烟测全绿才发 formal。
 
+### 迭代 2(2026-12-07 00:33,烟测 mnop9 三连败 → 第一现场验尸 → 两处修复 → ws3j7 重发)
+
+- **烟测车 t-20261206232405-mnop9 三次尝试全败**。事件链:attempt-2 在 00:15:41 退出码 1(torchrun 8 rank ChildFailedError);attempt-3 同点死;停车(kill)修复。
+- **第一现场(平台 pod-2 日志,rank 级 traceback)**:
+  ```
+  rsi.contracts.errors.ProtocolViolation: harness_plan.train_arm / harness_plan.teacher_base_bank are only
+  meaningful under auxiliary_mode=sampled_teacher_gap (plan v2 §5.2) — refusing a silently miscombined legacy config
+  ```
+- **根因 1(配置)**:三臂机器(plan v2 §5.2 的 sampled_teacher_gap/train_arm)是后来加到 **ALFWorld** B1 配置的;我从 **WebShop** B1 模板派生,该模板没有 `training.auxiliary_mode` 键 → 默认 paired_differential,与 `train_arm: A` 组合被 service 在 startup 直接拒绝。**修复**:config 补 `auxiliary_mode: sampled_teacher_gap`;entry STAGE 4 加同名断言(把致命点前移到 torchrun 之前);本地复刻 service 守卫逻辑预检通过。
+- **根因 2(烟测模式从未进舱)**:submit 包装没有 `--env` 透传,`ROUND_TRAIN_SMOKE` 从未到达 pod,entry 默认 TRAIN_SMOKE=0 → **标着 smoke 名字的 job 跑的是 formal cid**(`runs/round2_webshop9b_20261206_r1/`)。EXIT trap 打印的 cid 无 _smoke 后缀是唯一直接线索。**修复**:submit 加 `--env ROUND_TRAIN_SMOKE="$SMOKE"`(ledger probe 已证模式);失败产物归档 `runs/round2_webshop9b_20261206_r1_failed_auxmode_20261207`(内含旧配置解析的 stale launch,不可复用)。
+- 修复 commit 0f2ac61;烟测 t-20261207003338-ws3j7 重发(--env 生效后 smoke-only cid)。
+- **教训**:①跨家族克隆 config 必查"机器版本"——三臂键是 ALFWorld 侧后加的,WebShop 模板停在旧世界;②平台重试会在同一个确定性错误上烧满 retry,第一现场要趁 pod 日志还在就拉(tee 的文件会被下次尝试覆写);③冒烟名字 ≠ 冒烟语义,env 透传必须显式验证(EXIT 行的 cid 是最容易的核对点)。
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **(设计层,记录备查)round_manifest 的 role 戳对轮次 2 仍是 "B1"**:service 按 (init_adapter, harness_plan) 组合派生 role,与 campaign 名无关。健康断言保留 role=="B1" 并加注释说明这是戳语义——不要被名字带偏。
 2. **submit 包装生成时 ENTRY 变量漏改**(还指 B1 entry):sed 只替换了 submit 自身文件名的引用串。修后 grep + test -f 双重验证。军规:克隆式生成 submit 后,必须逐行核对 `ENTRY=` 指向。
+3. **config 跨家族克隆踩"机器版本"坑**(迭代 2 根因 1):train_arm/sampled_teacher_gap 三臂键只在 ALFWorld B1 配置里,WebShop B1 模板没有;派生新 config 时必须对照"承载这套机器的最新配置"而不是同名模板。
+4. **烟测模式没进舱**(迭代 2 根因 2):submit 无 --env 透传时,smoke 只是 job 名字;env 必须显式 `--env KEY=$VAL` 并在 EXIT 行核对 cid 后缀。
+5. **监视器 describe 语法**:`cml custom_train describe` 是位置参数 JOB_ID,不是 `--job_id` flag——用错时 describe 恒空,监视器只会 WARN 空转直到过期,永远看不见终态。
