@@ -200,3 +200,23 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 **烟测阶段终局判定：实质全绿。** 三臂训练本体（A 纯 outcome / B min 教师差 / C q 教师差，各 2 有效步）在 t3am 组合镜像上端到端实证：身份断言、预算接线、OOM 防护、臂身份烙印（uses_min B=1.0/C=0.0）、aux funnel、健康门、幂等重试语义、三臂汇总——全部按设计工作。烟测历程 5 个 bug 全部修复并逐字重放验证（r1 转录顺序 → r2 预算断言 → r3 autotune OOM → r4 summary sorted-dict，幂等基础设施在 r2 起持续生效）。
 
 **formal 发车（t-20261206120315-fmdlx，12:03）**：提交脚本内建预登记门 PASS（formal 探针报告 n_tasks=96、seeds [42,123]、gate_pass GREEN、verdict GREEN）。三臂 × 21 有效优化步，冻结 42 批调度共享（b1 段 [0,20]），lr 5e-6，烟测外推 ~70 分钟/臂 ≈ 3.5h（保守帽 6h 监视器）。产物目录 `runs/round_b1_alfworld9b_20261205_r1_arm{A,B,C}/`（与烟测目录隔离）。formal 收口判据：三臂 train-health（opt==batches==21、skip 响亮异常语义、B/C aux funnel、uses_min 臂探针、manifest role=B1）→ 之后 decision_dev 验收 2×2（plan §7，单独阶段门）。
+
+### 迭代 11（2026-12-06 傍晚，formal 三臂训练 ✅ 收车（健康判读全绿））
+
+**t-20261206120315-fmdlx（12:03 上车 → 17:18 succeed，全程 ~5.25h，单 pod 零重试）**。三臂串行 rc=0：A 12:26→14:18（~1.9h）、B 14:18→15:39（~1.4h）、C 15:39→17:18（~1.65h）。
+
+**收车健康判读（逐项过，正式 artifact）**：
+
+| 臂 | opt==batches | skip | uses_min 探针 | aux trigger 行/步 | 奖励 first5 → last5 | 全程均值 |
+|---|---|---|---|---|---|---|
+| A 纯 outcome | 21/21 ✅ | 0 | —（无 aux） | — | 0.375,0.313,0.25,0.5,0.313 → 0.688,0.625,0.563,0.5,0.75 | 0.527 |
+| B min 教师差 | 21/21 ✅ | 0 | **全表 {1.0}** ✅ | 10-61 | 0.375,0.25,0.313,0.688,0.313 → 0.563,0.375,0.563,0.313,0.563 | 0.390 |
+| C q 教师差 | 21/21 ✅ | 0 | **全表 {0.0}** ✅ | 11-55 | 0.375,0.25,0.25,0.563,0.375 → 0.688,0.75,0.5,0.438,0.688 | 0.533 |
+
+- 三臂 role=B1、train_arm 各对、teacher_plain_bank_digest=''、snapshot=empty（round_manifest 逐臂核过）
+- 零 skip（skip_reason 全 None）= 每步都有真实梯度，plan §6 的"skip 必须响亮失败"语义未被触发
+- 奖励形态：A/C 前段 ~0.3 → 后段 ~0.5-0.75 上升；B 平缓（min 侧信号较温和）——官方 scorer 无塌缩无跳变
+- checkpoint step_0021 每臂在位（checkpoint_every 5：0005/0010/0015/0020/0021）
+- 产物：`runs/round_b1_alfworld9b_20261205_r1_arm{A,B,C}/`（train_result + round_manifest + metrics_global.jsonl + dump/decisions + dump/rows 全家）
+
+**下一步（plan §7，单独阶段门）**：decision_dev 验收 2×2——old_min/old_full 两格复用 formal 探针已测值（25.521/40.625），新测 6 格 = 三臂 adapter × {min, full} × seeds {42,123}；头牌判读 = new_min 能否收回探针量得的 +15.1pp 运行时职责价值（promotion policy allow_partial_internalization 分支定门槛）。adapter 评测有先例节拍（~2.4× 基线），6 格 × 2 seed ≈ 4-5h。需新建验收评测入口（复用探针评测链+bank 摘要幂等语义），先烟测后 formal。
