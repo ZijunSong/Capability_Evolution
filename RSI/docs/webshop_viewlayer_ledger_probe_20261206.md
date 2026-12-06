@@ -14,7 +14,7 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 |---|---|---|
 | `before_finish` → FinishEffect.block | W1 拦截 | 部署 +17.71pp GREEN;内化 RED(v3) |
 | `before_model` → ViewPatch.append_instructions | W2 提示 | 三条探针全 RED(净负/净零) |
-| `before_model` → ViewPatch.history_filter / 计算型上下文 | **视图重构层** | 加法注入(append_instructions 账本)RED 净负 −7.29pp(本线迭代 3);减法形态(history_filter)未测 |
+| `before_model` → ViewPatch.history_filter / 计算型上下文 | **视图重构层** | 加法注入(账本)RED 净负 −7.29pp(迭代 3);减法剪枝设计阶段否决(迭代 4,零收益);视图预算杠杆(runtime.max_chars)预登记(迭代 4) |
 | `after_proposal` → ProposalEffect.action/veto | **提案改写层** | **从未测过**(现有 5 组件恒 no-op) |
 
 ### 1.2 离线诊断(先于设计,产物 runs/webshop_b0_round_probe_20261205/b0/view_budget_diag.json,脚本 scripts/analysis/webshop_view_budget_diag_20261206.py)
@@ -73,6 +73,11 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 | `scripts/entry_webshop_ledger_probe_9B_8gpu_20261206_r1.sh` | 8 卡入口(LEDGER_MODE=smoke/formal,单臂评测 + ref 门 + 报告) |
 | `scripts/submit_webshop_ledger_probe_8gpu_20261206_r1.sh` | 提交包装 |
 | `scripts/analysis/webshop_view_budget_diag_20261206.py` | 离线诊断(视野丢失 + 重复命令普查) |
+| `scripts/analysis/webshop_hfilter_diag_20261206.py` | 减法过滤器离线诊断(否决证据) |
+| `scripts/analysis/webshop_budget_headroom_20261206.py` | 预算杠杆离线余量检查(16000 余量证据) |
+| `scripts/webshop_budget_pair.py` | 预算探针两臂配对报告(digest 关系断言=different) |
+| `scripts/entry_webshop_budget_probe_9B_8gpu_20261206_r1.sh` | 8 卡入口(BUDGET_MODE=smoke/formal,单臂 max_chars=16000 + 冻结 R) |
+| `scripts/submit_webshop_budget_probe_8gpu_20261206_r1.sh` | 提交包装 |
 
 ## 五、迭代记录(时间线)
 
@@ -98,6 +103,24 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 - **层结论(§1.1 表更新)**:视图重构层的**加法注入形态 = RED**。教训从 W2 的"建议文本有害"推广为:**在固定预算 newest-first 视图里,任何持续性追加文本(哪怕纯事实、零调用)都必然以牺牲历史窗口为代价,且在本环境代价大于信息恢复收益**。
 - **遗留的未测面**:视图层的**减法形态**(history_filter 压缩旧事件腾预算)从未测过,与加法机械相反;提案改写层(after_proposal)在 9B 无靶(431 决策仅 1 例紧邻重复失败)。
 - 处置:ledger 组件**不部署留置**(bank round_b0_ledger 归档保留,digest 7e6d4c38 复用需显式声明);R 臂 champion 不变(round_b0_w1_only + W1 留置)。
+
+### 迭代 4(2026-12-06,减法形态设计阶段否决[零队列成本] + 视图预算探针预登记)
+
+**减法形态(history_filter)离线诊断**(scripts/analysis/webshop_hfilter_diag_20261206.py,同一冻结 24 局 431 决策):
+
+- 模拟设计(先冻结再模拟):剪掉"最新搜索页之前的更旧搜索结果页",newest-4 安全保留,零文本新增。
+- **结果:否决**。可见事件均值仅 3.67→4.05(+0.38);431 决策只有 2 个新见到商品页;新进视野以垃圾事件为主(96 error/34 boundary/29 Back to Search);**10 次重复搜索与 6 次商品重击中 0 个会因过滤把相关页面收回视野**(剪的全是本就掉出窗口的旧事件,释放预算只够放 1-2 个紧邻小事件)。
+- 结构结论:header 占 38.5% + 页面事件大 ⇒ 窗口物理上限 ~4-6 事件,**组件协议内加减法都只能重排"哪 4-6 个可见",改变不了"能看几个"**。
+- 问题史补充:Q3 普查初版复踩了诊断 #1 修过的"按累积前缀全扫"膨胀 bug(679 vs 真值 10)——修为按 episode 合并去重流 + own_event 定位决策记录。
+
+**视图预算探针(runtime.max_chars 8000→16000,预登记)**:
+
+- 动机:加减法都碰不到天花板,唯一真杠杆是预算本身。离线余量(scripts/analysis/webshop_budget_headroom_20261206.py):16000 下平均可见事件 3.58→**7.67**、全历史在视野的决策 18.4%→**45.7%**、重复搜索回收 5/10、重击回收 4/6——操纵真实改变模型所见。
+- **臂**:R_big = 全新评测(其余一切与 R 臂逐字段相同,**唯一 diff = runtime.max_chars 16000**;bank 恒为 round_b0_w1_only 23e1b316)vs R = 冻结 B0 formal 产物(8000)。无新组件、无新 bank。
+- **身份语义变更(重要)**:max_chars 是协议身份哈希的组成部分(context.py policy_identity_digest,"changing the window changes the hash")⇒ **两臂 policy_digest 必然不同=操纵发生的标记**;配对工具断言改为:bank digest 两臂相等 + 每臂内部 digest 一致 + 两臂 digest 不同 + 模型/面板/种子相同。
+- **判定规则(预登记)**:R_big − R ≥ +2.0pp 且双 seed 正向 → GREEN:**部署配置变更候选**(champion 部署提额,2× 单步;若 GREEN 可做剂量随访 24000)。不达标 → RED 带形态;**特殊形态"全轴恒等"**(R_big 与 R 决策数/veto/成功率全同) = "信息丢失非因果"的判词——同样有价值,闭合整条视图层线。
+- 成本轴:prompt 随预算变长(≈+8k 字符/决策),输入 token 产物未追踪,墙钟如实报;无成本帽(先测效应,与账本探针同理)。
+- 机制读数:决策数、veto 步、购买率、墙钟;eval 产物仍无重复搜索普查通道(同迭代 3 结论)。
 
 ## 六、遇到的问题与解决(随线追加)
 
