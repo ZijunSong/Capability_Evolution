@@ -14,7 +14,7 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 |---|---|---|
 | `before_finish` → FinishEffect.block | W1 拦截 | 部署 +17.71pp GREEN;内化 RED(v3) |
 | `before_model` → ViewPatch.append_instructions | W2 提示 | 三条探针全 RED(净负/净零) |
-| `before_model` → ViewPatch.history_filter / 计算型上下文 | **视图重构层** | **从未测过** |
+| `before_model` → ViewPatch.history_filter / 计算型上下文 | **视图重构层** | 加法注入(append_instructions 账本)RED 净负 −7.29pp(本线迭代 3);减法形态(history_filter)未测 |
 | `after_proposal` → ProposalEffect.action/veto | **提案改写层** | **从未测过**(现有 5 组件恒 no-op) |
 
 ### 1.2 离线诊断(先于设计,产物 runs/webshop_b0_round_probe_20261205/b0/view_budget_diag.json,脚本 scripts/analysis/webshop_view_budget_diag_20261206.py)
@@ -90,7 +90,14 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 - 烟测面板效应读数 −12.5pp(24 局,R_ledger 1/24 vs R 4/24)——**面板太小不作判读**,判定门在 96 题正式面板。
 - formal t-20261206163619-wiiv2 随即发车(96 题 × 2 seed,预计 ~1h)。
 
-（后续迭代随 formal 终判读追加。）
+### 迭代 3(2026-12-06,formal t-20261206163619-wiiv2 succeed → **终判 RED:净负**)
+
+- **判定(预登记门)**:R_ledger − R = **−7.29pp,CI [−13.02, −1.56] 全在零下**,双 seed 一致负(−8.33pp / −6.25pp),8 恢复 vs 22 退化 → **RED(净负型,非欠裕度)**。成功率 21.35% vs R 28.65%;购买率 67.19% vs 72.92%。
+- **形态刻画(军规⑲)**:不是"没触发"——烟测已证 changed_view 4-29/题、errored 0、覆盖满、身份锁全过;是注入真实生效后**仍净负**。决策数持平(17.66 vs 17.74),输出 token +9.9%(897.5 vs 816.6),墙钟 +5.4%。
+- **机制(代码级坐实)**:`render_view`(runtime/context.py:133-140)把 `appended_instructions` 渲进 header("Additional guidance:" 块),而 `budget = max_chars − len(header) − 64`——**追加注入的每个字符都从同一 8000 字符预算里扣掉等量历史**。均值 ~539 字符的账本使每步历史预算缩 ~11%,把本就只剩 3.57 个事件的可见视野进一步收窄:组件挤占了它要保护的对象。
+- **层结论(§1.1 表更新)**:视图重构层的**加法注入形态 = RED**。教训从 W2 的"建议文本有害"推广为:**在固定预算 newest-first 视图里,任何持续性追加文本(哪怕纯事实、零调用)都必然以牺牲历史窗口为代价,且在本环境代价大于信息恢复收益**。
+- **遗留的未测面**:视图层的**减法形态**(history_filter 压缩旧事件腾预算)从未测过,与加法机械相反;提案改写层(after_proposal)在 9B 无靶(431 决策仅 1 例紧邻重复失败)。
+- 处置:ledger 组件**不部署留置**(bank round_b0_ledger 归档保留,digest 7e6d4c38 复用需显式声明);R 臂 champion 不变(round_b0_w1_only + W1 留置)。
 
 ## 六、遇到的问题与解决(随线追加)
 
