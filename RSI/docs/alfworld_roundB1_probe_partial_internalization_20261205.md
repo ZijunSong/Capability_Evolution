@@ -243,7 +243,7 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 | (M_parent,E) | M_0 + 完整运行时（**复用探针 formal full 臂产物**，身份重门） | 剪除后能否交付 | C_R−(M_parent,E)≥−2.0pp |
 
 **落点**：
-- `scripts/run_round_b1_adapteval.py`（探针 driver 的姊妹件，探针 driver 本身语义已钉死不动）：每格经 `run_eval(expected_policy_digest=臂导出 policy_id, expected_bank_digest=冻结 bank digest, expected_task_ids=面板集)` 三重硬身份门；adapter 经 `RSI_POLICY_ADAPTER` env 注入（factory 严格加载=每 wrapped 模块双键全查）；配对统计+**10k 固定种子 paired bootstrap（seed 20261206）95% 双侧区间**；身份门=逐任务 policy 前缀+component_errors 空+覆盖精确。
+- `scripts/run_round_b1_adapteval.py`（探针 driver 的姊妹件，探针 driver 本身语义已钉死不动）：每格经 `run_eval(expected_policy_digest=臂 eval-worker 身份（sha256(base|adapter_digest) 工厂公式面，见迭代 11 勘误）, expected_bank_digest=冻结 bank digest, expected_task_ids=面板集)` 三重硬身份门；adapter 经 `RSI_POLICY_ADAPTER` env 注入（factory 严格加载=每 wrapped 模块双键全查）；配对统计+**10k 固定种子 paired bootstrap（seed 20261206）95% 双侧区间**；身份门=逐任务 policy 前缀+component_errors 空+覆盖精确。
 - `scripts/entry_round_b1_adapteval_27B_8gpu_20261206_r1.sh`：探针入口 fork（同一依赖链/模型预拷/运行时配置构造），STAGE 3 改为**三臂 adapter 身份预检**（policy_artifact parent=M_0+adapter.pt 在位，烧评测前 fail-loud）。
 - `scripts/submit_round_b1_adapteval_27B_8gpu_20261206_r1.sh`：8 卡单节点、队列 2334、优先级 5、retry 3。
 
@@ -254,6 +254,27 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 **smoke 发车**：见提交记录（rsi-b1adapteval-smoke-alfworld27b-8gpu-20261206-r1）。
 
 ### （后续迭代在此追加）
+
+### 迭代 11（2026-12-06 傍晚，smoke r1（qz5tb）验尸：eval 侧 digest 哈希面用错——修复重提 r2）
+
+**现象**：smoke qz5tb 运行 2h52m 后失败（retryOrder=0，平台未重试，属应用级崩溃）。driver 在 A_R 格全部 16 局跑完后，被 run_eval 内部的身份硬门引爆：
+
+```
+rsi.contracts.errors.ProtocolViolation: eval policy digest mismatch:
+got c000e2e2a1cfce4c, expected a0d3612e158f163b — the eval ran a different model
+```
+
+**验尸结论（不是 adapter 没加载，是两个哈希面搞混）**：
+- policy 身份存在**两个不同的合成公式**：export 侧 `PolicyArtifact.make(kind="trained")`（training/export.py）产出 `a0d3612e…`；eval worker 侧在 `_maybe_load_trained_adapter`（providers/factory.py）里把 artifact 刷新为 **`sha256(base_policy_id + "|" + adapter_digest(state))`**。run_eval 的 `expected_policy_digest` 门校验的是**后者**（worker 真实 digest，防臂覆盖事故的设计），我传的是前者 → 必然不等。
+- `c000e2e2 ≠ a0d3612e 且 ≠ 944c658d（M_0）` 恰恰证明 adapter 加载成功、identity 刷新确实发生——门拦的是"契约写错了模型"，不是"模型跑错了"。
+- **离线复现公式逐位命中**：pod 路径下 `sha256("944c658d…|e5b1f5dd…")` = `c000e2e2a1cfce4c`，与崩溃现场 "got" 完全一致；且 `adapter_digest(adapter.pt)` == export 记录的 adapter_digest（三臂全 True）——导出→重载→身份链本身完好。
+- **关键坑**：base_policy_id 依赖 `policy.model_path` **字符串**（pod /tmp 路径=944c658d，repo 路径=6dc3f76e）——expected 必须从 runtime cfg 经 `policy_identity_digest(cfg)` 推导，不能本地硬编码。
+
+**修复（c9a90df）**：driver 新增 `eval_worker_policy_id()`——用 factory 同源函数（`policy_identity_digest(cfg)` + `adapter_digest`）离线重算 eval worker 面，交叉校验重载 digest==export digest、且≠export 面；**在跑任何 episode 之前**执行（这次错法烧了整整一格 2.2h 才炸，修后同类漂移秒级暴露）；`expected_policy_digest` 与逐任务身份门改用 eval worker 面，export 面只进 fingerprints 作 provenance。入口注释同步改明"结构预检≠digest 面预检"。
+
+**处置**：毒产物归档 `runs/round_b1_adapteval_27b_smoke_r1_poisoned_qz5tb_digestface*`（含 console log）；smoke r2 重提 = **t-20261206171917-onp8e**（STAGE 0 会重新 pin 修好的 driver）。
+
+**军规（新）**：同一实体可能有**多个哈希身份面**（export 面 / eval worker 面）——给校验门传 expected 前必须先读**校验方源码**确认它算的是哪一面，不许拿"我这边产出的 digest"想当然；修复时用校验方同源函数离线重算并逐位对上事故现场，才算公式闭环。
 
 ---
 
