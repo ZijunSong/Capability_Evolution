@@ -164,3 +164,26 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 **军规沉淀：**
 6. **OOM 修法是全训练家族的公共债**：qk2il 的 empty_cache+expandable_segments 修在 evolve 线的 search/proposer，training 模块同病同根却没修——新线复用老模块时，老线的性能/显存债要一并盘一遍（本次 smoke 的真正价值就是把训练本体第一次真正跑起来）。
 7. **torchrun 弹性重启会掩盖第一现场**：rank3 在 backward OOM 死后，重启的 workers 死于 NCCL 级联（broadcast "remote process exited"），pod 日志上第一眼看到的是 NCCL 错——必须回流式日志找**最先死的 rank 的 traceback**（stream log 跨 attempt 追加，各 attempt 的死亡混在一起，按阶段+时间戳排序还原）。
+
+### 迭代 9（2026-12-06 上午，r4 训练实质全绿——三臂训练本体打通 → 只剩 summary 一行 bug）
+
+**r4（t-20261206084310-mzzuv，08:43 上车）第一遍 pod 把三臂训练完整跑通**（OOM 修复实证生效，与 r3 同形状 8.5 分钟即死的位置现在全程无 OOM）：
+
+| 臂 | 身份断言 | 训练 rc | 耗时 | health | 奖励序列 |
+|---|---|---|---|---|---|
+| A（纯 outcome） | PASS aux=0.0 | **rc=0** 09:11 | ~8.5 min | PASS | 0.375 → 0.1875 |
+| B（min 教师差） | PASS aux=0.01 | **rc=0** 09:18 | ~7 min | PASS | 0.375 → 0.25 |
+| C（q 教师差） | PASS aux=0.01 | **rc=0** 09:24 | ~5.5 min | PASS | 0.375 → 0.25 |
+
+**三臂健康读数（r3 观察项收口）**：
+- 每臂 opt==batches==2、零 skip（skip_reason=None、zero_signal_streak=0——每步都有真实梯度）
+- **aux funnel B/C 健康且全活**：arm B step0 非零触发对 124/166 决策、trigger 行 12→28/步、optimizer_updates_with_aux=1/1 步；arm C 同形——**迭代 8 的 prefix_build_failed 担忧被推翻**（那是 arm A rollout 期 teacher 打分路径的噪音，arm A 的 aux 本来就清零，无损失）
+- **臂身份探针精确**：`aux_uses_min_teacher` B 全表 1.0 / C 全表 0.0 / A 无 aux 更新（arm A aux_upd=0 两步=纯 outcome 臂语义正确）
+- round_manifest 三臂 role=B1、train_arm 各对、teacher_plain_bank_digest=''、harness_plan_enabled=True
+
+**第 5 个 bug（确定性，收官拦路）**：STAGE 8 三臂汇总块 `sorted(x for x in lines if x.get("optimizer_steps_done"))` 排序的是 **dict 列表本身**（值恒真值）→ `TypeError: '<' not supported between dict and dict`。pod 0 三臂 rc=0 后死在这里；平台重试 pod 1 完整展示设计语义（launch 字节复用 ×3 → .train_done 跳过 ×3 → **真产物上复验 train-health PASS ×3** → 同一 TypeError）。修复=改 `max(int(...) ...)`，**逐字 heredoc 对 /mnt 真实产物重放 PASS**（三臂 ok=True opt=2/2 + complete 行，rc=0，commit 65d2d65）。
+
+**formal 外推**：烟测每臂 2 步 ~7 分钟 → formal 21 步 ≈ 70 分钟/臂，三臂 ≈ 3.5h（远好于 8-14h 保守估计）。r4 剩余重试会在 STAGE 8 同点确定性烧完（每次 ~15-20 min，产物无损）；r5 重提后三臂幂等跳过 + 复验 + 修后 summary → 干净 succeed 收口。
+
+**军规沉淀：**
+8. **汇总/报告类 python 块照样要逐字重放**——它读的是刚产出的真实文件（最便宜的"真实数据重放"条件），排序/聚合一行 bug 就能让全绿训练以 failed 终态收场；写这类块时对"每行取什么"要显式（取字段值排序，不是排对象）。
