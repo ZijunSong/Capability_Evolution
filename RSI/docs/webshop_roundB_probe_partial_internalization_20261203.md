@@ -421,3 +421,39 @@ VerificationGate / CompletionGate 的 before_model 恒为空 patch；residual �
 - **判读分支（预登记，运行后不改）**：smoke 全绿 → 按 0b2b769 预登记配方发 B1 formal 训练（frozen 42 批调度、train_valid 幂等、RSI_TRAIN_RESUME=1）；smoke 失败 → 按 entry 日志逐段排查（重试不救代码病）。
 - **(c) 线 formal 判读（同晚，全文见 docs/webshop27b_prose_defect_fix_20261205.md 迭代 3）**：t-20261205141614-dlz7d succeed，截断层 512 重绘 53.7% → 768 67.3%（**+13.7pp ≥ +10pp 预登记规则达成**）→ 1024 74.7%；早停负对照层 82%→92%（噪声地板性质照常，但"早停=硬状态"的推断被削弱）。诚实分解：54% 截断态同上限换种子即恢复=**散文病大头是种子方差（生成双峰）**，上限净边际效应 ≈ +8pp(768)/+11pp(1024)；人口级投影废回合率 21.6% → ~10%(768)。按预登记分支：推进**配对整局评测预登记**（512 minimal 真值 vs 768 minimal，唯一变化=max_new_tokens，同面板同种子，官方指标主判）——属轮次 2 部署形态，不回溯改本轮 B1 配方。
 - **两线状态板**：(b) GREEN（迭代 29）→ B1 烟测在途（lcacb）；(c) 诊断规则达成 → 配对整局评测预登记是下一步（新栈，烟测先行）。
+
+### 迭代 31-27B（2026-12-06，B1 烟测 lcacb 实质全绿 → formal b4dpk succeed 收口——训后部署验收预登记 + 栈落地）
+
+- **B1 烟测（t-20261205223431-lcacb）succeed 实质全绿（12-06 晨核验）**：STAGE 2/7 pytest 门绿、2 步 mean_r 0.281→0.193（奖励活）、d_bank 0.01993→0.01846（bank 梯度在）、trigger 210→275、health OK、rc=0 → 按预登记发 formal。**B1 formal 训练（t-20261206083922-b4dpk）succeed（10:14→14:32 attempt-3 rc=0，~4h18m）实质核验全绿**：STAGE 1-7 全过、pytest 门绿、**21/21 优化步**（opt_done=21 at step=20）、mean_r 全程 0.42-0.70 无塌缩、**d_bank 每步非零**（0.012-0.029，训练 bank 消费端口径实测非零=军规要求）、trigger 140-205/步、aux_used 非零（2.0-28.0）、`train health OK: batches=21 opt=21 d_bank_max=0.02854`、EXIT rc=0。教训：**训练/eval 监视器从默认 list 分页（page size 10）翻页后变盲（轮询 `?` 9h）——watcher 必须用 `--name <jobid> --output json` 查询（分页免疫）**。
+- **训后身份（train/export/policy_artifact.json）**：policy_id `2be0edc3…`、parent `944c658d…`（=27B minimal M_0）、adapter_digest `f551853d…`；T_R 评测 worker digest = sha256(base|adapter) = `1c787cb2…`（factory.py:91 公式）。
+- **下一步预登记（主线 §7 部署验收，运行后不改）**：**双格同面板 decision_dev 96**（冻结 manifest `data/splits/round_20261203_webshop_split.json` role=decision_dev，96 题已核）× seeds {42,123}，官方 scorer，(task,seed) 配对 bootstrap 10k（seed 20261206）95% 双侧：
+  - **T_R = 训后 adapter + residual bank eba4106e**（剪除部署 H_1=R_1 候选；RSI_POLICY_ADAPTER=train/export，factory 严格 LoRA 装载 r32/α64/Qwen3 targets）
+  - **M_E = 父（无 adapter）+ 校准 overlay bank 8f5b7a4d**（被 (b) 探针 GREEN 的运行时形态 E_1）
+  - **发布规则：pooled delta T_R − M_E ≥ −2.0pp → PASS → 发布 H_1=R_1（剪除部署）；FAIL → 保留运行时 harness 并如实留档**。
+  - 身份纪律：run_eval(expected_policy_digest=…, expected_bank_digest=…) 服务内硬拒绝（full digest 由 driver 用服务同款 loader 算并断言前缀）；产物级幂等（同身份 artifact 采信/异身份归档 _stale_*，prose-eval r4 同款）；expected 文件名=eval_decision_dev_bank_<bank8>_<seed>_<policy16>.json（确定性）。
+  - 副指标（非门槛）：废决策率（T_R 是否降低散文病）/平均决策数/terminated_reason 分布/infra+model failures 全零断言。
+- **栈（本迭代落盘，提交见 git）**：driver `scripts/run_round_b1_adapteval_webshop27b_20261206.py`（紧凑双格 run_eval Python API 直调 + 产物级幂等 + 配对聚合）+ 入口 `scripts/entry_round_b1_adapteval_webshop27B_8gpu_20261206_r1.sh`（克隆 prose-eval dep 链逐字 + ALFWorld adapteval 的 fresh-namespace 归档/adapter 预检/报告门模式）+ submit（proven CLI 形态，desc 462 字≤500 已自检，queue 2334/p5/retry 5）。本地干跑：driver 语法+身份链+decision_dev=96+产物路径确定性全绿。
+- **判读分支（预登记）**：smoke（8 题×1 seed）全绿 → formal（96×2 seeds）；smoke 失败 → pod 日志逐段排查。
+
+### 迭代 32-27B（2026-12-06 深夜，adapteval smoke khl7f r1 死因闭环：漏克隆一行 export → 全员 domain_skipped 静默 → 身份回退裸 base → T_R 门拒——修复 r2 重提）
+
+**结果**：r1（t-20261206231539-khl7f）第一实例 23:28:11 rc=1 死于 T_R 格身份门
+`ProtocolViolation: eval policy digest mismatch: got 944c658da474face, expected 1c787cb21ec50993`。
+平台自动重试第二实例注定同死（入口嵌在 job spec 里），已 cml stop 收殓，r2 修复重提。
+
+**死因链（pod console + tee 实时日志 + 本地 CPU 复现，五步闭环）**：
+1. worker 层完全正常：8 worker 逐个 `loaded trained adapter ... strict=True`（rank32/alpha64/wrapped160/matched160）→ 领到任务 → **之后零输出**。
+2. `parallel.py` per-task except 分支**静默吞错不打印**（错误只写进 record 的 details.error，门拒后 record 全部丢弃）——console 看不到任何东西，这是本轮取证最大阻碍。
+3. 真凶（本地 CPU 复现 registry 探针直接命中）：`probe_executable("webshop")` → `adapter not ready: flavor=all (full 1.18M-product corpus) needs a large-memory node ... run on CloudML with RSI_WEBSHOP_FULL_ALLOW=1`。**我的入口克隆 prose-eval dep 链逐字时漏了 line 223 的 `export RSI_WEBSHOP_FULL_ALLOW=1`** → probe False → 每个任务走 `domain_skipped` 静默分支（也不打印）→ 全部 record `policy_digest=""`。
+4. 身份聚合：`run_panel_mp` 收尾 `_present=∅` → `worker_identity_out` 不填 → 父进程回退 `policy_identity_digest(cfg)` = 裸 base id 944c658d → T_R 门（expected 1c787cb2）拒。M_E 格永远不会暴露此病（它的 expected 恰好=base id）——**该门在 adapter 格上是"面板是否真的跑了任务"的间接探针**。
+5. 身份链公式本地逐位验证（排除 expected 本身错的假设）：`PolicyArtifact.make("/tmp/rsi_models/Qwen3.5-27B").policy_id` = 944c658da474face ✓；`adapter_digest(export/adapter.pt)` = f551853df7dd6f42 ✓；`sha256(base|adapter)` = 1c787cb21ec50993 ✓ —— expected 无误，纯面板空转。
+
+**修复**：入口补两行 export——`RSI_WEBSHOP_FULL_ALLOW=1`（根因）+ `PYTHONUNBUFFERED=1`（prose-eval 有、我没有；console 缓冲把取证搅成迷雾的帮凶）。重提 r2（`ADAPTEVAL_TAG=r2`，job 名 …-smoke-…-r2）。
+
+**取证方法军规（新）**：
+- ㉜ **克隆 dep 链 = 连 export 行一起逐字**（此前 ㉓ 是"连 image_url"，这次是 export 行——同一军规的第二张面孔：环境变量属于依赖链）。
+- ㉝ **panel worker 的失败有两种静默形态**（domain_skipped 与 per-task except 都不打印）——"worker 领到任务后零输出"不是卡死，是静默 skip/error；判读必须先查这两分支。`policy_digest` 门拒时 got=裸 base id 恰是"面板空转"的指纹（正常应报 worker 组合 id 或至少逐 task 值）。
+- ㉞ **adapter 格的 expected≠base 是身份门的意外红利**：M_E 格 expected=base 永远过门，掩盖面板空转；T_R 格让空转显形。写双格验收时把 adapter 格放第一个跑（本栈就是如此），空转最先炸。
+- ㉟ pod console 是缓冲冲刷（时间戳≠事件时间、缺行），**入口 tee 到共享盘的实时日志才是真现场**——本次真凶是在本地 CPU 复现 registry 探针命中的，不是 pod 日志。
+
+**遗留观察项**：parallel.py 两条静默分支（per-task except / domain_skipped）应加 print——但 ALFWorld 27B formal（duohi）正在跑且 spawn worker 会从共享盘重新 import 该文件，修 src 需等 duohi 终态后另行提交，本线不阻塞。
