@@ -1,0 +1,88 @@
+# WebShop 9B 视图层账本探针(round_b0_ledger)实验记录
+
+**开线日期:2026-12-06。依据:《HarnessOPD_RSI_Code_and_Experiment_Plan_v2.md》§1 第三类证据(同 checkpoint 开关组件定部署去留)、§"B1 已接受能力之后的能力预算"(选 1 项可投影职责、完整回合量收益);用户指令"继续测试 harness 其他层"。前置:B0 三臂探针判死提示通道(迭代 29)、W1 部署留置配对 GREEN(迭代 31)。**
+
+---
+
+## 一、这条线测什么、为什么
+
+### 1.1 层清点(全部核实过源码)
+
+Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为止的占用情况:
+
+| 钩子 | 通道 | 在 WebShop 9B 上的测量状态 |
+|---|---|---|
+| `before_finish` → FinishEffect.block | W1 拦截 | 部署 +17.71pp GREEN;内化 RED(v3) |
+| `before_model` → ViewPatch.append_instructions | W2 提示 | 三条探针全 RED(净负/净零) |
+| `before_model` → ViewPatch.history_filter / 计算型上下文 | **视图重构层** | **从未测过** |
+| `after_proposal` → ProposalEffect.action/veto | **提案改写层** | **从未测过**(现有 5 组件恒 no-op) |
+
+### 1.2 离线诊断(先于设计,产物 runs/webshop_b0_round_probe_20261205/b0/view_budget_diag.json,脚本 scripts/analysis/webshop_view_budget_diag_20261206.py)
+
+用 B0 formal R 臂的 24 局完整事件流(431 决策)量化了两件事:
+
+**视野丢失是结构性的**(渲染器 8000 字符预算、旧历史先丢、`runtime/context.py:render_view`):
+
+- 每回合观测总量均值 ~22,600 字符(R 臂),渲染预算 8,000——**平均约七成看过的信息在回合后半段掉出模型视野**;
+- 431 个决策里 352 个(82%)存在丢历史,**20 局里 19 局从第 2-5 个决策就开始丢**;
+- 视野可见比例(历史≥5 事件时)仅 **31%**,平均只剩 **3.57 个事件**(约 3-4 步记忆);
+- header(任务+工具表+协议+bank 提示)固定占 **3,082 字符 = 38.5% 预算**。
+
+**信息丢失有直接行为签名**:
+
+- 51 次搜索中 11 次(22%)是同一查询的**重复搜索,其中 8 次发生在首次结果已掉出视野时**——模型在重新搜它看不见的东西;
+- 24 个商品被重复点击;79 例相邻重复动作但仅 1 例发生在失败观测后(多为翻页等正常操作)。
+
+**计划文书点名的"紧邻重复失败命令"候选(§能力预算)在 9B 上几乎没有靶子**:431 决策仅 1 例 → **提案改写层(retry-guard)不在 WebShop 9B 建臂**,如实记录。
+
+### 1.3 设计:视图层"候选账本"组件(round_b0_ledger,单变量 off R)
+
+`CandidateLedger`(`banks/webshop_round_20261203/round_b0_ledger/components/candidate_ledger.py`):
+
+- **吸收**(`after_observation`):解析模型自己看过的页面——搜索页(query + Total results)、商品页(ASIN + 标题 + 价格 + 评分)、非 ASIN 点击序列(选项/翻页/购买按钮);
+- **注入**(`before_model` → append_instructions):紧凑的**纯事实账本**,≤900 字符封顶,无任何祈使句/建议句(W2 的教训:害处在建议文本里)——"searched: q (50 results)"、"item viewed: B09… "标题" Price: $… Rating: …"、"clicks: x-large, Buy Now";
+- **零额外调用**:纯解析,无 LLM/工具调用,确定性;
+- **不碰 W1 范围**:before_finish/after_proposal 恒中立;
+- **bank 构造**:round_b0_ledger = round_b0_w1_only(5 组件逐字节不动)+ candidate_ledger,单变量审计入 build 脚本,digest **7e6d4c384971d166**。
+
+**机制假设**:账本把掉出视野的候选信息放回视野 → 减少重复搜索/重复点击、购买决策有据 → 回合成功率上升、磨预算下降。**这一层和三条判死的提示通道的本质区别:注入的是模型自己看过但掉出去的动态事实,不是任何静态建议。**
+
+## 二、固定身份
+
+- 模型/面板/种子/评分:与 B0 完全一致(Qwen3.5-9B、decision_dev 96 题 × seeds 42/123、官方 harsh_success)。
+- **R 臂直接复用 B0 formal 冻结产物**(runs/webshop_b0_round_probe_20261205/eval,bank 23e1b316)——复用合法性核过:评测链路模块自 14dc1ee 零字节 diff;配对工具断言 policy digest 全臂一致。
+- **R_ledger 臂新跑**:banks/webshop_round_20261203/round_b0_ledger(7e6d4c384971d166)× 2 seeds。
+- 本地回归(先于发车):组件单测 15/15 绿;431 条真实决策事件流全量重放——0 异常、93.7% 决策账本非空、账本均长 539 字符(≈11% 历史预算)、封顶触发 16%。
+
+## 三、判定规则(预登记,先于任何运行)
+
+- **主判定**:`R_ledger − R` 任务级配对 10k bootstrap 点估计 **≥ +2.0pp 且双 seed 正向** → GREEN:账本作为**运行时部署候选**留置(接 W1 留置结论),并按计划 §"选中提示可以公开投影"启动内化调查(账本文本可从公开视图计算,投影通道天然可验证)。
+- 不达标 → RED,按军规⑲写形态刻画(净负/净零/欠裕度),账本处置:部署不留(成本轴只作参考)。
+- **机制读数(无论 GREEN/RED 都报)**:决策数、购买率、每任务 actor 输出 token/墙钟(eval 产物可算的轴;eval 产物步记录无动作文本,重复搜索普查改为 **GREEN 后置**——对 R_ledger 臂跑 12 题收集器小样,与诊断基线 11/51 对照)。
+- **成本上限**:账本注入导致 prompt 变长是预期内成本,无成本帽门(与提示臂不同:账本的 token 开销小且有界,先测效应)。
+- 面板 96 题 × 2 seeds 是初值,烟测先验栈;失败产物先归档再重跑(assert_fresh_eval_dir 教训)。
+
+## 四、实现落点
+
+| 文件 | 作用 |
+|---|---|
+| `banks/webshop_round_20261203/round_b0_ledger/components/candidate_ledger.py` | 账本组件(源真值) |
+| `scripts/build_webshop_ledger_bank.py` | bank 构造 + 单变量字节审计 + 新进程 digest 校验 |
+| `tests/unit/test_webshop_b0_ledger.py` | 组件单测 15 条(解析器/去重/封顶/确定性/纯事实断言/bank 加载) |
+| `scripts/webshop_ledger_pair.py` | 两臂配对报告(复用冻结 P2 机器,R_ledger − R,机制读数含重复搜索率) |
+| `scripts/entry_webshop_ledger_probe_9B_8gpu_20261206_r1.sh` | 8 卡入口(LEDGER_MODE=smoke/formal,单臂评测 + ref 门 + 报告) |
+| `scripts/submit_webshop_ledger_probe_8gpu_20261206_r1.sh` | 提交包装 |
+| `scripts/analysis/webshop_view_budget_diag_20261206.py` | 离线诊断(视野丢失 + 重复命令普查) |
+
+## 五、迭代记录(时间线)
+
+### 迭代 1(2026-12-06,诊断 + 设计 + 实现 + 本地验证全绿,发烟测前)
+
+- 层清点(§1.1)、离线诊断(§1.2)、设计定稿(§1.3)、bank 构造与审计、单测 15 绿、真实记录回归绿(§二)。
+- 判定规则预登记(§三),先于任何运行。
+
+（后续迭代随运行推进追加。）
+
+## 六、遇到的问题与解决(随线追加)
+
+1. **组件加载器要求四钩子齐全**(build 时 load_bank_ref 报 missing hook 'after_proposal'):组件协议是完整钩子面,中立行为也要显式实现——补 after_proposal/before_finish 中立钩子后过。
