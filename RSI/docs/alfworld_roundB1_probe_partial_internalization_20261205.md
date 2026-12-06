@@ -212,6 +212,24 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 
 **提交附记**：本节内容随 8dc0e86 入库（该 commit message 归属 9B 线验尸，27B 迭代 8 为并行会话捎带；正式发车 job ID 由本附记补记）。另：并行 9B 线在 hf_reference.py backward 加了 empty_cache OOM 防护（其 48 用例验证），27B formal pod 晚于该改动落盘，按当前工作树部署——对 27B 为保护性变化（27B 大模型 backward 同样有 autotune OOM 风险），接受并在 provenance 里如实记录。
 
+### 迭代 9（2026-12-06 下午，三臂 formal 训练全绿终判读——B1 训练阶段收口）
+
+三臂并行起跑（配额释放，非排队串行），全部 完成，STAGE 7 臂感知断言逐臂过 + 离线逐条实质核验：
+
+| 臂 | job | runTime | 步 | aux 路由验收 | 关键读数 |
+|---|---|---|---|---|---|
+| **A outcome-only** | ilp0y | 5h18m | 21/21 ok | **三重全零**：aux_entered_backward ×21=0、n_aux_rows 合计 0、aux_loss 全零 | reward 0.375~0.8125（均值 0.634）；export policy `a0d3612e…` |
+| **B min 教师** | rfqct | 3h19m | 21/21 ok | **21 步全 aux_uses_min_teacher=1.0**（min 路由零漂移） | d_bank 0.0019~0.0688 非零；aux_updates=21 |
+| **C q 教师** | ht2jj | 2h15m | 21/21 ok | **21 步全 aux_entered_backward=1.0**，消费 guided 侧（min=0） | d_bank 0.019~0.052、q_gap −0.008~+0.018 真实变化；**n_aux_gate_blocked=0 ×21**（能力门零误拦）；export policy `02956416…` |
+
+**三臂共同身份锁**（三份 round_manifest 逐字段核）：role=B1、batch_start=0、seed=17、teacher=frozen_round_start、round_start_snapshot=empty、无 init_adapter、student_bank=残余 60495c0c、overlay=a99e6e7b、capability=finish_clear_pending、policy_digest=944c658d（M_0）、sampled_teacher_gap、aux_capability_gated=true。
+
+**健康共性**：三臂 infra episodes 全 0、零 skip_reason（无零信号步）、CISPO 稳定（extreme_log_ratio≈0、ratio_clip≤0.6%）、grad_norm 1.0~3.6 无爆炸、reward 无塌缩、export 全部父身份=M_0、61.8M 可训参数（LoRA r32 α64）。
+
+**运维读数**：三车并行时资源竞争拉长尾车（A 5h18m vs C 2h15m，步速 14.8min vs 6.4min）——wall-clock 上三臂并行仍优于串行（5.3h vs 10.7h），但后续同类排产可错峰提交减小方差。formal 日志与 smoke 日志共用文件名（入口硬编码日期），smoke 日志被覆盖——产物本体在各自 train/ 目录不受影响，教训记为"入口日志名应含 mode 前缀"。
+
+**下一步（计划 v2 §5.1 后续段）**：三臂 adapter 产物评测——设计以 1ep 三臂线先例（adapter 评测 69~73 min/seed）与冻结 decision_dev 面板为底，比较三臂对 finish_clear_pending 的内化程度与残余外挂的相性；评测链单独触发（不自动打 final），设计定稿后再发车。
+
 ### （后续迭代在此追加）
 
 ---
