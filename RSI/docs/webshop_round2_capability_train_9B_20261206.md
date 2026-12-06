@@ -102,6 +102,22 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 - **机制核实(设计假设与实际信号不符,重要)**:collector 无 reward_fn 覆写 → 训练奖励 = `record.value` = **官方 WebShop 塑形奖励**(相似度 0-1,webshop_env.py:636;买错也拿 0.33-0.8,harsh_success 才是 ==1.0,webshop_env.py:647)。迭代 1 写的"买错/没买=0"是设计假设错误;训练 mean_r 0.74 > dev 成功 0.48 的差值就是部分分。**预登记门量的是 harsh_success(任务级 diffs 取 harsh_success 1.0/0.0),formal 会如实测出"塑形奖励是否买来部分分而牺牲买对"**——若成立,RED 形态=部分分农场(reward hacking on partial credit),这是本轮最有信息量的可能结局。
 - **formal 按预登记发车**(烟测绿 → CLAUDE.md 流程直发 formal,优先级 5)。
 
+### 迭代 6(2026-12-07 03:50,验收 formal fr7ev succeed → **判定 GREEN_champion_candidate**)
+
+- **formal 车 t-20261207024343-fr7ev succeed(~65 分钟)**:R2 fresh 96 题×2 seed(训后模型局短,~23s/局)+ R 冻结复用零重跑;report problems=[](R2 逐产物身份门/bank/worker digest/n=96/零 component_errors/零 infra 全过)。
+- **预登记主门 PASS**:
+  - **R2 − R = +5.73pp**(CI [−1.04, +13.02])≥ +2.0pp ✓;
+  - **双 seed 正向:s42 +7.29pp / s123 +4.17pp** ✓;
+  - 28 局恢复 / 17 局退化;n_pairs=192。
+  - R2 成功率 **34.38%** vs R(冻结 champion)28.65%(+5.73pp = 差值逐位吻合)。
+- **能力轴(无论判定都报,如实)**:
+  - **磨预算缺口消灭**:未购率 27.08% → **1.04%**(max_actions 收尾 52/192 → 2/192;veto 步 455 → **0**——模型几乎不再提议未购收尾,W1 拦截转入休眠);
+  - **买错率上升**:44.27% → **64.58%**(+20.3pp)——塑形奖励"早买抓部分分"形状在轴上真实存在(迭代 5 预警被 formal 证实为部分真);
+  - **但净方向为正**:新买下的 26pp 里足够多买对 → 成功率 +5.73pp。塑形部分分农场与买对净增益并存,GREEN 是"净赚"不是"治好买错";
+  - **成本轴大改善**:输出 token/任务 816.6 → 157.3(**5.2×省**)、墙钟 48.9s → 23.3s(**2.1×快**)、决策数 17.74 → 5.95。
+- **诚实边界**:①CI 下界 −1.04 跨 0——门是预登记的点估计+双 seed 正向,GREEN 成立,但精度边界如实注记(MDE ~2.5pp 同 B0 先例);②买错率 +20.3pp 如实入档——买对率本身没被治,是"磨预算→购买"转化净赚;③W1 veto 在部署里保留(休眠非移除)。
+- **处置(按预登记)**:训后 adapter(dedba8bd,父 63eea503)+ 同 champion bank 23e1b316 + 8000 窗口不动 = **champion 候选**;是否实际切换部署身份由用户拍板(本轮不改 champion 部署配置)。
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **(设计层,记录备查)round_manifest 的 role 戳对轮次 2 仍是 "B1"**:service 按 (init_adapter, harness_plan) 组合派生 role,与 campaign 名无关。健康断言保留 role=="B1" 并加注释说明这是戳语义——不要被名字带偏。
