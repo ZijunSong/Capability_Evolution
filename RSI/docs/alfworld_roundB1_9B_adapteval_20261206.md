@@ -40,6 +40,17 @@
 - worker 身份 tripwire 前缀离线锁定并写死进入口（cfg/模型漂移在任何比对可信前响亮失败）
 - smoke 待提交：`submit_round_b1adapteval_alfworld9B_8gpu_20261206_r1.sh`（ADAPTEVAL_MODE=smoke）
 
+### 迭代 2（2026-12-07 凌晨，smoke eosbk 实质全绿 → formal 发车）
+
+**t-20261206232337-eosbk（23:23 → 00:09 succeed，~46min）**。链路验证逐项过：
+
+- worker 身份**活体**逐字命中离线锁（A=…3d370922 B=…7f8b28f0 C=…4a6a8e64）——tripwire 在 pod 上成立
+- 四格全跑通 probe_dev 16 题 × s42：A_R 81.25% / B_R 68.75% / C_R 50% / C_E 50%；64/64 行、零 component_errors、bank 冻结、smoke 正确不带 baseline、报告 ok=True
+- 过程小坑（不影响产物）：监视器首版把 `cml custom_train describe` 写成 `--job_id` 旗标（实为位置参数），白轮询 30min 修正——job 实际一直健康在跑
+- **形态观察（smoke 读数不进正式结论）**：① C 臂 episode 显著更长（cmd 中位 44-47 vs A/B 13-15）；② **C_E−C_R 恰 0.0（16/16 逐题零差、CI[0,0]）**——运行时 q 挂回对 C 的成败集零改变，与"q 已被 C 内化"一致；③ C−B −18.75pp / C−A −31.25pp 为负，晋级门判读交 formal（16 题富集面板单 seed，样本过小）
+
+formal = t-…（ADAPTEVAL_MODE=formal）：decision_dev 96 × s42/123 × 4 格 = 768 局 + 192 行复用 baseline，预计 4-5h。
+
 ### 预登记判读规则（发 formal 前不变）
 
 - 开发晋级 = C−B ≥ +2.0pp **且** C−A ≥ 0 **且** (C,R)−(M_parent,E) ≥ −2.0pp（两种子、任务级区间）
