@@ -80,9 +80,19 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 
 - 层清点(§1.1)、离线诊断(§1.2)、设计定稿(§1.3)、bank 构造与审计、单测 15 绿、真实记录回归绿(§二)。
 - 判定规则预登记(§三),先于任何运行。
+- 配对工具本地替身验证:两臂同指冻结 R 产物 → 精确 0.00(CI [0,0],384 局,0 恢复/0 退化);fail-closed 验证:错误 bank digest 正确拒绝。
 
-（后续迭代随运行推进追加。）
+### 迭代 2(2026-12-06,烟测 t-20261206161003-bpqwg succeed,机制验证全过)
+
+- 烟测 12 题 × 2 seed 全链跑通:账本 bank(7e6d4c38)评测产物 2/2 ok、ref 门/policy 身份锁/配对报告全过,report problems=[]。
+- **机制验证(component_triggers/effects)**:candidate_ledger 每题触发 16-91 次,`changed_view` 4-29 次(注入真实生效),`errored: 0`;`changed_action: 0`(改写层中立正确);W1 veto 由继承组件照常工作(g01065 changed_action=4)。注:产物不序列化渲染视图,机制验证走 component_effects 计数字段。
+- 成本读数:每任务输出 token 1159.6 vs R 臂 841.2(+38%,账本注入+决策数 22.2 vs 19.2);墙钟基本持平(115s vs 118s/任务)。
+- 烟测面板效应读数 −12.5pp(24 局,R_ledger 1/24 vs R 4/24)——**面板太小不作判读**,判定门在 96 题正式面板。
+- formal t-20261206163619-wiiv2 随即发车(96 题 × 2 seed,预计 ~1h)。
+
+（后续迭代随 formal 终判读追加。）
 
 ## 六、遇到的问题与解决(随线追加)
 
 1. **组件加载器要求四钩子齐全**(build 时 load_bank_ref 报 missing hook 'after_proposal'):组件协议是完整钩子面,中立行为也要显式实现——补 after_proposal/before_finish 中立钩子后过。
+2. **提交重试环把路径 bug 当配额拒绝重试了 12 次**:后台环工作目录是仓库根而非 RSI/,相对路径 `scripts/submit_...` 不存在,循环误标"likely quota/reject"烧完全部尝试。军规:重试环必须对 "No such file or directory" 类错误立即失败退出,只对配额/限流类错误重试;提交包装一律用绝对路径。
