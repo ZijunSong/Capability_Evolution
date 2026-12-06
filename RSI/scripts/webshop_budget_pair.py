@@ -7,16 +7,18 @@ R_big = fresh eval, EVERYTHING identical to the frozen R arm except
 runtime.max_chars=16000 (bank held at round_b0_w1_only 23e1b316).  R
 artifacts are reused frozen B0 formal products.
 
-Identity semantics (DIFFERENT from the bank-variable probes): max_chars is
-part of the protocol identity hash (context.py policy_identity_digest), so
-the two arms MUST have different policy digests — that difference IS the
-manipulation marker.  Gates here:
+Identity semantics (IMPORTANT, smoke-verified lesson): the trace/artifact
+``policy_digest`` is the MODEL identity (PolicyArtifact.policy_id =
+base_model_id, runtime/loop.py:473) — it does NOT embed max_chars.  The
+window size lives in the CONTEXT protocol hash
+(rsi.runtime.context.policy_identity_digest), which is not serialized into
+eval artifacts.  Therefore in this probe:
   - bank digest equal across arms (both 23e1b316…),
-  - per-arm policy-digest consistency (1 distinct value per arm),
-  - cross-arm policy digests DIFFERENT (--digest-relation different),
-  - model/panel/seeds held fixed by construction (entry + frozen panel).
-Pass --digest-relation equal for the stand-in self-test (both arms pointing
-at the same frozen dir, which validates the pairing machinery only).
+  - policy digest EQUAL across arms (same model — the correct single-variable
+    check at the model level),
+  - window manipulation verified in the ENTRY by constructing
+    build_runtime_parts(cfg.section("runtime")) — the exact worker code path —
+    and asserting context_policy.max_chars == 16000 in-pod.
 """
 
 from __future__ import annotations
@@ -58,8 +60,8 @@ def main() -> int:
     ap.add_argument("--expected-tasks", required=True)
     ap.add_argument("--seeds", required=True)
     ap.add_argument("--split", default="decision_dev")
-    ap.add_argument("--digest-relation", choices=["different", "equal"], default="different",
-                    help="expected cross-arm policy-digest relation (different=formal, equal=stand-in self-test)")
+    ap.add_argument("--digest-relation", choices=["equal"], default="equal",
+                    help="(legacy arg, kept for CLI compat) policy digest = model identity, must be EQUAL across arms")
     ap.add_argument("--out-dir", required=True)
     args = ap.parse_args()
 
@@ -114,14 +116,11 @@ def main() -> int:
     for arm in arms:
         if len(arm_policy[arm]) != 1:
             problems.append(f"{arm}: policy digest not consistent across seeds: {sorted(arm_policy[arm])}")
-    same = arm_policy.get("R_big", set()) == arm_policy.get("R", set())
-    if args.digest_relation == "different" and (same or not arm_policy.get("R_big")):
+    if arm_policy.get("R_big", set()) != arm_policy.get("R", set()):
         problems.append(
-            "cross-arm policy digests must DIFFER (max_chars is part of the protocol identity; "
-            f"identical digests mean the window manipulation did not happen): R_big={sorted(arm_policy.get('R_big', set()))} "
+            "policy digest (= MODEL identity) must be EQUAL across arms in the budget probe "
+            f"(single variable = window, model held fixed): R_big={sorted(arm_policy.get('R_big', set()))} "
             f"R={sorted(arm_policy.get('R', set()))}")
-    if args.digest_relation == "equal" and not same:
-        problems.append("stand-in mode expects equal digests")
     if problems:
         print(json.dumps({"ok": False, "problems": problems}, indent=2, ensure_ascii=False))
         return 2
@@ -132,7 +131,7 @@ def main() -> int:
         "identity": {
             "bank_digest16": sorted(set(bank_digests.values()))[0][:16],
             "policy_digests16": {a: sorted(arm_policy[a])[0][:16] for a in arms},
-            "digest_relation": args.digest_relation,
+            "digest_relation": "equal_required_model_identity",
             "expected_tasks": len(task_ids),
             "seeds": seeds,
             "arm_eval_dirs": arm_dirs,

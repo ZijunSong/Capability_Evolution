@@ -3,9 +3,10 @@
 # 迭代 4, pre-registered): R_big arm — EVERYTHING identical to the frozen R arm
 # except runtime.max_chars 8000 -> 16000 (bank held at round_b0_w1_only
 # 23e1b316, no new component/bank), paired against the FROZEN B0 formal R
-# artifacts.  max_chars is part of the protocol identity hash, so the two arms
-# legitimately carry DIFFERENT policy digests — that difference is the
-# manipulation marker asserted by the pair tool (--digest-relation different).
+# artifacts.  Artifact policy_digest = MODEL identity (never changes here);
+# the window manipulation is verified in-pod by building the ContextPolicy
+# through the worker-identical code path and asserting max_chars (smoke
+# pksxj lesson: eval artifacts serialize no window field).
 #
 #   R_big - R -> view-budget effect (pre-registered gate: >= +2.0pp dual-seed
 #               positive -> GREEN deployment-config candidate; special shape
@@ -202,6 +203,22 @@ cfg["runtime"]["max_chars"] = $NEW_MAX_CHARS          # THE single variable
 yaml.safe_dump(cfg, open("$RUNTIME_CFG", "w"), sort_keys=False, allow_unicode=True)
 print("cfg ready:", cfg["campaign_id"], "max_chars 8000 ->", cfg["runtime"]["max_chars"],
       "->", cfg["suite"]["split_manifest"])
+
+# In-pod plumbing assertion: construct the ContextPolicy through the EXACT
+# code path the parallel eval workers use (load_config -> build_runtime_parts)
+# and assert the window actually is the manipulated value.  Eval artifacts do
+# not serialize any window/context field (smoke pksxj lesson), so this is the
+# only direct manipulation verification available.
+import sys as _sys
+_sys.path.insert(0, "$RSI_ROOT/src")
+from rsi.config import load_config
+from rsi.runtime.factory import build_runtime_parts
+_parts = build_runtime_parts(load_config("$RUNTIME_CFG").section("runtime"))
+_got = int(_parts.context_policy.max_chars)
+assert _got == $NEW_MAX_CHARS, (
+    f"[FATAL] window plumbing broken: build_runtime_parts gave max_chars={_got}, "
+    f"expected $NEW_MAX_CHARS (the R_big arm would silently run at the wrong window)")
+print(f"[GATE] window plumbing PASS: ContextPolicy.max_chars={_got} (worker-identical path)")
 PY
 
 echo "== split digest gate =="
@@ -289,7 +306,6 @@ python3 scripts/webshop_budget_pair.py \
   --expected-tasks "$BG_DIR/expected_tasks.json" \
   --seeds "[${SEEDS// /,}]" \
   --split "$EVAL_SPLIT" \
-  --digest-relation different \
   --out-dir "$BG_DIR"
 python3 - <<PY
 import json, sys
@@ -317,7 +333,7 @@ elif identical:
 else:
     print("[VERDICT]", "RED/not-passed — shape per 军规⑲: no budget raise")
 print("identity: banks equal", rep["identity"]["bank_digest16"],
-      "policy digests (must differ)", rep["identity"]["policy_digests16"])
+      "policy digests (model identity, must be equal)", rep["identity"]["policy_digests16"])
 PY
 
 step "budget probe END (mode=$BUDGET_MODE)"

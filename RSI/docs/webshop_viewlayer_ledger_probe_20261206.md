@@ -122,6 +122,14 @@ Harness 组件协议有四个钩子(`src/rsi/harness/component.py`),到今天为
 - 成本轴:prompt 随预算变长(≈+8k 字符/决策),输入 token 产物未追踪,墙钟如实报;无成本帽(先测效应,与账本探针同理)。
 - 机制读数:决策数、veto 步、购买率、墙钟;eval 产物仍无重复搜索普查通道(同迭代 3 结论)。
 
+### 迭代 5(2026-12-06,烟测 pksxj failed = 身份断言建错,修复后重发)
+
+- 烟测 t-20261206174005-pksxj 在配对报告步 fail-closed 退出:**R_big 产物 policy_digest 与冻结 R 完全相同**(63eea503…)→ 我的门判"操纵未发生"。
+- **根因(重要语义澄清)**:产物/trace 的 `policy_digest` = **模型身份**(`policy.policy_artifact.policy_id` = base_model_id,runtime/loop.py:473;providers/factory.py:108 `policy_identity_digest` 同源)——**它根本不含 max_chars**。含窗口的是 `rsi.runtime.context.policy_identity_digest`(RENDERER|ACTION|CONTEXT_POLICY_ID|**max_chars**|profile),这个哈希**不落产物**。两个同名 digest 不同物,我把它们混了。烟测门挡下的是我的错误断言,而非真回归。
+- 窗口操纵的真实验证(代码链逐环核实):入口写 cfg(print 16000)→ worker `load_config(payload["config_path"])` → `build_runtime_parts(cfg.section("runtime"))`(factory.py:61 读 runtime.max_chars)→ MinimalLoop(context_policy)→ loop.py:532 `context_policy.render(view)` → `render_view(max_chars=self.max_chars)`。链路封闭,但产物侧无任何窗口字段可证。
+- **修复**:①配对工具语义翻转——policy_digest(模型身份)两臂**必须相等**(这才是单变量检查);②入口新增**在舱管道断言**:用与 worker 完全相同的代码路径(load_config→build_runtime_parts)构造 ContextPolicy,断言 max_chars==16000——这是窗口操纵唯一可用的直接验证;③替身自测复验 0.00。
+- 失败产物按军规⑥归档后重发烟测。
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **组件加载器要求四钩子齐全**(build 时 load_bank_ref 报 missing hook 'after_proposal'):组件协议是完整钩子面,中立行为也要显式实现——补 after_proposal/before_finish 中立钩子后过。
