@@ -1,0 +1,68 @@
+# WebShop 9B 轮次 2 能力训练(round2_webshop9b_20261206)实验记录
+
+**开线日期:2026-12-06。用户指令:"轮次2训练吧"。背景:B0 探针终判 RED,其裁决文本明确"剩余能力缺口(买错 44%、磨预算 27%)归轮次 2 训练领地";视图层三形态(加法/减法/预算)同日全测闭合,全部 RED,部署面不再有杠杆——下一杠杆只剩权重本身。**
+
+**线定位(先说清这条线不是什么)**:
+- 不是 B0T 三训练臂——那是"内化信号对比"设计,门 = B0 GREEN,B0 实际 RED,按预登记不排期,保持关闭;
+- 不是 W1 内化训练——9B 的 W1 内化已被探针判死(部署 +17.71pp GREEN 但训不进权重);
+- **是轮次 2 能力训练:champion 部署条件不变,在部署"里面"训权重,攻能力缺口。**
+
+---
+
+## 一、这条线要解决什么问题(白话)
+
+Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(minimal 22.82% → +25.02pp,增益几乎全来自 W1 拦截)。但 B0 探针同时量出了两个**权重层面**的缺口:
+
+| 缺口 | B0 量到的形态 | 白话 |
+|---|---|---|
+| **买错 44%** | 购买里 44% 买了错商品(harsh_success=0) | 模型会买,但经常买不对 |
+| **磨预算 27%** | 27% 的回合没买就结束(被 W1 拦截后磨到动作耗尽) | 被拦"还没买完"之后,模型不会真的去找对的东西买,只会空耗 |
+
+这两个缺口都是**在 champion 部署条件下**(W1 在环、8000 窗口)量出来的——所以训练也必须在**同一条件**下进行,否则训出来的改进对不上部署的真实工况。这就是"在哪个战场训练就在哪个战场打仗"。
+
+**机制假设**:官方成绩就是纯结果奖励(买对=1、买错/没买=0)。让模型在 champion 部署条件下大量滚动回合,买错的拿 0 分、磨预算的拿 0 分、买对的拿 1 分——策略梯度会自然压"买错"和"磨预算"两种行为的概率,不需要任何老师信号。**这条线没有任何 aux/老师通道**(arm A,aux_weight=0)——内化通道已被判死,轮次 2 只信结果。
+
+## 二、固定身份(逐项核实过)
+
+- **父权重**:裸 Qwen3.5-9B(`/mnt/songzijun/models/Qwen3.5-9B`,无 init_adapter)。核实:round A 的 9B 线是 bank 演化(`evolution.editable_scope: bank_only`,config 里 lr 0.001 是摆设),**round A 从未训过 9B 权重**;所有冻结评测产物(B0/ledger/budget 的 R 臂,policy digest 63eea503)评的都是这个裸基座。轮次 2 = 9B WebShop 权重第一次被训。
+- **student_bank(训练时的在环 bank)= round_b0_w1_only(23e1b316)**,即 champion 部署本身:训练回合里 W1 拦截真实生效,模型学会"被拦之后继续找、买对"。entry 里加了 digest 钉(≠23e1b316 直接 FATAL)。
+- teacher_overlay_bank = round_b1_overlay(e5caf6bb):**仅身份簿记**(harness_plan 结构要求三件套齐全);arm A 消费为零(ALFWorld 三臂 formal 实证:arm A aux_upd=0)。teacher_plain_bank 不设。
+- **训练臂 = train_arm A(纯 outcome)**:aux_weight=0.0;`service.py` 契约强制 arm A 必须 aux=0(双向校验,config 和 manifest 两头断)。arm A 机器已在 9B ALFWorld 三臂 formal(fmdlx)21 步全绿验证。
+- teacher_sync=frozen_round_start(空快照=冻基座老师,身份面);seed 17,pair-seed-17。
+- **超参(9B 值,来自 9B B1 模板)**:lr 1e-5、8 卡 × 2 局/步 = 16 局/步、21 步(batch_start 0,42 批冻结调度的前段窗口)、checkpoint 每 5 步、skip_globally_zero_signal + 连续 3 个零信号批停训(防训练空转)、retry 5 + RSI_TRAIN_RESUME=1。
+- schedule = `data/schedules/round_webshop_20261203_42batch.jsonl`(冻结,16 局/步 × 42 步)。
+- runtime 与部署逐字段一致:max_chars 8000、max_actions 30、max_new_tokens 512、temperature 1.0、profile react_zero_shot_v1。
+- round_manifest role 戳 = "B1"(service 按"无 init + harness_plan"组合派生,与 campaign 名无关——这是戳的语义,不是本线目标)。
+
+## 三、判定规则(预登记,先于任何运行)
+
+**训练阶段(本 entry,train-only)不产 GREEN/RED**——训练健康门只有:步数=批数、arm-A 纯 outcome 身份(uses_min==0、aux rows==0)、奖励流有限、pytest 门、config 断言、bank digest 钉。跳批不许凑步数(opt==21 硬断言)。
+
+**验收阶段(单独 stage-gated,训练 GREEN 后另行发车)**:
+- 面板:decision_dev 96 题 × seeds 42/123,bank=round_b0_w1_only(部署不变),训后权重 vs 冻结 R 臂(B0 formal 产物,同面板同种子)。
+- **主门(预登记)**:任务级配对 10k bootstrap 点估计 **≥ +2.0pp 且双 seed 正向 → GREEN**:训后权重成为 champion 候选(部署升级 = 训后 adapter + 同 bank 23e1b316 + 8000 窗口不动);不达标 → RED 按军规⑲写形态。
+- **能力轴读数(无论 GREEN/RED 都报)**:购买率、未购收尾率(磨预算)、决策数、veto 步、每任务输出 token——对照 B0 基线(成功率 28.65%、买错 44%、磨预算 27%),看缺口是否真被训练填了。
+- 无成本帽(训练成本轴在训练阶段已有 reward 流监控;验收按 B0 同款配对机器,如实报)。
+
+## 四、实现落点
+
+| 文件 | 作用 |
+|---|---|
+| `configs/round_20261202/webshop_9b_round2.yaml` | 冻结源配置(9B B1 模板派生,5 处改动:cid/dump 目录/aux 0.0/train_arm A/round_id) |
+| `scripts/entry_round2_train_webshop9B_8gpu_20261206_r1.sh` | 8 卡 train-only 入口(B1 entry 字节克隆 + round-2 手术:bank 钉/arm-A 断言/健康检查换 arm-A 语义) |
+| `scripts/submit_round2_train_webshop9B_8gpu_20261206_r1.sh` | 提交包装(retry 2→5,desc≤500 字节核过) |
+
+## 五、迭代记录(时间线)
+
+### 迭代 1(2026-12-06,设计 + 实现 + 本地验证,发烟测前)
+
+- 侦察定案:计划书 §9 item 2 的 B0T 三臂门 = B0 GREEN,B0 RED → 不排期;B0 裁决把能力缺口划归轮次 2 训练领地 → 开本轮次。
+- 设计关键决策:**训练在 champion 部署条件内**(student_bank=w1_only),不是 residual(那内化目标已判死);信号纯 outcome(arm A),不带任何老师通道。
+- config 派生(5 处改动逐字段断言,diff 审过)、entry 手术、submit 重写。
+- 本地验证:bash -n 双脚本过;config 解析过、无 init_adapter 占位符;student bank digest 钉 23e1b316 实核过;desc 314 字节 ≤500。
+- 烟测计划:ROUND_TRAIN_MODE=smoke(2 步,smoke-only cid `round2_webshop9b_20261206_r1_smoke`),烟测全绿才发 formal。
+
+## 六、遇到的问题与解决(随线追加)
+
+1. **(设计层,记录备查)round_manifest 的 role 戳对轮次 2 仍是 "B1"**:service 按 (init_adapter, harness_plan) 组合派生 role,与 campaign 名无关。健康断言保留 role=="B1" 并加注释说明这是戳语义——不要被名字带偏。
+2. **submit 包装生成时 ENTRY 变量漏改**(还指 B1 entry):sed 只替换了 submit 自身文件名的引用串。修后 grep + test -f 双重验证。军规:克隆式生成 submit 后,必须逐行核对 `ENTRY=` 指向。
