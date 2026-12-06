@@ -93,7 +93,7 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
   - `scripts/entry_round2_accept_webshop9B_8gpu_20261207_r1.sh` + `submit_…r1.sh`(desc 双 mode 压到 442/489 字节 ≤500;--env ACCEPT_MODE 透传,mnop9 教训)。
   - **离线干跑全通**:冻结 R 收集 smoke 24 行/formal 192 行 success 28.65%(与 B0 预登记基线逐位一致,零 problems);gate 机器三向(GREEN +6.25pp CI[2.08,11.46] / 贴线 2.08→GREEN / 单 seed 正→RED 双 seed 门拦截);driver import + 真实 export 运行时身份(worker 521d90aa…)。
   - 修两个自测抓到的 bug:①`run_r2_cell` 默认参数 `split=SPLIT` 在定义前求值(import 即 NameError)→ 改 None 调用时解析;②能力轴初版含 `unpurchased_finish_end_rate`(冻结 R 实测恒 0 死轴)→ 换成买错率/未购率/max_actions 收尾计数。
-- 下一步:验收烟测(12 题 × 42/123,R 冻结烟测产物复用)全绿 → 验收 formal(96 × 42/123)出预登记判定。
+- 下一步:验收烟测(**t-20261207022123-rqhqv**,12 题 × 42/123,R 冻结烟测产物复用)全绿 → 验收 formal(96 × 42/123)出预登记判定。
 
 ## 六、遇到的问题与解决(随线追加)
 
