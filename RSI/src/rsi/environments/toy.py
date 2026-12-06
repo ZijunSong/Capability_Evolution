@@ -19,6 +19,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
@@ -135,6 +137,24 @@ class _ToyFileState:
         }
 
 
+def _toy_test_slow_task_sleep(public_task: PublicTask) -> None:
+    """Test affordance ONLY (duohi stall-watchdog regression smoke, 2026-12-07).
+
+    Opt-in via env: tasks whose task_id is listed in ``RSI_TOY_SLOW_TASK_IDS``
+    (comma-separated exact ids) sleep ``RSI_TOY_SLOW_TASK_SLEEP_S`` seconds
+    inside ``reset`` (i.e. inside the episode timer).  Defaults are inert (ids
+    empty → no sleep), so production behavior is byte-identical when unset.
+    """
+    ids = {
+        s.strip()
+        for s in (os.environ.get("RSI_TOY_SLOW_TASK_IDS") or "").split(",")
+        if s.strip()
+    }
+    sleep_s = float(os.environ.get("RSI_TOY_SLOW_TASK_SLEEP_S", "0") or 0)
+    if ids and sleep_s > 0 and str(public_task.task_id) in ids:
+        time.sleep(sleep_s)
+
+
 class ToyFileWorld:
     """Virtual-filesystem task world (domain ``toy_file``)."""
 
@@ -149,6 +169,7 @@ class ToyFileWorld:
 
     # -- adapter protocol -------------------------------------------------
     def reset(self, public_task: PublicTask, seed: int) -> Observation:
+        _toy_test_slow_task_sleep(public_task)
         meta = dict(public_task.metadata)
         files = {str(k): str(v) for k, v in dict(meta.get("files") or {}).items()}
         if not files:
@@ -308,6 +329,7 @@ class ToyKVWorld:
         self._started = False
 
     def reset(self, public_task: PublicTask, seed: int) -> Observation:
+        _toy_test_slow_task_sleep(public_task)
         meta = dict(public_task.metadata)
         kv = {str(k): str(v) for k, v in dict(meta.get("initial_kv") or {}).items()}
         # Expected answers stay on the evaluator side only.

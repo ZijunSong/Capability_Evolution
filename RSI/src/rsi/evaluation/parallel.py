@@ -177,13 +177,24 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
 
         _last_progress = [time.monotonic()]
         _stall_deadline_s = _stall_min * 60.0
+        # Disarm flag (2026-12-07 duohi 3× postmortem): once this worker's
+        # assignment list is exhausted it sits in the result-return path while
+        # SLOWER workers still grind their own lists; a healthy finished worker
+        # must NOT be killed for the resulting tail-wait gap (all three duohi
+        # attempts died at 94-96/96 when the round-robin-fastest worker's
+        # watchdog fired ~30min after its last completion, minutes before the
+        # cell would have completed).  The watchdog stays armed DURING the
+        # assignment loop — real wedges (provider/env/episode) still die loud.
+        _assignments_done = [False]
 
         def _bump_progress() -> None:
             _last_progress[0] = time.monotonic()
 
         def _worker_stall_watchdog() -> None:
-            while True:
+            while not _assignments_done[0]:
                 time.sleep(30.0)
+                if _assignments_done[0]:
+                    break
                 idle = time.monotonic() - _last_progress[0]
                 if idle < _stall_deadline_s:
                     continue
@@ -200,6 +211,7 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
             target=_worker_stall_watchdog, daemon=True, name="panel-stall-watchdog"
         ).start()
     else:
+        _assignments_done = [False]
 
         def _bump_progress() -> None:  # watchdog disabled: keep the loop uniform
             return None
@@ -396,6 +408,9 @@ def _panel_worker(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 }
             )
             _bump_progress()
+    # All assignments processed — disarm the stall watchdog before the
+    # (potentially long) result-return/tail wait; see _assignments_done above.
+    _assignments_done[0] = True
     return out
 
 
