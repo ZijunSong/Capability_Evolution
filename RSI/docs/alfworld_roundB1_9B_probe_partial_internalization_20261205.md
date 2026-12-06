@@ -187,3 +187,16 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 
 **军规沉淀：**
 8. **汇总/报告类 python 块照样要逐字重放**——它读的是刚产出的真实文件（最便宜的"真实数据重放"条件），排序/聚合一行 bug 就能让全绿训练以 failed 终态收场；写这类块时对"每行取什么"要显式（取字段值排序，不是排对象）。
+
+### 迭代 10（2026-12-06 午间，烟测阶段正式收口 → formal 三臂训练发车）
+
+**r4 烧完收场**：5 遍重试全部死在 STAGE 8 同一行（确定性 bug，每遍 ~20 分钟），11:08 终态 failed——与预判一致，三臂训练产物无损（失败只在汇总打印）。
+
+**r5 干净收口（t-20261206110853-stcmh，11:08 上车 → 11:34 succeed，单 pod ~25 分钟）**，succeed≠有效 军规逐条核过：
+- 三臂 launch 副本字节比对幂等复用 ×3 → `.train_done` 幂等跳过 ×3（复用 r4 训好的产物）
+- 三臂 train-health **在真产物上复验 PASS ×3**（batches=2、opt=2、teacher=frozen_round_start、snapshot=empty）
+- 修后 STAGE 8 汇总跑通：arm A ok=True opt=2/2 last_reward=0.1875 / arm B 0.25 / arm C 0.25（与 r4 产物逐值一致）+ "B1 three-arm training complete" + **EXIT rc=0**
+
+**烟测阶段终局判定：实质全绿。** 三臂训练本体（A 纯 outcome / B min 教师差 / C q 教师差，各 2 有效步）在 t3am 组合镜像上端到端实证：身份断言、预算接线、OOM 防护、臂身份烙印（uses_min B=1.0/C=0.0）、aux funnel、健康门、幂等重试语义、三臂汇总——全部按设计工作。烟测历程 5 个 bug 全部修复并逐字重放验证（r1 转录顺序 → r2 预算断言 → r3 autotune OOM → r4 summary sorted-dict，幂等基础设施在 r2 起持续生效）。
+
+**formal 发车（t-20261206120315-fmdlx，12:03）**：提交脚本内建预登记门 PASS（formal 探针报告 n_tasks=96、seeds [42,123]、gate_pass GREEN、verdict GREEN）。三臂 × 21 有效优化步，冻结 42 批调度共享（b1 段 [0,20]），lr 5e-6，烟测外推 ~70 分钟/臂 ≈ 3.5h（保守帽 6h 监视器）。产物目录 `runs/round_b1_alfworld9b_20261205_r1_arm{A,B,C}/`（与烟测目录隔离）。formal 收口判据：三臂 train-health（opt==batches==21、skip 响亮异常语义、B/C aux funnel、uses_min 臂探针、manifest role=B1）→ 之后 decision_dev 验收 2×2（plan §7，单独阶段门）。
