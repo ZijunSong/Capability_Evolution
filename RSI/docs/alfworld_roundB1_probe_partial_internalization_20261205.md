@@ -190,6 +190,26 @@ ProtocolViolation: PolicyGradientRowV2 680274b1…: token-vector length mismatch
 
 **重提**：t-**20261205224218-kgrld**（22:42，r3）。
 
+### 迭代 8（2026-12-06 上午，smoke r3 三臂全绿终判 → 三臂 formal 发车）
+
+**smoke r3（kgrld，完成，runTime 4478s ≈ 75min）实质核验（succeed≠有效 军规逐条过）**——r2 的修复全部按设计生效：
+
+| 项 | 读数 | 判定 |
+|---|---|---|
+| 三臂 train_result | ok=True ×3，step_0003 落盘，export 齐 | ✅ |
+| 身份锁 ×3 | role=B1、auxiliary_mode=sampled_teacher_gap、train_arm=A/B/C 各臂正确、round_start_snapshot=empty、teacher_mode=frozen_round_start | ✅ |
+| **步 0 三臂逐位同步** | 236 决策 / 236 trigger / 178 有效对 / 58 失败 / reward 0.6875 三臂完全一致（更新前同策略同种子） | ✅ 三臂同步设计实证 |
+| 漏斗全链 | n_decisions=n_trigger（100% 触发）→ views_differ=nonzero=validpairs（对内全员非零 bank 效应）→ B/C 每步 1 次 aux 更新 | ✅ |
+| **A 臂 outcome-only** | optimizer_updates_with_aux 三步全 0（aux 块整块跳过） | ✅ |
+| **B 臂 min 路由** | aux_entered_backward=1.0、**aux_uses_min_teacher=1.0**、d_bank_abs_mean=0.0019 非零 | ✅ |
+| **C 臂 q 教师** | d_bank_abs_mean=0.019/0.038 非零、q_gap_raw_mean=−0.0078≠0 | ✅ |
+| 奖励/基建 | 每步 reward_mean 0.44~0.69 无塌缩；infra episodes 全 0 | ✅ |
+| 教师打分失败 | 计数入 rank_metrics（teacher_score_failures 新键）；可见性行给出失败类型 | ✅（r2 缺的形态信息到手） |
+
+**失败形态定性（r2 验尸要的答案）**：全部失败都是 `prefix_build_failed:public_context_changed`——§5.1 preserves_public_context 契约在工作：引导侧加 hint 后若把公开历史事件挤出渲染窗，整对判废。每步失败 58~175 次（失败率 25~40%/步，随轮次上下文变长而升），**不是基建病而是契约内行为**：配对判废→aux 归零→outcome 行保留，有效对覆盖率仍 60~75%，每步真实 aux 信号入 backward。口径教训：teacher_score_failures 在 rank_metrics 是每秩每步行，此前把 3 步累计（389）对单步决策数（432）比得出 90% 的假读数——漏斗计数器（metrics_global）是**每步口径**，跨步对数必须先按步切齐。
+
+**三臂 formal 发车**：配额 APPLIED=896 LEFT=0（满载），三车按队列调度排队起跑；retry 5 + RSI_TRAIN_RESUME=1 + train_valid 幂等使重试续跑。每臂 21 批，冻结调度 0..20 段。产物目录 `runs/round_b1_27b_20261202_r1_arm{a,b,c}/`。
+
 ### （后续迭代在此追加）
 
 ---

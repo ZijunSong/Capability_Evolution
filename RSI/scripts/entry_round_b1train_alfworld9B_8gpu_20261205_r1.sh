@@ -63,6 +63,11 @@ export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 export ALFWORLD_DATA=/mnt/songzijun/datasets/alfworld
 export RSI_TRAIN_RESUME=1   # cross-attempt continuation (7zk8m postmortem)
+# qk2il OOM playbook (e35be24): the fla gated_delta_rule backward autotune
+# allocates many workspace configs in one burst (jbbr9 r3 died at step 1
+# backward, "Triton Error [CUDA]: out of memory") — expandable segments give
+# the allocator fragmentation headroom for that transient.
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 unset RSI_PANEL_WORKERS 2>/dev/null || true   # env would override config=1; harness_plan refuses >=2
 cd "$RSI_ROOT"
 

@@ -248,6 +248,12 @@ class HFReferenceBackend:
         """
         if not rows:
             return {"token_adv_loss": 0.0, "n_token_adv_rows": 0.0}
+        # Release the rollout/collector phase's cached blocks before the first
+        # backward: the fla gated_delta_rule backward AUTOTUNES on its first
+        # call per shape bucket (benchmarks many workspace configs while this
+        # row's forward graph is resident) and the transient spike OOM'd the
+        # jbbr9 smoke at step 1 (qk2il playbook: empty_cache before big allocs).
+        torch.cuda.empty_cache()
         Z = float(normalizers.global_action_tokens)
         aux_D = float(getattr(normalizers, "global_aux_decisions", 0.0) or 0.0)
         loss_sum = 0.0
@@ -401,6 +407,10 @@ class HFReferenceBackend:
             ):
                 n_aux_family_blocked += 1
             total_loss = loss_tok if loss_aux is None else loss_tok + loss_aux
+            # Per-row headroom: the previous rows' freed graphs stay as
+            # reserved-unallocated; releasing them before THIS row's backward
+            # maximizes room for the fla autotune transient (jbbr9 OOM site).
+            torch.cuda.empty_cache()
             total_loss.backward()
             loss_sum += float(loss_tok.detach().item())
             n_tokens += int(mask.sum().item())

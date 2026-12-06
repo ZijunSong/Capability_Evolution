@@ -145,3 +145,22 @@ ROUND_B1PROBE_MODE=formal bash scripts/submit_round_b1probe_alfworld9B_8gpu_2026
 **军规沉淀：**
 4. **本地预验证必须覆盖每一个模式分支**（smoke/formal 各自的 BATCHES、各开关组合），只重放"会跑的那条路径"= smoke 分支裸奔；r1 教训（转录顺序）+ r2 教训（分支未覆盖）是同一根病的两种症状。
 5. **平台重试幂等必须做在"写产物的地方"（存在 = 重新生成 + 字节比对）**，而不是入口层 skip-if-exists——后者会把身份错误的旧产物当身份默默复用（WebShop 式 skip 的盲区），字节比对既保幂等又保身份漂移必 FATAL。
+
+### 迭代 8（2026-12-06 凌晨，r3 验尸：训练本体第一步 backward OOM → qk2il 修法重提 r4）
+
+**先说好消息**：r2 的两处修复全部实证生效——identity asserts PASS（batches=2，预算接进 launch 副本了）、prepare-launch 字节比对幂等让 5 次平台重试全部安全重入（不再死在存在守卫）。烟雾弹排掉，真正的训练本体第一次暴露。
+
+**现象**：r3（t-20261205212530-jbbr9，21:25 上车）最后一遍 pod 在 arm A 训练本体第一步死：rollout 正常收完（16 局），`joint_update → backward_token_adv → total_loss.backward()` 里 **`RuntimeError: Triton Error [CUDA]: out of memory`**——死点在 fla gated_delta_rule backward 的 `chunk_bwd_kernel_dqkwg` triton kernel，且是 **autotune 阶段**（fla 的 disk-cache autotuner 对首个 shape bucket 连续 benchmark 多个 workspace 配置）。rank3 先死（00:16:06），torchrun 弹性重启（max-restarts=3）后新 workers 在 broadcast 阶段 NCCL 级联死（"remote process exited prematurely"），3 次重启烧尽 → 00:20:59 entry FATAL。
+
+**根因（显存尖峰叠加）**：首个 row 的 backward 里，fla autotune 突发分配大量 workspace（每个被 benchmark 的配置各一套），叠加「9B 模型 + 该 row 前向激活图」驻留 → 越过 79GB。27B 轮次线 qk2il 三死同族（已闭环 e35be24：empty_cache 于大分配前 + 入口 expandable_segments:True），但 training 模块从未得到同款处理——`src/rsi/training/` 全模块**零 empty_cache**。B1 相比 t3am 9B formal 的显存压力更高（harness_plan 挂 residual bank 的上下文更长），尖峰裕度更窄。
+
+**修复（qk2il 修法原样搬到训练线）**：
+1. `hf_reference.py backward_token_adv`：步首（释放 rollout/collector 残留）+ 每 row backward 前（上一 row 已释放的图还占着 reserved-unallocated，放掉给本 row 的 autotune 突发腾顶）各一处 `torch.cuda.empty_cache()`。CPU 环境下是无害 no-op（is_initialized 守卫）。
+2. 入口 export `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`（torchrun 之前）。
+3. 本地验证：py_compile + bash -n + 教师家族 42 绿 + 训练集成 test_training_updates 6 绿（该测试端到端覆盖 backward_token_adv/joint_update）。
+
+**伴随观察（非阻塞，formal 前要核）**：collector 在 arm A（aux_weight=0.0，纯 outcome 臂）也在跑 teacher scoring 路径且全部 `prefix_build_failed:public_context_changed`（rows 保留、aux 清零——arm A 无损失）。但这预示 B/C 臂的 teacher 行可能大面积 build 失败 → aux 信号稀薄。smoke 绿后、formal 前必须核对三臂 train_result 的 aux funnel 指标（n_aux_rows_trigger / aux 使用率），若 B/C 的 aux 行近乎全零则按 plan §5.2 语义如实报告，先查 prefix 重建为何 public context 不一致。
+
+**军规沉淀：**
+6. **OOM 修法是全训练家族的公共债**：qk2il 的 empty_cache+expandable_segments 修在 evolve 线的 search/proposer，training 模块同病同根却没修——新线复用老模块时，老线的性能/显存债要一并盘一遍（本次 smoke 的真正价值就是把训练本体第一次真正跑起来）。
+7. **torchrun 弹性重启会掩盖第一现场**：rank3 在 backward OOM 死后，重启的 workers 死于 NCCL 级联（broadcast "remote process exited"），pod 日志上第一眼看到的是 NCCL 错——必须回流式日志找**最先死的 rank 的 traceback**（stream log 跨 attempt 追加，各 attempt 的死亡混在一起，按阶段+时间戳排序还原）。
