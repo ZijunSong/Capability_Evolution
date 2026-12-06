@@ -171,8 +171,13 @@ for cap, camp in ((512, C512), (768, C768)):
     c["runtime"]["max_new_tokens"] = cap
     p = "/tmp/rsi_prose_eval_27b_cfg_%d.yaml" % cap
     yaml.safe_dump(c, open(p, "w"), sort_keys=False, allow_unicode=True)
+    # imd18 r3 postmortem: run_eval stamps cfg.digest() = digest_of(canonical_json
+    # of the PARSED config) — NOT the file-bytes sha256.  ADOPT/EVALF compare
+    # against this digest, so it must be the service-mirrored value (r3 compared
+    # file bytes -> 123b087d... vs service 48b39df8... -> every attempt FATAL).
+    from rsi.contracts.common import digest_of as _svc_digest
     outs[cap] = {"campaign": camp, "path": p,
-                 "config_digest": hashlib.sha256(open(p, "rb").read()).hexdigest()}
+                 "config_digest": _svc_digest(yaml.safe_load(open(p)))}
 # flattened one-key diff assert: the ONLY differing leaf is runtime.max_new_tokens
 def flat(o, pre=""):
     d = {}
@@ -245,6 +250,8 @@ import glob, json, os, shutil, sys, time
 base, cfgdig = os.environ["EVAL_DIR"], os.environ["CFGDIG"]
 adopt = None
 for fp in glob.glob(base + "eval_final_test_*.json"):
+    if "_stale_cfg_" in os.path.basename(fp):
+        continue  # archived = out of play (never adopt, never re-archive)
     try:
         d = json.load(open(fp))
     except Exception:
@@ -264,6 +271,9 @@ if adopt is not None:
 import re
 stale = []
 for fp in glob.glob(base + "eval_final_test_*.json"):
+    if "_stale_cfg_" in os.path.basename(fp):
+        continue  # already archived — r3 re-archived archives every retry,
+                  # stacking suffixes until the name hit the 255-byte limit (Errno 36)
     try:
         d = json.load(open(fp))
     except Exception:
@@ -296,6 +306,8 @@ name, cfgdig = sys.argv[1], sys.argv[2]
 base = os.environ["EVAL_DIR"]
 hits = []
 for fp in glob.glob(base + "eval_final_test_*.json"):
+    if "_stale_cfg_" in os.path.basename(fp):
+        continue  # archived artifacts never serve as arm results
     d = json.load(open(fp))
     if d.get("seed") is None or d.get("harness") != "minimal":
         continue
@@ -321,7 +333,11 @@ r = d.get("result", d)
 dom = r.get("suite", {}).get("domains", [])[0]
 def val(v):
     return v.get("value") if isinstance(v, dict) else v
-pt = dom.get("per_task", {})
+# imd18 r3 postmortem: domains[0].per_task holds PLAIN FLOATS (official per-task
+# score); the rich dicts (steps / n_decisions / terminated_reason) live at
+# result.per_task.  Read the rich level first, else ndec sums to 0 and the
+# structural tripwire false-fires on a perfectly healthy artifact.
+pt = r.get("per_task") or dom.get("per_task", {})
 n, score = dom.get("n"), dom.get("score", 0)
 nz = sum(1 for v in pt.values() if val(v) and val(v) > 0)
 sk = r.get("skipped_domains", {})
@@ -407,6 +423,8 @@ MODE = os.environ["MODE"]
 def load_arm(camp, dig):
     hits = []
     for fp in glob.glob(f"/mnt/songzijun/Capability_Evolution/RSI/runs/{camp}/eval/eval_final_test_*.json"):
+        if "_stale_cfg_" in os.path.basename(fp):
+            continue  # archived artifacts never enter aggregation
         d = json.load(open(fp))
         if d.get("harness") == "minimal" and d.get("config_digest") == dig:
             hits.append((os.path.getmtime(fp), fp, d))
@@ -420,10 +438,14 @@ def dom_of(d):
 def val(v):
     return v.get("value") if isinstance(v, dict) else v
 
+def rich_pt(d):
+    # domains[0].per_task = plain floats; the rich dicts (steps/n_decisions/
+    # terminated_reason) live at result.per_task (imd18 r3 postmortem).
+    return d["result"]["per_task"]
+
 def wasted_rate(d):
-    dom = dom_of(d)
     tot = wasted = 0
-    for tid, e in dom["per_task"].items():
+    for tid, e in rich_pt(d).items():
         steps = (e or {}).get("steps", []) if isinstance(e, dict) else []
         nd = e.get("n_decisions", 0) if isinstance(e, dict) else 0
         w = 0
@@ -442,7 +464,7 @@ for cap, camp in ((512, os.environ["CAMP512"]), (768, os.environ["CAMP768"])):
     for seed in SEEDS:
         d, dpath = load_arm(camp, dig[str(cap)]["config_digest"])
         dom = dom_of(d)
-        pt = dom["per_task"]
+        pt = rich_pt(d)
         wr, w, t = wasted_rate(d)
         rows.append({
             "cap": cap, "seed": seed,
