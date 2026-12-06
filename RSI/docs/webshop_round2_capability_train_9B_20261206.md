@@ -73,6 +73,12 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 - **根因 1(配置)**:三臂机器(plan v2 §5.2 的 sampled_teacher_gap/train_arm)是后来加到 **ALFWorld** B1 配置的;我从 **WebShop** B1 模板派生,该模板没有 `training.auxiliary_mode` 键 → 默认 paired_differential,与 `train_arm: A` 组合被 service 在 startup 直接拒绝。**修复**:config 补 `auxiliary_mode: sampled_teacher_gap`;entry STAGE 4 加同名断言(把致命点前移到 torchrun 之前);本地复刻 service 守卫逻辑预检通过。
 - **根因 2(烟测模式从未进舱)**:submit 包装没有 `--env` 透传,`ROUND_TRAIN_SMOKE` 从未到达 pod,entry 默认 TRAIN_SMOKE=0 → **标着 smoke 名字的 job 跑的是 formal cid**(`runs/round2_webshop9b_20261206_r1/`)。EXIT trap 打印的 cid 无 _smoke 后缀是唯一直接线索。**修复**:submit 加 `--env ROUND_TRAIN_SMOKE="$SMOKE"`(ledger probe 已证模式);失败产物归档 `runs/round2_webshop9b_20261206_r1_failed_auxmode_20261207`(内含旧配置解析的 stale launch,不可复用)。
 - 修复 commit 0f2ac61;烟测 t-20261207003338-ws3j7 重发(--env 生效后 smoke-only cid)。
+
+### 迭代 3(2026-12-07 01:01,烟测 ws3j7 succeed → arm-A 形态实质全绿 → formal 3gdau 发车)
+
+- **烟测产物直核(不空信平台状态)**:rollout 2/2 = opt 2/2 零跳批;manifest 逐字段 = 设计身份(role B1 戳语义、**train_arm A、aux_weight 0.0、auxiliary_mode sampled_teacher_gap、student_bank 23e1b316 champion**、teacher_plain_bank 空);teacher = frozen_round_start + 空 snapshot(裸基座);**arm-A 纯度探针 uses_min_teacher = 0.0/0.0**(零老师消费,健康检查新语义生效);奖励流 mean_r 0.428 → 0.542,有限且量级正确(champion 部署 dev ~48% 语境);ckpt step_0002 + export 齐。
+- **formal t-20261207010137-3gdau 发车**(21 步,8 卡 × 2 局/步 = 16 局/步,冻结调度前段;预估 ~2-8h)。
+- 奖励读数语义提醒(迭代 3 记录):训练期 mean_r 是 temperature 1.0 探索性 rollout 的官方成绩均值,B0 champion 同工况 dev ≈ 0.48——训练中该值上行 = 好,但**验收只认 decision_dev 96×2 seed 配对门**,训练曲线不作判定。
 - **教训**:①跨家族克隆 config 必查"机器版本"——三臂键是 ALFWorld 侧后加的,WebShop 模板停在旧世界;②平台重试会在同一个确定性错误上烧满 retry,第一现场要趁 pod 日志还在就拉(tee 的文件会被下次尝试覆写);③冒烟名字 ≠ 冒烟语义,env 透传必须显式验证(EXIT 行的 cid 是最容易的核对点)。
 
 ## 六、遇到的问题与解决(随线追加)
