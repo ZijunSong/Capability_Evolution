@@ -135,6 +135,10 @@ training:
   decision_dump_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/round2_webshop9b_20261206_r1/decisions
   dump_rows_dir: /mnt/songzijun/Capability_Evolution/RSI/runs/round2_webshop9b_20261206_r1/rows
   aux_weight: 0.0
+  # plan v2 §5.2: train_arm requires the sampled_teacher_gap mode — the
+  # WebShop B1 template predates the three-arm machinery (ALFWorld B1 config
+  # carries this key; smoke mnop9 attempt-2 ProtocolViolation first scene)
+  auxiliary_mode: sampled_teacher_gap
   aux_skip_zero_outcome_batches: true
   aux_capability_gated: true
   actor_seed_namespace: pair-seed-17

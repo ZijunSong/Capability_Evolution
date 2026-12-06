@@ -253,6 +253,9 @@ t = cfg["training"]
 assert t["method"] == "harness_opd_adv_rl", t.get("method")
 assert "aux_weight" in t, "aux_weight key MISSING (WebShop 27B missing-key incident class)"
 assert float(t["aux_weight"]) == 0.0, f"round-2 arm A is outcome-only: aux_weight {t['aux_weight']} != 0.0"
+assert t.get("auxiliary_mode") == "sampled_teacher_gap", (
+    f"train_arm requires auxiliary_mode=sampled_teacher_gap, got {t.get('auxiliary_mode')!r} "
+    "(smoke mnop9 attempt-2 ProtocolViolation: WebShop B1 template predates the three-arm key)")
 assert int(t["target_optimizer_steps"]) == batches, t["target_optimizer_steps"]
 assert int(t["max_rollout_batches"]) == batches, t["max_rollout_batches"]
 assert int(t["batch_start"]) == 0, t["batch_start"]
