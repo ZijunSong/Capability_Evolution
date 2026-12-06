@@ -298,3 +298,30 @@ fplj0 = succeed 后核实质：evaluated=1、salvage stamped=true、adapter env 
 **科学实质（矩阵首个"真被试过"的候选）**：gen1 双候选组件接线到了真实错误面——cand1 监听观测文本 `"invalid action"` 子串；cand2 监听 `error_kind∈{invalid action, no action json}` 或观测文本 `'no action JSON object found'`（与 runtime 实际错误消息逐字对应，即 gen0 想接而没接对的那一层）。**真触发了、真改变了行为，宏分比 incumbent 低 ~0.023-0.029 = 提示注入式恢复（"CRITICAL: 只输出 JSON"）在 M_F 27B 上净负**——无效动作后的强制格式指令扰乱了模型原本的自然恢复路径。这是比"结构性空转"更有信息量的负结果：机制面找对了，干预本身有害。
 
 **gen2 预期（收口预计 ~20:30-21:00 12-06）**：gen2 父面板 ~08:25 起（又一轮确定性重放）→ analysis → proposer → 双候选面板 → 选拔 ~20:30；若再 NO_SUPPORTED_IMPROVEMENT（stale=3=plateau_patience）→ **PLATEAU 停机**，矩阵四格全部"无冠军"结题。watch 要点=gen2 双候选宏分是否继续低于父（负结果加固）或出现 >tolerance 的正差（首冠）。
+
+### 迭代 21（2026-12-06 17:17，chqvl 终局：PLATEAU 收口，A 线矩阵四格全部"无冠军"结题）
+
+**gen2 全段时间线（可信源：archive jsonl + 候选目录 mtime + cml metrics）**：gen2 父面板 08:25→~11:30 → 串行 analysis 64/64 →~13:15（第三次 analysis→proposer 交界干净通过，OOM 修复全周期实证稳定）→ proposer 候选1 fbb54e58（dir 13:18）→ 候选1面板 13:18→15:17 宏分 **0.3837**（archive 第 5 记录）→ 候选2 53fecc7f（dir 15:18）→ 候选2面板 15:18→17:16 宏分 **0.3807**（archive 第 6 记录）→ 选拔 17:16 进程内完成 → **stale=3 → PLATEAU 停机 → job succeed 17:17**。全程 07:29 12-05 → 17:17 12-06 = **33.8h，3 代，0 重试**。
+
+**gen2 判读（先验修正过程如实记录）**：候选1 提出时的先验判读是"结构性空转复发"（签名同 gen0 幻影）——**被证伪**：宏分 0.3837 远低于空转带（±0.002）。读组件后修正：fbb54e58 与 53fecc7f 是**同机制近克隆**（`before_model` 扫 last-3 条 history 找 `"invalid action format"`，命中则每次模型调用重注入同款 "CRITICAL: 只输出 JSON" 指令），双候选宏分几乎重合（0.3837/0.3807，差 0.003）。选拔排序 baseline > fbb54e58 > 53fecc7f → **父面板基线高于两候选 → "gen2 服务栈漂移拖低候选"的替代假说被排除，机制性效应坐实**。
+
+**剂量-反应链闭合（本 run 最重要的科学产出）**：同一"无效动作恢复"主题的四个候选，伤害随**注入持续性**单调加深——
+- gen0 906cabdb：仅查当前 obs、flag 单次注入 → 0.4577 ≈ 空转带（签名在当前观测面几乎不存在）；
+- gen1 28f0dcf1：真错误签名（error_kind + obs 文本）flag+注入 → 0.4366（−0.023）；
+- gen2 fbb54e58/53fecc7f：last-3 history 扫描 + 每次模型调用重注入 → 0.3837/0.3807（**−0.075~−0.078**）。
+即 `"invalid action format"` 签名在 history 低频存在，组件确实触发；**提示注入式恢复的净负效应与注入持续性正相关**——强制格式指令反复覆盖 prompt，扰乱 M_F 27B 的自然恢复路径。gen1 结论（"机制面找对了、干预本身有害"）升级为剂量单调。
+
+**终局字段核验（evolve/evolve_result.json）**：stopped_reason=PLATEAU、champion=null（champion_id 三代恒为 baseline:1beba6d6d709）、evaluated_candidates=6、evidence_contract="e1_salvage"（gen0/gen1 均有 evidence_contract_salvaged + provenance_stamped=true 盖章；history 14 条含 "candidate marked protocol-failed" 记录——salvage 流按设计把协议失败候选盖章后继续评分）、ok=False（无冠军的预期形态）。孤儿候选 aa298e30（12-06 05:30 gen1 期间物化、无档案记录=被拒/修复替换，不占面板额度）收进终局记录。
+
+**A 线矩阵终局表（§9 round-2，四格全部结题）**：
+
+| 格 | run | 终局 |
+|---|---|---|
+| 9B×ALFWorld | round-2 r1（12-04） | 无冠军（NO_SUPPORTED_IMPROVEMENT） |
+| 9B×WebShop | round-2 r2（12-04/05） | 无冠军 |
+| 27B×WebShop | gen0 中期判读线（12-05） | 无冠军 |
+| 27B×ALFWorld | **chqvl（12-05/06，本 run）** | **PLATEAU @ gen2，无冠军** |
+
+**A 线（完全内化）进化层结论**：从 M_F（E1 冠军）起点出发的单代组件插入式进化，在四个 (模型×环境) 组合上全部未产出冠军——3 格结构性空转（触发面挂错层），激活即净负（27B×ALFWorld 的 gen1/gen2 实证，剂量单调）。E1 训练出的策略在插入式组件进化下已无可挖掘的"免费改进"。**计划内剩余验证 = B1/B2 部分内化线（已开线：B1 探针 formal 在轨）——这是用户决策点，见结题汇报。**
+
+**收口方法沉淀**：①同机制克隆双候选同分落选 = 区分"机制效应 vs 服务栈漂移"的自然对照——选拔排序里的父面板基线就是漂移裁决器（漂移假说活到排序读数为止）；②先验判读（"幻影签名→空转"）被 gen2 候选1 证伪的教训：幻影签名在"当前 obs"层与"last-3 history"层的存在性不同，触发面分析必须区分事件层级，不能只看签名字符串。
