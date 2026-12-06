@@ -298,6 +298,14 @@ r3 在 64 分钟处失败（零 episode 损耗）：driver 在新鲜度预检处
 
 r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry 全 STAGE 含报告门 rc=0。**终判读**：report ok=True、64 行 episode、四格全跑、三臂 eval-worker 身份面（c000e2e2/aec52cc1/0d6e646c）+双 bank（60495c0c/a8107d83）全对；**确定性重放对照：eval_table 4/4 格与 r2 逐位一致（A_R 12/16、B_R=C_E=C_R 10/16）、matrix 3/3 项逐位一致（C−B=0.0pp、C−A=−12.5pp、C_E−C_R=0.0pp 全平局退化 CI[0,0]）——固定种子下评测链完全确定**。entry 归档路径修复首次实测生效（r2 产物 → eval_..._archived_20261206_222048）。**烟测阶段终局：四车三 bug 全修（digest 面/brief 打印+预检前置/预检依赖序+归档路径），实质自 r2 起始终绿。** formal 发车 = decision_dev 96 题 × seeds 42/123 × 4 格 = 768 局 + (M_parent,E) 基线复用 192 行重门。**启动门全过**（三臂身份预检 ✓、基线 192 行复用门 ✓、新鲜度预检 ✓）。**时长修正（12-07 02:00 实测）**：初估 4.3h 系把 smoke 格时线性外推的错误——decision_dev 单局 ~34min（难任务长视野，与 chqvl 进化面板 ~2-4h/95 题先例一致），实测 A_R s42 2h50m 完成 39/96 → **~2.2h/cell-seed × 8 ≈ 17.5h，终态预计 12-07 傍晚**；watcher 已换 23h 长程版。
 
+### 迭代 15（2026-12-07 凌晨，formal（duohi）假饿死反转 + attempt-1 静默死亡取证——时长估算二次更正）
+
+**假饿死反转**：凌晨巡检曾判"worker ~98% 空转"（42 done ÷ 8 worker ÷ 4.3h = 44min/任务 vs episode 均值 5min）——**T0 锚错**。pod console（平台时间戳）考古：STAGE 0 实际 03:14:54 才开始，03:30:00 driver 发车——23:10 提交后的 ~4h 是排队/调度/attempt-1 死亡期，job 的 API"运行中/runTime"从提交起算、不代表 pod 在干活。以真实 T0 重算：51 done ÷ 8 worker ÷ ~52min ≈ **8min/任务周期（episode 5.1min 主导 + 非 episode ~3min），完全健康**，与探针 formal ztaxk（384 局/2h）同量级。迭代 14 的"2h50m 完成 39/96→17.5h"估算随之作废（那 2h50m 里 driver 只活了 ~40min）。修正后全程 768 局 × 8min ÷ 8 worker ≈ **12.8h，预计 12-07 ~16:20 收官**；watcher 23h 覆盖足够。
+
+**attempt-1 静默死亡取证**（23:15→03:14:06，driver 存活 1h47m）：events 显示 duohi-1 master pod **rc=1 退出**，平台**同秒**自动重试建 duohi-2（17s 重排，retryConfig 实证）。dead pod console 终态：最后一行是**正常的 worker done 行**（gpu=3 已 8/12），**无 traceback、无 STALL、连 entry 自己的 `driver exit rc=1`/`FATAL` echo 都没有**——bash 进程组在 driver 死亡同一瞬间已无法输出。取证结论：①**排除自码静默 exit-1**（全部兜底 watchdog 皆为 os._exit(70)，driver 无无输出的 exit(1) 路径）；②候选死因=节点级/cgroup 级瞬时灾难（容器退出码记 1、进程组全灭、无优雅退场输出）或 console 管道断裂（tee 因共享盘瞬时写错误死亡→driver print EPIPE→stderr 同管道→异常不可见）——均非评测代码问题；③attempt 2 以同配置同面板健康运行 1h+ 且已越过 attempt-1 死亡时刻的进度水平，确定性定时炸弹假说被持续削弱。attempt-1 的 tee console 文件已被 attempt-2 截断覆盖（军规㉛ 再应验），死亡现场仅存 dead pod console 尾部 120 行。**防御**：本机起实时带时间戳 tail 追加副本（`/tmp/formal_live_timestamped.log`，防未来重试截断毁取证）；entry 硬化设计（driver 日志落 pod 本地盘 + 独立泵进程转存共享盘，泵死不伤 driver）留作复发预案，本次不换车。
+
+**军规㊱**：API 的"运行中/runTime"从提交起算是墙钟，pod 真实开工时刻必须用 pod console 的 STAGE 时间戳或 events 锚定；一切节奏/空转算术先锚真实 T0，否则必然产出假饿死（本次"98% 空转"即 T0 错 4.7h 所致）。**军规㊲**：rc=1 + 无 traceback + 无 STALL + 连 entry echo 都没有的静默死亡，优先怀疑进程组级瞬时灾难（节点/管道）而非代码——验证手段是看 dead pod console 的最后输出形态（正常业务行戛然而止=进程组全灭；有 traceback=代码异常；有 `driver exit rc=N` echo=正常失败路径）。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
