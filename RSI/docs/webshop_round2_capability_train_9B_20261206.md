@@ -41,7 +41,7 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 **验收阶段(单独 stage-gated,训练 GREEN 后另行发车)**:
 - 面板:decision_dev 96 题 × seeds 42/123,bank=round_b0_w1_only(部署不变),训后权重 vs 冻结 R 臂(B0 formal 产物,同面板同种子)。
 - **主门(预登记)**:任务级配对 10k bootstrap 点估计 **≥ +2.0pp 且双 seed 正向 → GREEN**:训后权重成为 champion 候选(部署升级 = 训后 adapter + 同 bank 23e1b316 + 8000 窗口不动);不达标 → RED 按军规⑲写形态。
-- **能力轴读数(无论 GREEN/RED 都报)**:购买率、未购收尾率(磨预算)、决策数、veto 步、每任务输出 token——对照 B0 基线(成功率 28.65%、买错 44%、磨预算 27%),看缺口是否真被训练填了。
+- **能力轴读数(无论 GREEN/RED 都报)**:购买率、**买错率**(purchased∧¬harsh_success,冻结 R 实测 **44.3pp**)、**未购率**(磨预算的实测形态 = 终止原因 max_actions 动作耗尽,冻结 R 实测 **27.1pp**;注意"finish 收尾但没买"在冻结 R 恒 0,是死轴,不采用)、决策数、veto 步、每任务输出 token——对照 B0 基线(成功率 28.65%、买错 44%、磨预算 27%),看缺口是否真被训练填了。
 - 无成本帽(训练成本轴在训练阶段已有 reward 流监控;验收按 B0 同款配对机器,如实报)。
 
 ## 四、实现落点
@@ -81,6 +81,20 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 - 奖励读数语义提醒(迭代 3 记录):训练期 mean_r 是 temperature 1.0 探索性 rollout 的官方成绩均值,B0 champion 同工况 dev ≈ 0.48——训练中该值上行 = 好,但**验收只认 decision_dev 96×2 seed 配对门**,训练曲线不作判定。
 - **教训**:①跨家族克隆 config 必查"机器版本"——三臂键是 ALFWorld 侧后加的,WebShop 模板停在旧世界;②平台重试会在同一个确定性错误上烧满 retry,第一现场要趁 pod 日志还在就拉(tee 的文件会被下次尝试覆写);③冒烟名字 ≠ 冒烟语义,env 透传必须显式验证(EXIT 行的 cid 是最容易的核对点)。
 
+### 迭代 4(2026-12-07 02:20,formal 3gdau succeed → 终验实质全绿 → 验收链落盘)
+
+- **formal 训练车 t-20261207010137-3gdau succeed**(21 步,~1h15m)。按军规穿透平台状态对真实产物终验:
+  - **身份全对**:train_arm A / aux_weight 0.0 / auxiliary_mode sampled_teacher_gap / student_bank 23e1b316(champion)/ overlay e5caf6bb 纯簿记 / teacher_plain 空 / 父 63eea503 裸基座 / capability finish_clear_pending / seed 17 / batch_start 0 / role B1(戳语义)。
+  - **步数 21/21** 连续零 skip,zero_signal_streak 全 0,**infra=0**,optimizer_updates_with_aux = **0×21**(arm-A 纯度),uses_min_teacher = 0.0。
+  - **奖励流** 0.372 → 后段 0.53–0.76 带,末步 0.741(champion dev ≈0.48 语境;按预登记,训练曲线不作判定)。
+  - **export 落盘**:export/policy_artifact.json,parent 63eea503 + adapter dedba8bd40…。
+- **验收链落盘**(训练 GREEN 门已过,验收按预登记发车):
+  - `scripts/run_round2_accept_webshop9b_20261207.py`(driver):R2 fresh(run_eval,R adapter env 挂载+worker 身份 = sha256(parent|adapter) 运行时计算,公式已离线对照 27B 实证 MATCH)vs R 冻结复用(身份门:bank 23e1b316/policy 63eea503/n 题/零 component_errors,逐产物);能力轴含买错率/未购率;预登记门 ≥+2.0pp 且双 seed 正向 → GREEN champion 候选。
+  - `scripts/entry_round2_accept_webshop9B_8gpu_20261207_r1.sh` + `submit_…r1.sh`(desc 双 mode 压到 442/489 字节 ≤500;--env ACCEPT_MODE 透传,mnop9 教训)。
+  - **离线干跑全通**:冻结 R 收集 smoke 24 行/formal 192 行 success 28.65%(与 B0 预登记基线逐位一致,零 problems);gate 机器三向(GREEN +6.25pp CI[2.08,11.46] / 贴线 2.08→GREEN / 单 seed 正→RED 双 seed 门拦截);driver import + 真实 export 运行时身份(worker 521d90aa…)。
+  - 修两个自测抓到的 bug:①`run_r2_cell` 默认参数 `split=SPLIT` 在定义前求值(import 即 NameError)→ 改 None 调用时解析;②能力轴初版含 `unpurchased_finish_end_rate`(冻结 R 实测恒 0 死轴)→ 换成买错率/未购率/max_actions 收尾计数。
+- 下一步:验收烟测(12 题 × 42/123,R 冻结烟测产物复用)全绿 → 验收 formal(96 × 42/123)出预登记判定。
+
 ## 六、遇到的问题与解决(随线追加)
 
 1. **(设计层,记录备查)round_manifest 的 role 戳对轮次 2 仍是 "B1"**:service 按 (init_adapter, harness_plan) 组合派生 role,与 campaign 名无关。健康断言保留 role=="B1" 并加注释说明这是戳语义——不要被名字带偏。
@@ -88,3 +102,5 @@ Round A 拿到 champion:bank = round_b0_w1_only(23e1b316),decision_dev 47.84%(mi
 3. **config 跨家族克隆踩"机器版本"坑**(迭代 2 根因 1):train_arm/sampled_teacher_gap 三臂键只在 ALFWorld B1 配置里,WebShop B1 模板没有;派生新 config 时必须对照"承载这套机器的最新配置"而不是同名模板。
 4. **烟测模式没进舱**(迭代 2 根因 2):submit 无 --env 透传时,smoke 只是 job 名字;env 必须显式 `--env KEY=$VAL` 并在 EXIT 行核对 cid 后缀。
 5. **监视器 describe 语法**:`cml custom_train describe` 是位置参数 JOB_ID,不是 `--job_id` flag——用错时 describe 恒空,监视器只会 WARN 空转直到过期,永远看不见终态。
+6. **能力轴必须先用真实冻结数据干跑**:验收轴初版的"未购收尾率"在冻结 R 上实测恒 0(死轴)——磨预算的真实形态是 max_actions 动作耗尽(52/192=27.1pp)。没跑过真实数据的指标定义会在 formal 报告里报 0 误导判读;干跑同时白送基线逐位核对(28.65%/44.3%/27.1% 与 B0 判定全吻合)。
+7. **函数默认参数引用后面定义的模块常量 = import 即 NameError**(`split=SPLIT` 求值早于赋值);py_compile 只查语法不查名字解析——driver 类脚本必须跑一次真 import 测试,这一次就抓到了。
