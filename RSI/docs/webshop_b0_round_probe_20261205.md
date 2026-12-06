@@ -155,6 +155,18 @@ B0 判死收的是"内化训练"的门；plan v2 §4.1 还预登记了一个**�
 - **实现**：`scripts/webshop_w1_deploy_pair.py`（复用冻结 P2 机器——只 import 不改它——加身份/覆盖/policy 门，fail-closed）+ `scripts/entry_webshop_w1_deploy_9B_8gpu_20261206_r1.sh`（min 臂评测 + ref 产物预门 + 报告）+ `scripts/submit_webshop_w1_deploy_8gpu_20261206_r1.sh`。本地验证：bash -n/py_compile 全过；报告机器对真实 smoke 产物端到端走通（min 用 w1_only 产物作替身 → R−min 恰 0.00、R_old−min=4.17pp 与 B0 smoke 噪声值一致、72 episodes、身份门全过）。B0 工具链冻结不动。
 - **流程**：先 smoke（min × 2 seeds × decision_dev_smoke 12 题，配对 r3 smoke 产物 ~20min）后 formal（min × 2 seeds × 96 题，~40min）。
 
+### 迭代 31（2026-12-06，smoke 绿 → formal 绿判读：W1 部署留置价值定量确认，§9.2 全部交付物收口）
+
+- **smoke t-20261206105304-nxas8 succeed（21 分钟）**：2 个 min 产物（1beba6d6，decision_dev_smoke 12 题 × 2 seeds）coverage 全、报告 problems=[]、三臂 policy digest 一致（63eea503…）；机制读数与设计完全吻合——min 臂 0 veto、**58.3% 放弃式 finish 收局**、均 11.25 决策；R 臂放弃式收尾清零 + 46 次拦截、决策数 19.17（拦截强制续跑）；R−min=+8.33pp 双 seed 同向（12 题噪声，栈检查通过即发 formal）。**提交重试教训**：队列满载（88/96 卡）导致 11 连败，第 12 次（10:53）成功——但重试环把成功误判为失败退出（grep 判据没匹配 "was created successfully"）**；军规：submit 判据用 job id 正则 `t-\d{14}-[a-z0-9]+` 匹配，别凭 CLI 成功话术措辞**。
+- **formal t-20261206111427-vtao7 succeed（~55 分钟）判读（预登记规则逐字执行，估计实验无训练门）**：
+  - **主读数 R − min（纯 W1 部署效应）= +17.71pp，CI [11.98, 23.96]**，双 seed 16.67/18.75 同向，**34 局恢复 / 0 局退化**——CI 远离 0，按预登记分支：W1 的部署留置价值获得定量确认。
+  - **副读数 R_old − min（整个 champion harness 部署效应）= +17.71pp，CI [11.98, 23.96]**，双 seed 17.71/17.71，34 恢复 / 0 退化——与主读数**精确同值**：champion 的部署增益在冻结面板上 100% 来自 W1，W2 提示的部署净贡献 = 0（与 B0 R_old−R=0.00 精确互证，两个独立 min-R 链路同数字）。
+  - **机制轴（fork 预言逐项兑现）**：min 臂 63.02% 局以放弃式 finish 收局（veto 0 次、均 8.01 决策、成功率 10.94%、购买率 34.38%）→ R 臂放弃式收局 **0.00%**、455 次拦截、均 17.74 决策、成功率 28.65%、购买率 72.92%。34 局翻转全部单向（恢复），无一局因 W1 变差——拦截把 0 分放弃收尾转化为继续购买，** episode 级直接证据**（与 fork 的"24 重放全 0 分拦了不亏 + 15/24 后续购买"互证）。
+  - **成本轴（如实入档，非判据）**：W1 的代价 = 更长的有效工作：每任务 actor 输出 token 816.6 vs 444.9（**1.84×**）、每局墙钟 48.9s vs 30.8s（1.59×）。+17.71pp / 零退化 对 1.84× 推理输出——部署上值得，但这是真实推理成本不是免费的。
+  - 身份门全过：三臂 bank digest {1beba6d6, 23e1b316, a691cf12}、policy 63eea503… 全臂一致、96 题 × 2 seeds 全 coverage、problems=[]。
+- **§9.2 三个交付物全部收口**：①主失败轨迹（迭代 30：买错 44% + 磨光预算 27%，能力问题非收尾问题）；②W2 处置（champion 提示不动、residual_w2rev 不用、不排训练）；③**部署留置定量估计（本迭代：W1 必须留在部署里，+17.71pp [12.0, 24.0] 零退化；champion 整体 ≈ W1 单独）**。plan §1 第三类证据（同 checkpoint 开关组件定去留）在 WebShop 9B 上正式测得。
+- **线最终形态（WebShop 9B 全景）**：W1 = 运行时部署必留（本迭代定量）、内化判死（v3 RED）；W2 提示 = 部署净零、内化判死（wtyql/B0 双 RED）；能力缺口（买错/磨预算）= 轮次 2 训练领地。**B 线至此全部收口，无未决项。**
+
 （后续迭代随运行推进追加。）
 
 ---
