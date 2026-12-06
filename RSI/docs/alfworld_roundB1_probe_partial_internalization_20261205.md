@@ -306,6 +306,18 @@ r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry
 
 **军规㊱**：API 的"运行中/runTime"从提交起算是墙钟，pod 真实开工时刻必须用 pod console 的 STAGE 时间戳或 events 锚定；一切节奏/空转算术先锚真实 T0，否则必然产出假饿死（本次"98% 空转"即 T0 错 4.7h 所致）。**军规㊲**：rc=1 + 无 traceback + 无 STALL + 连 entry echo 都没有的静默死亡，优先怀疑进程组级瞬时灾难（节点/管道）而非代码——验证手段是看 dead pod console 的最后输出形态（正常业务行戛然而止=进程组全灭；有 traceback=代码异常；有 `driver exit rc=N` echo=正常失败路径）。
 
+### 迭代 16（2026-12-07 上午，formal（duohi）三连死根因定案：stall watchdog 未拆引信——修复 1b14479 + r2 重提在轨）
+
+**三连死统一根因（推翻迭代 15 的 tee-pipe 候选）**：抢救三个 attempt 的 dead pod console（各 400 行，`cml custom_train logs --pod_name ...-master-0`，重试覆盖 tee 文件后 pod console 是唯一幸存取证面），**每个都恰好一条 `STALL` 行**——driver 内置的 `_panel_worker` 停转看门狗（`RSI_PANEL_WORKER_STALL_MINUTES` 默认 30min，超限 `os._exit(70)`）杀死了**健康完工的 worker**：该 worker 的任务清单（round-robin 轮分）已全部处理完，坐在结果回传/收尾等待里，而更慢的 worker 还在磨自己的清单；30min 无完成事件 → 看门狗把它当停转杀了 → 进程池 BrokenProcessPool → 整个面板报废。**结构性必然而非偶发**：轮分使 gpu=6 每次都是最快 worker（唯一同时持有 A/C 臂域的），attempt-3 console 实证 gpu=6 于 06:49:22 完成 12/12，07:19:33 被杀（30min04s 尾等）；三次 attempt 全在 driver 起跑后 1h46-48m、cell 1 自然收尾点（94-96/96）死亡——同一个位置三次，因为同一个结构性窗口三次打开。迭代 15 ㊲ 的"进程组级瞬时灾难"读法部分作废：rc=1+无 traceback+无 entry echo 的形态，其中一种真身正是 `os._exit(70)` 看门狗杀（_exit 不走任何 flush/echo，随后进程池崩溃）；但㊲的**方法论保留且恰是破案工具**——看 dead pod console 终态形态定性质，这次终态形态里多了一条此前被淹没的 STALL 行（400 行全量抢救才看见，`| tail -120` 的窗口剪掉了它）。
+
+**修复（1b14479，parallel.py）**：worker 的任务清单处理完毕即**拆引信**（`_assignments_done[0]=True`，位于 `return out` 前）——看门狗线程循环条件与超时判定都先查引信；清单内的真停转保护原样保留。旁路影响评估：修复惠及所有用 `run_panel_mp` 的评测链（全家族）；master 级 480min ALL_COMPLETED 看门狗不动（那是真兜底）。
+
+**回归证据双通道**：① 独立烟测 `/tmp/rsi_stall_smoke.py`（toy 面板 12 任务×2 worker CPU）——`tail` 场景（只慢清单尾部的 worker，尾等 85s > 30s 限值）**存活跑完**；`wedge` 场景（清单中途真卡住）**照旧响亮失败**（保护未拆）；② pytest 回归 `tests/integration/test_stall_watchdog_tail.py` 2/2 通过（163.53s，PYTHONPATH=src 本地跑）。烟测本身迭代三次才设计对（SLOW_S=75/25 两次误触发真停转——首间隙=策略构建 5s+慢任务必须 < 限值，教训：**首间隙从线程启动起算，含构建时间**）。toy.py 加了 env 门控的慢任务钩子（`RSI_TOY_SLOW_TASK_IDS/SLEEP_S`，默认惰性不碰任何现有测试）。
+
+**r2 重提（08:51 发车，t-20261207075106-nyh12）**：原始 submit 命令考古失败（transcript 检索全是取证命令）后改走平台侧恢复——`cml custom_train describe t-...duohi` 拿回**全部原始字段**（jobName/queue 2334/priority 5/8×GPU spec/juicefs/retry 3 次/alert FAILED P2/内联 entry 全文），再 `cml custom_train clone t-...duohi --job_name ...20261207-r2 --env ADAPTEVAL_TAG=r2 --description ...` 复制提交——clone 继承逐项核验（imageCommand **逐字节**同原始、retry/resource/juicefs/alert 全同，仅 job_name/env/描述覆盖）。磁盘 entry 与原 imageCommand 仅差末尾换行；**修复落在 parallel.py=活挂载源码树，pod import 即取**，无需改 entry。发车前：r1 取证现场归档 `runs/round_b1_adapteval_27b_formal_r1_stallkill_94of96/`（driver console 94-done 版 + sha256 + 三个 dead pod console + 实时时间戳副本）；STAGE 3 归档步将把 attempt-3 残局 `mv` 进 `_archived_<ts>`（不删）。预期时长不变 ~12.8h（修复不改变任何评测路径，只撤掉尾等误杀），预计 12-07 晚间收官。
+
+**军规㊵（并行面板停转看门狗）**：worker 级看门狗必须在**任务清单耗尽时拆引信**——round-robin 轮分下最快 worker 的尾等窗口是结构性必然（同 batch 重复崩、同一位置三连死都是它的指纹）；死亡形态=console 一条 STALL 行 + BrokenProcessPool，抢救必须取 dead pod console 全量（`tail -120` 的窗口会剪掉 STALL 行）。**军规㊶（submit 命令丢失恢复）**：重提不必手工重建——`describe 原job` 拿全部字段 + `clone 原job --job_name X --env K=V --description D` 覆盖提交（保真度=逐字节继承）；**平台描述上限 500 字符**（超限整个 submit 拒绝，先数再发）；成功判据仍是创建成功句原文。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
