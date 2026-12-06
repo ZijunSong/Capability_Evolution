@@ -294,6 +294,10 @@ got c000e2e2a1cfce4c, expected a0d3612e158f163b — the eval ran a different mod
 
 r3 在 64 分钟处失败（零 episode 损耗）：driver 在新鲜度预检处 `UnboundLocalError: bank_ids`——预检块被插在它依赖的 bank digest 循环之前。同时发现 r3 的 entry 归档步**根本没触发**：`EVAL_NS="$RSI_ROOT/runs/eval_${CAMPAIGN}"` 多拼了一层 `eval_` 前缀（campaign 名本身以 eval_ 开头，真实目录 `runs/eval_round_b1_adapteval_27b_smoke`），`-d` 恒假——r2 的四份陈旧产物仍留在活命名空间。双修（9782dba）：预检移到 bank_ids 之后（仍在任何 episode 前）；EVAL_NS 改 `runs/${CAMPAIGN}`（路径存在性离线验证）。r4 = **t-20261206220325-j319f**（9782dba 驱动；entry 将首次实测归档路径）。注意失败链条均为本链自码 bug 逐层暴露（digest 面→brief 打印→预检依赖序→归档路径），评测本体自 r2 起已实证有效；每次失败均零 episode 浪费或已归档留证。
 
+### 迭代 14（2026-12-06 深夜，smoke r4（j319f）干净收口=烟测门完美通过 → formal 发车）
+
+r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry 全 STAGE 含报告门 rc=0。**终判读**：report ok=True、64 行 episode、四格全跑、三臂 eval-worker 身份面（c000e2e2/aec52cc1/0d6e646c）+双 bank（60495c0c/a8107d83）全对；**确定性重放对照：eval_table 4/4 格与 r2 逐位一致（A_R 12/16、B_R=C_E=C_R 10/16）、matrix 3/3 项逐位一致（C−B=0.0pp、C−A=−12.5pp、C_E−C_R=0.0pp 全平局退化 CI[0,0]）——固定种子下评测链完全确定**。entry 归档路径修复首次实测生效（r2 产物 → eval_..._archived_20261206_222048）。**烟测阶段终局：四车三 bug 全修（digest 面/brief 打印+预检前置/预检依赖序+归档路径），实质自 r2 起始终绿。** formal 发车 = decision_dev 96 题 × seeds 42/123 × 4 格 = 768 局 + (M_parent,E) 基线复用 192 行重门，外推 ≈4.3h（6×smoke 格时 287s×12 波 ×8 cell-seed + 启动）。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
