@@ -48,4 +48,7 @@ final_test 是什么:split manifest `data/splits/e1_webshop_v2_confirm.json`(dig
 
 ### 迭代 1(2026-12-07 晚,栈落地 + 离线电池 → smoke → formal)
 
-(随线追加)
+- **栈**:驱动(两格全 fresh;`run_fresh_cell`/`cell_mean_std` 直接 import 自五格驱动对象,金测级复用)+entry(dep 链 uaya5 r7-proven 块逐字克隆;双 bank digest 门;split digest 门 f9f08bad;**双模式同用 formal manifest e1_webshop_v2_confirm,烟测以 max_per_domain=12 裁剪——单 domain 桶恰裁 12 题,直接演练 formal manifest 解析路径**)+submit(desc 烟 484/formal 496≤500)。提交 cfe0938。
+- **离线验证电池 7/7 绿**:bash -n ×2;驱动真 import(SPLIT=final_test/FORMAL_N=500/seeds {42,123,2024}/两格全基座断言+helper 对象同一性断言);bank digest(23e1b316/e5caf6bb);split digest(f9f08bad58b2e956);desc 字节;报告门同形态复放绿+**fail-closed 反例(problems 非空必 FATAL)验证**;cfg 渲染 dry-run。
+- **n=500 钉板来源**:`runs/eval_3arm_webshop_9b_final/eval/eval_final_test_bank_a691cf12_17.json` per_task 恰 500(task id webshop:g00000..g00499);panel/service 层无 final_test 裁剪守卫(controller 的 never-clip 只在 campaign 控制器路径)。
+- **配额错峰发车**:20:39 首次提交撞配额门(96 卡上限,当时 88/96=running 64[QREG formal 32/B2 续训 16/adapteval 8/27B 基线 8]+enqueued 24[并行会话三烟测]);自动重试环(600s 节奏)第 4 次尝试于 **21:12 发车成功:烟测 t-20261207211216-dcgrl**,监视器在位(军规㊱/㊷模板)。
