@@ -66,3 +66,11 @@
 - 修复:模板自检 yaml heredoc 移到 STAGE 1 之后(preflight 只留 grep 检查);bash -n + 4/4 臂形 dry-run 重验全绿(替换→真 prepare-launch→身份断言→真 service 门 _resolve_round_plan,plan 逐键复核:arm/student 23e1b316/overlay e5caf6bb/plain None/capability finish_clear_pending)。
 - **教训 1(军规㊶ 全线入册):新增 entry 时所有 import yaml 的 python 块必须排在 dep 链之后**;"本地 dry-run 能跑"≠"pod 能跑"——pod 基座 python 缺 PyYAML,本地验证要在无 yaml 环境复演一遍才算数(本地 python 恰好有 yaml,所以首跑前没拦住)。
 - 同期:轮次 2 验收驱动参数化完成(--export/--label/--a-rows/--a-label,默认值逐字节复现轮次 2 调用),X−A 对比器离线金测全绿:轮次 2 formal 384 行回喂 → summary 轴逐位复现(34.38/64.58/1.04 vs 28.65/44.27/27.08)、X−R 金测 +5.73pp CI[−1.04,13.02] per-seed +7.29/+4.17 逐位复现、自配对 0.00pp CI[0,0]。
+
+### 迭代 3(2026-12-07 08:56,烟测实质全绿双臂 → formal 发车)
+
+- **烟测 r2 t-ttt8e succeed(08:19→08:55,~37 分钟)双臂实质全绿**:
+  - 臂 B(08:31 identity asserts PASS → 08:44 训毕 rc=0 → health PASS):**uses_min={1.0} 精确命中**(真实消费 PLAIN 视图)、opt=2/2、aux updates 2/2、aux funnel 全活(trigger 310→193/views_differ 264→144/nonzero_pairs 264→144)、reward 0.391→0.589、manifest 逐字段对(role B1/aux 0.01/student 23e1b316/teacher_plain 空)、export parent 63eea503 adapter a22417fc。
+  - 臂 C(08:45 identity asserts PASS → 08:55 训毕 rc=0 → health PASS):**uses_min={0.0} 精确命中**(真实消费 GUIDED 视图)、opt=2/2、aux updates 2/2(aux_dec 270→149)、reward 0.409→0.653、manifest 逐字段对、export parent 63eea503 adapter 15a8dc2a。
+  - 两臂身份探针互斥且各自精确命中 = launch 身份链端到端实证(每臂的消费视图与设计完全一致,无漂移)。
+- **formal t-20261207085624-zaifk 发车(08:56)**:B→C 各 21 步、冻结窗口(batch_start 0/seed 17)与轮次 2 批批可比、champion bank 23e1b316 在环;ETA ~4h。判读分支照预登记(§三):双臂训毕各自终验(opt==21/uses_min 精确/aux 戳/父 63eea503)→ 全绿发验收烟测(双臂 12 题×冻结 R 烟测复用)→ formal 验收(X−R≥+2.0pp 双 seed 正=该臂 GREEN 候选;X−A=探索读数)。
