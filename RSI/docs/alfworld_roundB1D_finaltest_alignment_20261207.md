@@ -63,3 +63,13 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 - 电池抓出并修掉两处**测试架自身 bug**（收集器无恙）：heredoc 抽取器抓到入口第一个 python 块（改锚点=收集器 echo 行）；fixture 文件名解析 off-by-one
 - git 提交遇**跨会话锁**（另一会话 WebShop 线正在 commit）——按军规等锁勿删锁，后台重试环等待
 - 烟测 t-20261207203951-hrm04 已发车（8 卡队列 2334）：seed 42 × pre_min + d_min × 6 题，预估 ~40min（依赖链 ~15min + 模型预拷 + 2 格 eval）
+
+### 迭代 3（2026-12-08 凌晨，烟测僵尸事故链 ×2 + 自动止损重提）
+
+**hrm04（r1）僵尸（20:39 提交，pod 21:17 起）**：状态 running 近 2h，五路观测全空（/mnt 零产物、Loki 零行、logs_files 零文件、metrics 404、活日志 404 "pod not found"）。events：pytorch 主容器 21:17:49 Started 后再无事件、pod 本体消失。官方 kill 止损。
+
+**z8phs（r2）僵尸（23:13 提交，pod 00:37:47 起）**：同签名再现，且卡在更早相位——events 显示 init-pendant Started 后 **pytorch 主容器从未被创建**；节点 slave58（r1 是 slave114，排除单节点故障）。
+
+**排查对照（排除我方提交内容问题）**：①另一会话的 27B smoke r2 dii54（pod 00:37:56）**同窗僵尸**、其 run dir 午夜后零文件；②同分钟起的 webshop27B baseline formal pod 正常（console log 持续增长至 01:02）；③y7sjv（00:56 起 pod）STAGE 0 正常执行。→ 结论：**偶发平台容器编排级卡死**（两车相位不同=非同因单点；跨会话命中=非我方提交内容），卡死率集中在我方 2/2 烟测与对面 1 smoke，healthy/formal 亦无免疫力，属平台态问题非代码问题。
+
+**处置**：监视器升级带僵尸探测（pod 出现后 2 轮无产物目录报警、3 轮自动 kill）；z8phs 确认后 kill；r3 = t-20261208010323-yjtov 重提（同配置零改动——两击证据均为平台态，无变量可调）。若 r3 再僵尸 = 三击，按 CLAUDE.md 整理升级文档上报。
