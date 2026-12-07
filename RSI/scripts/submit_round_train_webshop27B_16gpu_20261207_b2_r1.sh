@@ -28,6 +28,8 @@ DESC="场景标签: MemQA-General-V5。项目: RSI round B2 WebShop 27B 内化�
 python3 -c "d=open('/dev/stdin').read(); assert len(d) <= 500, f'desc {len(d)} > 500 chars'" <<< "$DESC" \
   || { echo "FATAL: description exceeds 500 chars ($(echo -n "$DESC" | wc -m))"; exit 1; }
 echo "desc length: $(echo -n "$DESC" | wc -m) chars (<=500 OK)"
+ATTEMPT_TAG="$(date +%Y%m%d_%H%M%S)"
+echo "attempt tag: $ATTEMPT_TAG"
 cml custom_train submit \
   --job_name "${JOB_NAME}" \
   --description "${DESC}" \
@@ -37,6 +39,7 @@ cml custom_train submit \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":2,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --env ROUND_TRAIN_SMOKE="${SMOKE}" \
+  --env ATTEMPT_TAG="${ATTEMPT_TAG}" \
   --retry_config '{"enableRetry":true,"maxRetryTimes":5,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \
   --alert_config '{"enableAlert":true,"alertItems":[{"alertConditions":["FAILED"],"alertLevel":"P2","alertReceivers":{"persons":["songzijun"]}}]}' \

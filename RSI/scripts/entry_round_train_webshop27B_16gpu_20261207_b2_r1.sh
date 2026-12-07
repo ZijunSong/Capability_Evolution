@@ -71,7 +71,26 @@ if [ -z "${NODE_RANK:-}" ]; then echo "FATAL: NODE_RANK is not set" >&2; exit 1;
 if [ -z "${MASTER_ADDR:-}" ]; then echo "FATAL: MASTER_ADDR is not set" >&2; exit 1; fi
 : "${MASTER_PORT:=29834}"
 export MASTER_ADDR NODE_RANK MASTER_PORT
-IS_NODE0="0"; [ "${NODE_RANK}" = "0" ] && IS_NODE0="1"
+# ROLE: leader ELECTION via atomic shared-FS lock — NOT env NODE_RANK.
+# ecsdm postmortem (2026-12-07): the platform injected NODE_RANK=0 on BOTH
+# pods; both took the node0 branch and mutually rm -rf'd the shared barrier
+# dir (STAGE 4b/6).  pwgza/b4dpk survived the same defect only because their
+# pods co-started; ecsdm's 1.5h pod-start lag exposed it.  The elected leader
+# runs pytest/launch-resolution/asserts; torchrun keeps env NODE_RANK (elastic
+# rendezvous assigns real ranks — pwgza/b4dpk trained fine with it).
+# ATTEMPT_TAG comes from the submit script (fresh per cml submit, shared by
+# both pods of the same submission, survives pod restarts) so barrier dirs
+# never collide across attempts of the same cid.
+[ -n "${ATTEMPT_TAG:-}" ] || { echo "FATAL: ATTEMPT_TAG not set (submit script must pass it)" >&2; exit 1; }
+BD="$RSI_ROOT/runs/.barrier/$EXPECT_CID/${ATTEMPT_TAG}"
+mkdir -p "$BD"
+IS_NODE0="0"
+if mkdir "$BD/.leader" 2>/dev/null; then
+  IS_NODE0="1"
+  echo "$(hostname)" > "$BD/.leader/holder"
+elif [ "$(cat "$BD/.leader/holder" 2>/dev/null)" = "$(hostname)" ]; then
+  IS_NODE0="1"   # leader pod resumed after restart (its own lock holds)
+fi
 
 command -v python3 >/dev/null || { step "FATAL: python3 not on PATH"; exit 1; }
 export RSI_WEBSHOP_FULL_ALLOW=1
@@ -125,7 +144,7 @@ assert int(tr.get('optimizer_steps_done') or 0) == int(sys.argv[2]), tr.get('opt
 " "$RUN_DIR/train/train_result.json" "$BATCHES" 2>/dev/null
 }
 
-step "START round B2 train cid=$EXPECT_CID batches=$BATCHES batch_start=21 model=27B node_rank=$NODE_RANK host=$(hostname)"
+step "START round B2 train cid=$EXPECT_CID attempt=$ATTEMPT_TAG batches=$BATCHES batch_start=21 model=27B node_rank=$NODE_RANK leader=$IS_NODE0 host=$(hostname)"
 
 # ------------------------------------------------------- STAGE 1: dep chain (both nodes)
 step "STAGE 1/7: webshop dep chain (proven TRAINING chain, staged /tmp copy)"
@@ -223,29 +242,30 @@ else
 fi
 
 # ------------------------------------------------------- barrier (launch cfg must exist on shared FS)
-BD="$RSI_ROOT/runs/.barrier/$EXPECT_CID/${MASTER_ADDR}"
+# BD is defined at the role-election block: runs/.barrier/$EXPECT_CID/$ATTEMPT_TAG.
 barrier_2node() {
   local BD="$1"
   if [ "$IS_NODE0" = "1" ]; then
-    rm -rf "$BD"; mkdir -p "$BD"; touch "$BD/.cleaned"; touch "$BD/ready_$(hostname)"
+    # clean ONCE per attempt, and only the ready files (the .leader lock and
+    # holder survive) — mutually rm -rf'ing the whole dir was the ecsdm death.
+    if [ ! -f "$BD/.cleaned" ]; then
+      rm -rf "$BD"/ready_* 2>/dev/null
+      touch "$BD/.cleaned"
+    fi
   else
     local _i
     for _i in $(seq 1 720); do
       [ -f "$BD/.cleaned" ] && break
-      python3 -c "import torch; d=torch.tensor([1.0],device='cuda:0'); d+=1" 2>/dev/null || true
       sleep 10
     done
-    [ -f "$BD/.cleaned" ] || { echo "FATAL: node0 never cleaned barrier after 2h" >&2; return 1; }
-    mkdir -p "$BD"; touch "$BD/ready_$(hostname)"
+    [ -f "$BD/.cleaned" ] || { echo "FATAL: leader never resolved launch after 2h" >&2; return 1; }
   fi
   echo "barrier: wrote ready_$(hostname); waiting for 2/2"
   local _i _n
   for _i in $(seq 1 720); do
-    mkdir -p "$BD"
     [ -f "$BD/ready_$(hostname)" ] || touch "$BD/ready_$(hostname)"
     _n=$(ls "$BD" 2>/dev/null | grep -c '^ready_')
     [ "$_n" -ge 2 ] && { echo "barrier: all 2 nodes ready after ${_i}0s"; return 0; }
-    python3 -c "import torch; d=torch.tensor([1.0],device='cuda:0'); d+=1" 2>/dev/null || true
     sleep 10
   done
   echo "FATAL: barrier timeout" >&2; return 1
