@@ -1,0 +1,65 @@
+# ALFWorld 9B Round-B1/D final_test 对齐测评（2026-12-07）
+
+状态：**链路已构建，待烟测**。前置：用户指令「训练前后都测一下 final test 上的结果以对齐 /mnt/songzijun/HarnessOPD_results.md」。
+
+## 一、目的（白话）
+
+`HarnessOPD_results.md` 的 ALFWorld 列口径 = **134 题 final_test × seeds 42/123/2024（3 seeds，报均值±标准差）**，行结构 = 训练前学生（min 部署）/ 训练前教师（full 部署）/ 训练后学生（min 部署）。本线的训练前教师/学生与训后学生目前只有 decision_dev 面板数字；本实验把本线（round-B1 banks + B1-D 训练 adapter）按**同一面板、同一 seeds、同一收集口径**在 final_test 上补齐，产出可与 doc 旧表并排阅读的行。
+
+口径对齐点（逐项照抄 t3am evalonly 链）：
+
+- 面板：final_test（provider 官方池，**134 题硬门**，t3am 收集器同款 gate）
+- seeds：42/123/2024（doc 同款三 seed）
+- 指标：官方 task_success，per-seed score → 3-seed 均值±样本标准差；token 列 = actor_output_tokens/n_tasks
+- split manifest：`data/splits/e1_alfworld_v2_confirm.json`（t3am final_test 链原样）
+
+## 二、五个格（cell × 134 题 × 3 seeds）
+
+| 格 | 模型/adapter | 部署面 | 对齐 doc 行 |
+|---|---|---|---|
+| pre_min | M_parent 63eea503，无 adapter | minimal（无 bank） | "Student before training / min" |
+| pre_R | M_parent，无 adapter | 残余 bank 60495c0c | 本线学生部署面（decision_dev 上与 min 三连逐位同分，final_test 独立复核） |
+| pre_E | M_parent，无 adapter | 完整 bank a8107d83 | "Teacher before training / full" |
+| d_min | **B1-D adapter d7331b95**（42 步 paired_differential） | minimal（无 bank） | "Trained student / HarnessOPD / min"（内化部署口径） |
+| d_R | B1-D adapter | 残余 bank 60495c0c | 本线部署候选面 |
+
+D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 decision_dev 判读，final_test 版本视需要后补。
+
+## 三、实现
+
+- 入口 `scripts/entry_round_b1d_finaltest_alfworld9B_8gpu_20261207_r1.sh`：t3am evalonly 入口机制 + 探针 bank 面 + adapteval 身份纪律三合一
+  - 依赖链/模型预拷/provider 预热照抄；runtime cfg = 基座 yaml + model 本地面 + campaign `eval_round_b1d_finaltest_alfworld9b_{mode}` + **e1 confirm split manifest**
+  - 5 格 × 3 seed = 15 个 eval run，逐 run 幂等跳过（文件名含 harness/bank8/seed/policy16）；pre 格显式 unset adapter env，D 格设 `RSI_POLICY_ADAPTER=<D export>`
+  - 身份常数：D export policy d7331b95 / parent 63eea503 / eval worker e42dfb5b（离线锁，与 adapteval 同源）；bank digest 门 60495c0c/a8107d83/1beba6d6（loader 重算比对）
+  - 收集器：15 文件全量硬门（n==134、无 skipped_domains、逐文件 policy 前缀（pre=63eea503 / D=e42dfb5b）、bank 前缀、component_errors 空）→ 逐格 3-seed 均值±样本标准差 + 每任务输出 token，写 `runs/round_b1d_finaltest_alfworld9b_20261207/finaltest_report.json`
+- 提交 `scripts/submit_round_b1d_finaltest_alfworld9B_8gpu_20261207_r1.sh`：队列 2334 / 优先级 5 / retry 5 / 8 卡 / songzijun-cto 镜像（与 adapteval 同链）
+- 预算：pre 格无 adapter（decision_dev 实测 96 题 8-17min → 134 题 ~11-24min/seed）；D 格挂 adapter（adapteval 实测 96 题 ~1h → 134 题 ~1.4h/seed）→ formal ≈ 3×(11+11+24+84+84)min ≈ **10.5-11h**（过夜）
+- smoke：seed 42 × 2 格（pre_min + d_min）× 6 题，验证 adapter 面 + final_test split + 收集器全链，~40min
+
+## 四、判读与回填（预登记）
+
+- formal 收车后：五格 mean±std 表回填 `HarnessOPD_results.md`（新增 round-B1 线小节，bank/adapter 血统逐项标注，不与旧表行混排）
+- 关键对照读数（方向性，与 doc 核心读法同轴）：
+  1. d_min vs pre_min：训练把学生推起多少（doc "+40.60pp" 同轴）
+  2. d_min vs pre_E：训后学生（不挂 harness）是否追平/反超教师运行时（doc "内化>运行时" 同轴）
+  3. d_R vs d_min：残余 bank 运行时对本线训后学生还有多少增量
+  4. pre_R vs pre_min：残余 bank 对 M_parent 惰性在 final_test 复核
+- smoke 读数不进正式结论
+
+## 五、迭代记录
+
+### 迭代 1（2026-12-07 晚，链路构建）
+
+- 口径考古：doc §ALFWorld 数据口径行（134 final_test × seeds 42/123/2024、部署 min、教师=full bank）+ t3am evalonly 入口逐行读定（split manifest=e1 confirm、collector 134 硬门、RSI_POLICY_ADAPTER env 面）
+- 本线与 doc 旧表的 bank 差异如实标注：doc 教师格用旧线 champion bank c31e0e88，本线教师格用本线完整 bank a8107d83（同一"full 部署"概念、不同 bank 血统——回填时单独成节不混排）
+- token 列来源确认：eval JSON `result.costs.actor_output_tokens / n_tasks`
+- 5 格设计理由：doc 三行必需（pre_min/pre_E/d_min）+ 本线两格（pre_R/d_R）；D+full 暂缓
+
+### 迭代 2（2026-12-07 晚，离线电池 7/7 绿 → 烟测发车 t-20261207203951-hrm04）
+
+- CLI 旗标逐字核对源码：`--split`、`--max-per-domain` 均真实存在；service.py:196-197 `tasks[:max_per_domain]` 逐域截断 → smoke n==6 门成立
+- **schema 逐字段对照真实产物**（不凭记忆）：27B t3am final_test 文件（域键=domain 非 name；result 级 per_task 值是 dict 含 component_errors → 收集器 .get 读法成立）；**D 格 face 实证**（adapteval formal 在跑的 eval 文件：文件名+文件内 policy_digest=e42dfb5bceeb220a、bank=60495c0c/a8107d83 全长逐位）；**pre 格 face 实证**（9B 探针 minimal 文件：policy=63eea503、bank=1beba6d6）
+- 收集器离线电池 7/7 GREEN（fixture 生成器 + 模板按入口同路径 bash 未引号 heredoc 代入）：formal 正路 15 文件（mean/std/tok 与 fixture 公式手算逐位吻合）、smoke 正路 2 格、pool-size/缺文件/policy 面漂移/skipped_domains/component_errors 五炸点全按预期 FATAL 且报文正确；bash -n 入口+提交双过
+- 电池抓出并修掉两处**测试架自身 bug**（收集器无恙）：heredoc 抽取器抓到入口第一个 python 块（改锚点=收集器 echo 行）；fixture 文件名解析 off-by-one
+- git 提交遇**跨会话锁**（另一会话 WebShop 线正在 commit）——按军规等锁勿删锁，后台重试环等待
+- 烟测 t-20261207203951-hrm04 已发车（8 卡队列 2334）：seed 42 × pre_min + d_min × 6 题，预估 ~40min（依赖链 ~15min + 模型预拷 + 2 格 eval）
