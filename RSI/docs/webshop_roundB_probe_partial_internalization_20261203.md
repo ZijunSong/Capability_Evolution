@@ -589,3 +589,11 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **机制（复用烟测过的栈，仅新增过滤路径）**：driver 顶部读 `FBASE_CELLS` env（逗号子集过滤 CELL_ORDER，非法值/空集 assert 拒绝；默认 all=原行为）；entry/submit 按 CELLS 推导命名空间后缀（campaign/OUT_DIR/job name 加 `-m-0` 等），**拆车必须隔离 campaign**——entry 的 fresh-namespace 归档守卫会吞掉共享 campaign 里另一车的产物。本地单测：filter 四种取值 + 非法值 assert 全过；entry/submit bash -n 过。watcher 已挂（u3ted → 终态）。
 - **合并读数**：两车落齐后本地合并 episode jsonl（同冻结 500 面板同 seeds，(task,seed) 配对合法）算 E_full−M_0 配对 delta，与单车跑法同一 bootstrap 乐器。
 - **烟测 8 题预览（fshjf，非正式仅看接线）**：E_full 0.3125 vs M_0 0.1875（n=8，配对 +12.50pp）——final_test 上训前教师>训前学生的方向在迷你面板可见，正式数以 ruoyw/u3ted 为准。
+
+### 迭代 42-27B（2026-12-08 凌晨，B2 §7 验收 formal r1 (y7sjv)：验收本体 PASS 但被头对头 gate 自伤 bug 拉红——修复 + r2 重提）
+
+- **y7sjv 失败法证（03:41 failed，first-traceback = driver PROBLEMS 行）**：`PROBLEMS: ['B1 cross-read s42: re-gate reject policy mismatch 1c787cb2', s123 同]`——**根因是驱动自伤 bug**：头对头读数块复用了 `re_gate(d1,"T_R")`，而 BANKS["T_R"] 已是 B2 身份（worker d45e1e26…），拿它去 gate o5e2c 的 B1 T_R 产物（worker 1c787cb2…）必然全拒。验收本体在 PROBLEMS 之前已完整算出（report 落盘 ok=false，fail-closed 按设计红了 job）。
+- **验收本体读数（r1 已含全部四个产物，n=96 无 infra/model 失败）**：T_R(B2) s42=**0.6898** / s123=**0.7141**（两新面板）；M_E s42/s123=0.3678/0.4217（cross-adopt o5e2c 逐位一致）；**T_R−M_E = +30.72pp CI[+24.61,+36.93]（100↑/14↓/78=）→ PASS_release_pruned_deploy**——B2 剪除部署显著优于运行时 harness，且绝对水平高于 B1（0.6800±0.0103 → 0.7020 两 seed 均值）。
+- **修复**：头对头改专用 `re_gate_b1_tr()`（B1 身份三元组：bank eba4106e + worker 1c787cb2 + n=96 + component_errors=0），并留注释说明为何不能复用 B2 的 re_gate。本地用**真实产物**实跑修复路径：**B2 vs B1 头对头 = +2.67pp CI[−0.94,+6.44]**（37↑/27↓/128=，n=192）——后半 epoch 延续增益方向为正、CI 微跨 0（读数性结论：B2 内化水平 ≈ B1 + ~2.7pp，非决定性）。
+- **r2 重提**：t-20261208034311-yvjzz（BASELINE_SMOKE=0 TAG=r2，active 41 卡时直发）。entry 的 fresh-namespace 守卫将把 y7sjv 产物归档、r2 全新重跑两 T_R 面板（~1.5-2h）——判定预期不变（同面板同 seed 确定性重放），provenance 更干净。watcher 已挂。
+- **军规㊾（跨版本产物比对类）**：**复用 re-gate 函数做跨版本产物校验前，先核对函数内钉的身份常量属于哪个版本——BANKS 常量随版本改写，跨版本必须用显式独立 gate**（本轮 bug 正是版本常量被 B2 覆写后拿旧产物来 gate）。

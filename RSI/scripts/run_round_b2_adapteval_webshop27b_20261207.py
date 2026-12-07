@@ -194,6 +194,32 @@ def run_cell(cfg, campaign: str, cell: str, seed: int, expect_n: int) -> dict:
     return res
 
 
+def re_gate_b1_tr(d: dict) -> str | None:
+    """Re-gate a B1 T_R artifact (o5e2c formal dir) against the B1 identity.
+
+    NOT BANKS["T_R"] (that is the B2 cell) — the B1 worker digest is
+    1c787cb2..., the export-face policy is 2be0edc3...; this driver's BANKS
+    pins the B2 identities, so reusing re_gate here would mis-reject every
+    B1 artifact (y7sjv postmortem: exactly that bug failed the formal job
+    AFTER the acceptance verdict had already been computed).
+    """
+    r = d.get("result", d)
+    b = str(d.get("bank_digest", ""))
+    p = str(d.get("policy_digest", ""))
+    if not b.startswith("eba4106e32d8631c"):
+        return f"bank mismatch {b[:8]}"
+    if not p.startswith("1c787cb21ec50993"):
+        return f"policy mismatch {p[:8]}"
+    rich = r.get("per_task") or {}
+    if len(rich) != 96:
+        return f"n={len(rich)} != 96"
+    errs = sum(len(v.get("component_errors") or []) for v in rich.values()
+               if isinstance(v, dict))
+    if errs:
+        return f"component_errors={errs}"
+    return None
+
+
 def cell_rows(d: dict) -> dict:
     """(task_id -> value) per-task official scores from an artifact."""
     r = d.get("result", d)
@@ -337,7 +363,7 @@ def main() -> int:
                 b1_missing.append(seed)
                 continue
             d1 = json.load(open(src))
-            r1 = re_gate(d1, "T_R", 96)
+            r1 = re_gate_b1_tr(d1)
             if r1:
                 problems.append(f"B1 cross-read s{seed}: re-gate reject {r1}")
                 continue
