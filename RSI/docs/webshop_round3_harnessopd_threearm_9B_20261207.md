@@ -74,3 +74,11 @@
   - 臂 C(08:45 identity asserts PASS → 08:55 训毕 rc=0 → health PASS):**uses_min={0.0} 精确命中**(真实消费 GUIDED 视图)、opt=2/2、aux updates 2/2(aux_dec 270→149)、reward 0.409→0.653、manifest 逐字段对、export parent 63eea503 adapter 15a8dc2a。
   - 两臂身份探针互斥且各自精确命中 = launch 身份链端到端实证(每臂的消费视图与设计完全一致,无漂移)。
 - **formal t-20261207085624-zaifk 发车(08:56)**:B→C 各 21 步、冻结窗口(batch_start 0/seed 17)与轮次 2 批批可比、champion bank 23e1b316 在环;ETA ~4h。判读分支照预登记(§三):双臂训毕各自终验(opt==21/uses_min 精确/aux 戳/父 63eea503)→ 全绿发验收烟测(双臂 12 题×冻结 R 烟测复用)→ formal 验收(X−R≥+2.0pp 双 seed 正=该臂 GREEN 候选;X−A=探索读数)。
+
+### 迭代 4(2026-12-07 10:50,formal 双臂训练收口全绿 → 验收烟测发车)
+
+- **formal t-zaifk succeed(08:56→10:48,1h52m)双臂实质全绿,逐项核验通过**:
+  - 臂 B:opt=21/21、**aux_updates 1→21 全步非零**(教师信号每步参与)、uses_min 全 21 行精确 {1.0}、奖励 0.372→末 0.682 无塌缩、infra 0/零跳批/零信号连击 0、manifest 逐字段对、export 父 63eea503 adapter dd2a793f。
+  - 臂 C:opt=21/21、aux_updates 1→21 全步非零、uses_min 全 21 行精确 {0.0}、奖励 0.409→末 0.708 无塌缩、infra 0/零跳批、manifest 逐字段对、export 父 63eea503 adapter 47fa67e6。
+  - 双臂身份探针全程互斥精确命中(21 步零混值)——训练期 launch 身份链全程无漂移。
+- **验收烟测 t-20261207105009-kkakd 发车(10:50)**:双臂 B→C 各 12 题×seed 42/123,champion bank 23e1b316 冻结复用 + identity 门;判读=n 仅验栈(problems=[]/身份链/驱动链),X−A 读数 smoke 不跑。全绿发 formal 验收(96 题,X−R≥+2.0pp 双 seed 正=该臂 GREEN 门;X−A 探索读数)。
