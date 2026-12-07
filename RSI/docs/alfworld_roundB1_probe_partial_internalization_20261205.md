@@ -359,6 +359,10 @@ t-20261207133917-x99y3 **succeed @15:06:58**（13:39 pod 即起未排队、15:07
 
 口径说明：①预登记晋级门仍按冻结 2-seed 协议（42/123）判定，s7 是基线稳健性第三点不入门；②三种子下教师增益全为正且零回退——探针 GREEN 结论在第三种子下复现；③学生训后（C_R 合并 56.77%，迭代 18）对三次口径的教师均值 52.43% 反超 +4.34pp、对三次口径的学生均值 49.31% 提升 +7.46pp——三口径下"内化>运行时"读数全部成立。artifact：`runs/round_b1_probe_27b_formal_r2/`（report+episode jsonl）。
 
+### 迭代 20（2026-12-07 16:12，训后结果第三种子补跑发车（C_R+C_E @ s7，jsee1））
+
+用户要求"部分内化训练得到的结果"也升三次口径——训后 C_R/C_E 现仅 2 种子（42/123，frozen 协议），补 s7。entry 二次补丁（**6d74d82**）：`ADAPTEVAL_SEEDS`/`ADAPTEVAL_CELLS`/`ADAPTEVAL_BASELINE_ROWS` 三个 env 覆盖（默认惰性；driver 原生支持 `--seeds`/`--cells`/`--baseline-rows`，entry 此前未传）。**基线复用路径覆盖是必需项**：driver 默认指向探针 r1 artifact（仅 42/123 行），s7 行在探针 r2 artifact（x99y3 产物 `runs/round_b1_probe_27b_formal_r2/episode_probe.jsonl`，含 96 行 full 臂 s7），load_baseline_rows 的逐行身份重门+96/96 覆盖门照断。范围取 **C_R+C_E 两格**（=内化结果的双面：剪除交付 + 运行时 q 加回；A/B 是臂间对照不属"内化训练结果"），192 局预计 ~1.5h。发车=clone nyh12 覆盖（**t-20261207161222-jsee1**，16:12 提交，image_command 显式传补丁版 entry），spec 逐项核过（含 "C_R C_E" 空格值在 stringToString 下保真）。监视器 bj5unazr7 在轨。s7 到手后：student-after 三次均值±std 与训前三次口径、9B/27B 对照表同节呈现。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
