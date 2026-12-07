@@ -7,6 +7,7 @@
 # finaltest submit's specific string combination. This canary is the last
 # self-service bisect; a wedge here completes the platform escalation.
 set -euo pipefail
+TAG="${CANARY_TAG:-c1}"   # bump per resubmit (c1 killed: entry path-wiring bug, not payload)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_round_b1d_finaltest_canary_20261208_r1.sh"
 test -f "${ENTRY}"
@@ -18,14 +19,14 @@ assert len(d) <= 450, f"description {len(d)} chars > 450"
 print(f"description {len(d)} chars OK")
 PY
 cml custom_train submit \
-  --job_name "rsi-b1d-adapteval-smoke-alfworld9b-8gpu-20261207-c1" \
+  --job_name "rsi-b1d-adapteval-smoke-alfworld9b-8gpu-20261207-${TAG}" \
   --description "${DESC}" \
   --access_type PRIVATE --tag MemQA-General-V5 \
   --image_url micr.cloud.mioffice.cn/songzijun/songzijun-cto:3050749-songzijun-cto \
   --framework pytorch --queue_id 2334 --priority 5 --preemptible=false \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":1,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
-  --env ADAPTEVAL_MODE="smoke" --env ADAPTEVAL_TAG="c1" \
+  --env ADAPTEVAL_MODE="smoke" --env ADAPTEVAL_TAG="${TAG}" \
   --retry_config '{"enableRetry":true,"maxRetryTimes":3,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \
   --alert_config '{"enableAlert":true,"alertItems":[{"alertConditions":["FAILED"],"alertLevel":"P2","alertReceivers":{"persons":["songzijun"]}}]}' \

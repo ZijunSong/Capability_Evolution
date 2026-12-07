@@ -14,6 +14,15 @@
 #   d_min  / d_R            : B1-D adapter d7331b95 (worker e42dfb5b) with
 #                             minimal / residual deployment faces
 # Smoke (FINALTEST_SMOKE=1): seed 42, cells pre_min+d_min, cap 6 tasks.
+#
+# v3 path fix (2026-12-08): canary p8hfb proved the payload non-poisonous
+# (entry executed end-to-end under the green-clone envelope) but exposed a
+# wiring bug: the idempotent-skip glob and the collector both scanned
+# $OUT_ROOT(/eval/) while the eval driver actually writes artifacts to
+# runs/eval_${CAMPAIGN}/eval/ (see cell-log result_path). Consequence:
+# collector FATAL (empty pool) -> rc!=0 -> 3 platform retries died
+# identically on a ~20 min cadence. Fix: skip glob and FT_OUT_ROOT point at
+# the real artifact dir; the report is copied back to OUT_ROOT (canonical).
 set -euo pipefail
 RSI_ROOT=/mnt/songzijun/Capability_Evolution/RSI
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-9B
@@ -37,6 +46,7 @@ else
   OUT_ROOT="$RSI_ROOT/runs/round_b1d_finaltest_alfworld9b_20261207"
 fi
 mkdir -p "$OUT_ROOT"
+EVAL_DIR="$RSI_ROOT/runs/eval_${CAMPAIGN}/eval"   # real eval-driver artifact dir (cell-log result_path)
 
 step "STAGE 1/5: alfworld dep chain (proven shared file, local copy)"
 DEPS_LOCAL=/tmp/rsi_b1_finaltest_deps_chain.sh
@@ -106,7 +116,7 @@ unset RSI_POLICY_ADAPTER RSI_POLICY_ADAPTER_RANK RSI_POLICY_ADAPTER_ALPHA 2>/dev
 run_cell() {
   local CELL="$1" HARNESS="$2" BANKARG="$3" DIG8="$4" P16="$5" SEED="$6" WITH_ADAPTER="$7"
   local existing
-  existing=$(ls "$OUT_ROOT"/eval/eval_final_test_${HARNESS}_${DIG8}_${SEED}_${P16}*.json 2>/dev/null | head -1 || true)
+  existing=$(ls "$EVAL_DIR"/eval_final_test_${HARNESS}_${DIG8}_${SEED}_${P16}*.json 2>/dev/null | head -1 || true)
   if [ -n "$existing" ]; then
     step "cell $CELL seed $SEED: artifact present — idempotent skip"; return 0
   fi
@@ -141,8 +151,9 @@ unset RSI_POLICY_ADAPTER RSI_POLICY_ADAPTER_RANK RSI_POLICY_ADAPTER_ALPHA 2>/dev
 step "STAGE 5/5: collector (standalone, env-driven)"
 COLLECTOR_LOCAL=/tmp/rsi_finaltest_collect.py
 cp "$RSI_ROOT/scripts/run_finaltest_collect.py" "$COLLECTOR_LOCAL"
-export FT_OUT_ROOT="$OUT_ROOT" FT_CELLS="${CELLS[*]}" FT_SEEDS="${SEEDS[*]}" \
+export FT_OUT_ROOT="$RSI_ROOT/runs/eval_${CAMPAIGN}" FT_CELLS="${CELLS[*]}" FT_SEEDS="${SEEDS[*]}" \
   FT_EXPECT_N="$EXPECT_N" FT_SMOKE="$SMOKE" FT_CAMPAIGN="$CAMPAIGN" FT_D_EXPORT="$D_EXPORT"
 python3 "$COLLECTOR_LOCAL"
+cp "$RSI_ROOT/runs/eval_${CAMPAIGN}/finaltest_report.json" "$OUT_ROOT/finaltest_report.json"
 
 step "round B1/D final_test alignment complete — report: $OUT_ROOT/finaltest_report.json"
