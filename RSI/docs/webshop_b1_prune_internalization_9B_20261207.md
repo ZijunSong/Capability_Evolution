@@ -67,3 +67,26 @@
 - **离线验证电池 7/7 绿**:bash -n ×2、驱动真 import(P2 断言 N=10000/seed=20261205 过)、worker 身份重算(TRmin/TRchamp=4ecabac2… 与轮次 3 C 验收报告钉死值逐位一致)、金测(M_0 adopt 192 行逐位=28.65%、T_R_champ adopt 192 行逐位=39.58%、自配对 0.00pp CI[0,0]、任务集一致 96 对)、三 bank digest(23e1b316/e5caf6bb/1beba6d6)、desc 字节(烟 452/formal 475≤500)、报告门同形态复放绿。
 - **烟测 t-97o4q succeed(14:34→15:24,~50min)实质全绿**:problems=[]、五格全跑通(60 episode 行)、身份链端到端(TRmin worker 4ecabac2/Apruned worker 521d90aa/三 bank digest)、机制形状正确(M_0 veto=26=W1 在环活体;三个 minimal/overlay 格 veto=0=W1 不在环)。n=12 判定不进门(Efull 0% 属噪声)。
 - **formal t-20261207152538-uaya5 发车(15:25)**:五格 formal——M_0/T_R_champ 冻结复用(s42/s123)+s2024 fresh,E_full/T_R_min/A_pruned 全 fresh ×3;11 个 fresh 面板 ≈ 5h。判读照 §三:主门 T_R_min−M_0≥+2.0pp(42/123 双 seed 正)→PASS 内化可剪除;剪除代价/教师视图首测/A 剪除探索=无门读数;每格 3 seeds 均值±std 入表。
+
+### 迭代 2(2026-12-07 18:16,formal succeed → 判读收口:PASS_internalized_prunable)
+
+**uaya5 succeed(15:25 创建→pod 15:49 开工→驱动 16:13→18:15:58 终态,~2h51m)**。problems=[] 硬门过,身份链全绿(TRmin worker 4ecabac2/Apruned worker 521d90aa/三 bank digest 23e1b316·e5caf6bb·1beba6d6)。产物:runs/eval_round_b1_prune_9b/accept/accept_report.json + episode_prune_accept.jsonl(1440 行)。
+
+**终表(decision_dev 96 题 × 3 seeds,成功率 %)**:
+
+| 格 | s42 | s123 | s2024 | **均值±std** |
+|---|---|---|---|---|
+| M_0 学生训前(基座+champion) | 29.17 | 28.12 | 22.92 | **26.74% ± 3.35** |
+| E_full 教师训前(基座+overlay) | 14.58 | 7.29 | 21.88 | **14.58% ± 7.30**(教师视图首次实测) |
+| T_R_min 学生训后·剪除(C adapter+空 bank) | 38.54 | 40.62 | 25.00 | **34.72% ± 8.48** |
+| T_R_champ 学生训后·champion | 38.54 | 40.62 | 25.00 | 34.72% ± 8.48(**与剪除格逐位一致**) |
+| A_pruned 探索(round-2 adapter+空 bank) | 36.46 | 32.29 | 33.33 | 34.03% ± 2.17 |
+
+**判定(照 §三 预登记)**:
+
+- **主门 PASS:T_R_min−M_0 = +10.94pp CI[+4.17,+18.23]**(seed 42/123 双正:+9.38/+12.50;10k bootstrap 种子 20261205;192 配对 32 恢复 vs 11 退化)→ **PASS_internalized_prunable**,下界>0 决定性强度。3-seed 读数(含严苛 seed 2024):+7.99pp CI[+1.74,+14.24] 仍下界>0。
+- **剪除代价 = 0.00pp 精确零**:T_R_champ−T_R_min 192/192 零翻转(veto 仅 1 步且未改结局)→ **champion bank 对 C adapter 从未改变任何结局**——轮次 3 C 验收的"champion 部署"实质上等效于剪除部署;同时 fresh-vs-adopt 跨 run 确定性链闭合(逐位一致)。A_pruned−M_0 = +5.73pp CI[−1.04,+13.02] 与轮次 2 A−R 门逐位相同,同一确定性链再次闭合。
+- **教师视图首测:预期被否,如实入档**。预登记预期 E_full−M_0 ≈ 0(探针三视图同分的第三次旁证)——实测 **−17.71pp CI[−24.48,−11.46] 强净负**:GUIDED overlay 视图对未训基座运行时是有害的(购买率 71.9%→35.8%、64.2% 未购磨死、max 9 步终止;买错率降到 21.2% 是因为根本不买)。探针的"运行时 harness 净值≈0"结论只对被测三视图(w1/full/c87)成立,**不外推到 e5caf6bb overlay 视图**。预期作为读数而非门预登记,结构上避免了污染主门——这个预登记纪律被证明是对的。
+- **统一图景**:教师(14.58%)作为策略很糟,但作为训练信号有效;学生训完剪除部署 34.72%,**超教师本体 +20.14pp、超自己训前 +7.99~10.94pp**;harness(veto W1)只有基座在用(veto 步数 M_0=673 vs 四个训后格 0/1/0/0),任何 RL 训练后 bank 都不再承重(A_pruned 同样剪除交付 +5.73)。
+- **能力轴**:token/题 M_0 866.9 → T_R_min 250.8(3.5×省);wall/题 50.3s → 22.3s(2.2×快);买错率 M_0 45.1% → T_R_min 58.0%(买得多→买错绝对数升,与轮次 2/3 同形态)。
+- **部署含义(待用户拍板)**:C adapter 47fa67e6 可以**甩掉 bank 部署**(空 bank 1beba6d6),部署配置更简单、每题 token 省 3.5×;champion 是否从 dedba8bd 切到 47fa67e6 仍是用户的决定。
