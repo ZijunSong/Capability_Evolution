@@ -45,6 +45,12 @@ case "$MODE" in
   formal) CAMPAIGN="eval_round_b1_adapteval_27b_formal"; PANEL=decision_dev; MAXT=0; SEEDS="42 123";;
   *) echo "FATAL: ADAPTEVAL_MODE must be smoke|formal"; exit 1;;
 esac
+# Overrides for partial-internalization third-seed runs (2026-12-07 s7):
+# ADAPTEVAL_SEEDS / ADAPTEVAL_CELLS / ADAPTEVAL_BASELINE_ROWS.  Inert by
+# default (fall back to the mode table / driver defaults above).
+SEEDS="${ADAPTEVAL_SEEDS:-$SEEDS}"
+CELLS_ARG="${ADAPTEVAL_CELLS:-}"
+BASELINE_ROWS="${ADAPTEVAL_BASELINE_ROWS:-}"
 step(){ echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
 
 step "STAGE 0: pin driver+deps copies (mid-run FS edits immune) + sha256 provenance"
@@ -129,6 +135,9 @@ step "STAGE 4/5: adapter eval cells panel=$PANEL max=$MAXT seeds=[$SEEDS] mode=$
 set +e
 ARGS=(--config "$RUNTIME_CFG" --mode "$MODE" --panel "$PANEL" --out "$OUT_DIR")
 if [ "$MAXT" -gt 0 ]; then ARGS+=(--max-tasks "$MAXT"); fi
+ARGS+=(--seeds $SEEDS)
+if [ -n "$CELLS_ARG" ]; then ARGS+=(--cells $CELLS_ARG); fi
+if [ -n "$BASELINE_ROWS" ]; then ARGS+=(--baseline-rows "$BASELINE_ROWS"); fi
 python3 "$DRIVER_LOCAL" "${ARGS[@]}" \
   2>&1 | tee "$OUT_DIR.driver_console.log" | tail -60
 RC=${PIPESTATUS[0]}
