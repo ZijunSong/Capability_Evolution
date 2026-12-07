@@ -61,6 +61,10 @@
 
 ## 五、迭代记录(随线追加)
 
-### 迭代 1(2026-12-08,栈落地 + 电池 → 训练 smoke → formal)
+### 迭代 1(2026-12-08,栈落地 + 电池 → 训练 smoke 发车 + 验收栈预置)
 
-(随线追加)
+- **训练栈**:entry/submit 由轮次 3 训练栈逐字克隆 + surgical delta(BATCHES=42、单臂 C 29833、CID_BASE=round3c1ep_webshop9b_20261208_r1、/tmp 路径改名、无 stale-cid 检查);bash -n 双绿;desc 烟 480/formal 421 ≤500。**本地 dry-run 全链绿**:per-arm 源码拷贝断言 → `prepare-launch --batches 42`(optimizer_budget: 42)→ 身份断言 PASS(arm C identity asserts PASS)。提交 5e552f1。
+- **发车**:07:47:44 烟测 **t-20261208074743-cmjov** attempt 1 即中(队列有余位),监视器在位(军规㊱/㊷ 模板)。
+- **验收栈预置**(训练在跑时并行建完):四格驱动 `run_round3c1ep_accept_webshop9b_20261208.py`(克隆五格驱动:CELLS 换 C1min/C1champ/M0/TR21、**TR21 adopt 源 = uaya5 episode 行 arm=='TRmin' s42/s123** + uaya5 报告钉死 worker 重门、M0 adopt 同五格 probe 重门、读数 PRUNE_COST/EPOCH_GAIN/CHAMP_MIRROR、唯一门 EPOCH_GATE);entry/submit 克隆 b1 prune 验收栈 + delta(双 export 门 42 步/21 步、uaya5 TRmin 行数门 ≥192、campaign_id eval_round3c1ep_accept_9b[_smoke]、schema webshop_round3c1ep_accept_report_v1)。
+- **离线电池 8/8 绿**:驱动真 import(常量/格身份/helper 对象同一性);entry TRmin grep 门形态对真实 uaya5 产物逐字匹配(n=288,s42+s123=192);probe glob 门形态匹配(n=2);**TR21 身份链对真实 21 步 export 预验通过(worker 4ecabac29aef8b69 == uaya5 钉死值)**;报告门三态复放(formal PASS 过门/problems 非空必 FATAL/smoke 判定不进门)。
+- **执行序**:训练 smoke cmjov 绿 → 训练 formal(~3h,42 步)→ 验收 smoke → 验收 formal(~4h,8 fresh 面板×96=768 episode)→ 判读 C1min−M_0 门。
