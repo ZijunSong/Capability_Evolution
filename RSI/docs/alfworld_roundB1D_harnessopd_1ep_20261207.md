@@ -54,3 +54,16 @@
 - 预验证抓出并修掉：①入口校验序 bug（service 校验先于 prepare-launch 跑，占位符未解必炸 → 替换块直接代入 bank/schedule 实值）；②电池抽取器两处（heredoc 引号形式、scratch 目录未建）
 - 42 步 schedule 与 fmdlx 前缀逐位一致——确定性导出器实证，跨臂对照成立
 - 预算估算：fmdlx 63 步 5.25h → D 42 步 ≈ 3.5-4h + 依赖链/预热 ≈ **5-8h**（8 卡）
+
+### 迭代 2（2026-12-07 上午，smoke 实质全绿 → formal 发车）
+
+**烟测 t-20261207081803-vhj2k（08:18→08:48 succeed，~30min）**——实质判读（非仅看终态）：
+
+- **D 臂专属关键检查过**：`d_bank_abs_mean` = 0.013 / 0.02726（step0/1）**非零**——guided−plain 纯 bank 效应差真实流入 aux 梯度，legacy 信号形态在现行 v2 机制上活体确认
+- trigger 漏斗 12/25 每步（capability 门在咬，量级与 fmdlx C 臂 11-55 一致）；paired 模式漏斗键名 = `n_aux_rows_trigger`（fmdlx sampled 模式是 n_aux_rows_used——键名差异，train-health 断言回退分支已覆盖）
+- 2/2 批无跳批、mean_r 0.375→0.1875（2 步无结论）；round_manifest：role=B1、teacher_mode=frozen_round_start、snapshot=empty、aux_mode=paired_differential、aux_w=0.01、plain_bank/train_arm 均 ''（契约实证）
+- 训练服务自动产 export/ + step_0002（与 fmdlx 布局一致，验收链直接复用 `runs/round_b1d_alfworld9b_20261207_r1/train/export`）
+
+**formal t-20261207084926-xcxui（08:49 发车）**：42 步 × 16 局 = 672 局，预估 5-8h，watcher 在轨；收车后按预登记四判读跑 adapteval 验收（复用 §7.1 链，--arm-dir D=<train/export>，baseline 复用探针 formal）。
+
+备注：烟测发车时踩了任务描述 464>450 字符平台门，压缩后过；formal 提交沿用压缩版描述。

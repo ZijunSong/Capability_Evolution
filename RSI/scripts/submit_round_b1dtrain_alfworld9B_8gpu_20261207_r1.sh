@@ -38,7 +38,7 @@ print("pre-registration gate PASS: formal probe GREEN (96t x seeds 42/123), verd
 PY
 fi
 
-DESC="场景标签: MemQA-General-V5。项目: RSI round B1-D ALFWorld 9B。目的: legacy-HarnessOPD信号臂(paired_differential, d_bank=guided−plain纯bank效应差, 隔离policy漂移)训一个epoch=42步(batches 0-41, 0-20与fmdlx三臂冻结调度逐位共享), 学生=9B基座残余bank, 教师=冻结轮首基座(overlay q视角), aux 0.01, lr 5e-6。训练前教师/学生=探针formal复用(old_full 40.625/old_min 25.521)。预估: smoke 2步 2h / formal 42步 5-8h。产出: runs/round_b1d_alfworld9b_20261207_r1/train(train_result+round_manifest+metrics+dump)。停止: pytest门或非零rc即FATAL; train-health全过收车。"
+DESC="场景标签: MemQA-General-V5。项目: RSI round B1-D ALFWorld 9B。目的: legacy-HarnessOPD信号臂(paired_differential, d_bank=guided−plain纯bank效应差)训一个epoch=42步(0-20与fmdlx冻结调度共享), 学生=9B基座残余bank, 教师=冻结轮首(overlay q), aux 0.01, lr 5e-6。训练前教师/学生=探针formal复用(40.625/25.521)。预估: smoke 2步 2h / formal 42步 5-8h。产出: runs/round_b1d_alfworld9b_20261207_r1/train。停止: pytest门或非零rc即FATAL; train-health全过收车。"
 python3 - "$DESC" <<'PY'
 import sys
 d = sys.argv[1]
