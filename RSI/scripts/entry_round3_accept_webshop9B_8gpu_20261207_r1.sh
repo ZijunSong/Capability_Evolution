@@ -219,13 +219,12 @@ export RSI_WEBSHOP_FULL_ALLOW=1
 export OPENAI_API_KEY="${OPENAI_API_KEY:-**-***-*******-***********}"
 export RSI_PANEL_WORKERS=7
 
-A_ROWS_ARGS=()
+A_ROWS_FILE=""
 if [ "$ACCEPT_MODE" = "formal" ]; then
   A_ROWS_FILE=$RSI_ROOT/runs/eval_round2_accept_9b_formal/accept/episode_accept.jsonl
   [ -f "$A_ROWS_FILE" ] || { step "FATAL: round-2 formal A rows missing: $A_ROWS_FILE"; exit 1; }
   N_A=$(wc -l < "$A_ROWS_FILE")
   [ "$N_A" -ge 384 ] || { step "FATAL: A rows file has $N_A lines (<384) — wrong file?"; exit 1; }
-  A_ROWS_ARGS=(--a-rows "$A_ROWS_FILE" --a-label R2)
   step "A rows loaded for X-A exploratory readout: $A_ROWS_FILE ($N_A lines)"
 fi
 
@@ -235,6 +234,7 @@ for ARM in B C; do
   [ -f "$TRAIN_EXPORT/policy_artifact.json" ] || { step "FATAL: arm $ARM trained export missing: $TRAIN_EXPORT (train car must be green first)"; exit 1; }
   OUT_DIR=$RSI_ROOT/runs/eval_round3_accept_9b_${ACCEPT_MODE}_arm$ARM/accept
   mkdir -p "$OUT_DIR"
+  # --a-rows "" (smoke) = driver skips the X-A readout entirely (args.a_rows falsy)
   python3 scripts/run_round2_accept_webshop9b_20261207.py \
     --config "$RUNTIME_CFG" \
     --mode "$ACCEPT_MODE" \
@@ -242,7 +242,7 @@ for ARM in B C; do
     --export "$TRAIN_EXPORT" \
     --label "$ARM" \
     --out "$OUT_DIR" \
-    "${A_ROWS_ARGS[@]+"${A_ROWS_ARGS[@]}"}"
+    --a-rows "$A_ROWS_FILE" --a-label R2
 
   echo "== arm $ARM report gate =="
   python3 - <<PY
@@ -273,10 +273,14 @@ PY
 done
 
 echo "== two-arm verdict summary =="
-python3 - <<PY
-import json
+# quoted heredoc + argv mode (kkakd postmortem 12-07: {ACCEPT_MODE} inside an
+# f-string in an UNQUOTED heredoc is left literal by bash (no $ prefix) and
+# NameErrors in python — killed attempt-0 AFTER both green panels)
+python3 - "$ACCEPT_MODE" <<'PY'
+import json, sys
+mode = sys.argv[1]
 for arm in ("B", "C"):
-    rep = json.load(open(f"$RSI_ROOT/runs/eval_round3_accept_9b_{ACCEPT_MODE}_arm{arm}/accept/accept_report.json"))
+    rep = json.load(open(f"/mnt/songzijun/Capability_Evolution/RSI/runs/eval_round3_accept_9b_{mode}_arm{arm}/accept/accept_report.json"))
     eff = rep["comparison"]
     line = f"arm {arm}: {rep['verdict']} ({eff['point_estimate_pp']}pp vs R"
     if rep.get("comparison_vs_A"):

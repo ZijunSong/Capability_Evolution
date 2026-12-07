@@ -82,3 +82,11 @@
   - 臂 C:opt=21/21、aux_updates 1→21 全步非零、uses_min 全 21 行精确 {0.0}、奖励 0.409→末 0.708 无塌缩、infra 0/零跳批、manifest 逐字段对、export 父 63eea503 adapter 47fa67e6。
   - 双臂身份探针全程互斥精确命中(21 步零混值)——训练期 launch 身份链全程无漂移。
 - **验收烟测 t-20261207105009-kkakd 发车(10:50)**:双臂 B→C 各 12 题×seed 42/123,champion bank 23e1b316 冻结复用 + identity 门;判读=n 仅验栈(problems=[]/身份链/驱动链),X−A 读数 smoke 不跑。全绿发 formal 验收(96 题,X−R≥+2.0pp 双 seed 正=该臂 GREEN 门;X−A 探索读数)。
+
+### 迭代 5(2026-12-07 11:1x,验收烟测 attempt-0 双臂面板全绿 + 入口收尾段 NameError 死因闭环 → 直发 formal)
+
+- **验收烟测 t-kkakd attempt-0(10:50→11:20)双臂 driver 全面板跑完、产物完整落盘**:臂 B X−R=+16.67pp CI[4.17,29.17] 双 seed 同、problems=[]、身份链绿、报告门断言本地回放全过;臂 C X−R=+8.33pp CI[0.0,20.83] 双 seed 同、problems=[]、门断言回放全过(smoke n=12 仅验栈,判定字段无门)。
+- **attempt-0 死于面板之后的收尾汇总 heredoc(非科学路径)**:f-string 里 `{ACCEPT_MODE}` 在无引号 heredoc 中 bash 不替换(无 $ 前缀)→python NameError→set -e 杀车;平台 retry 起 attempt-1(注定同死,入口已随 submit 固化)→ **主动 kill 止损,不烧重试环**。本地逐字复现 NameError 定罪 + per-arm 门回放全过(死亡点唯一性证明)。
+- **修复**:汇总 heredoc 改引号形态 + mode 走 argv(整类免疫);bash -n + 真 attempt-0 报告回放全绿("arm B: GREEN_champion_candidate (16.67pp vs R)" / "arm C: ... (8.33pp vs R)") + 全入口无引号 heredoc 类扫描 CLEAN。
+- **军规㊸(heredoc 双重解释器)**:无引号 heredoc 里 f-string 的 `{VAR}`(无 $ 前缀)bash 不替换、python 求值→NameError;`$VAR` 与 `{VAR}` 在 heredoc 里是两个解释器的两种变量,新写 heredoc 后必须本地以相同形态复跑一遍。对照:训练 entry 的 STAGE 8 汇总(fmdlx 克隆)无此病、两次 formal 实证跑通。
+- **处置:按预登记直发 formal 验收**——smoke 的预登记内容(problems=[]/身份链/驱动链/门)已由 attempt-0 产物实达,死亡行是门后修饰段且已本地回放修复;重跑 smoke 只烧 ~1.5h 队列零信息增益。formal=双臂各 96 题×seed 42/123,X−R≥+2.0pp 双 seed 正=该臂 GREEN 门;X−A(vs 轮次 2 臂 A 行 384 行)=探索读数如实报 CI。
