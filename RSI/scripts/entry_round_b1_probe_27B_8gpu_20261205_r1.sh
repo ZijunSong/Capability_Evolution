@@ -40,6 +40,10 @@ case "$MODE" in
   formal) CAMPAIGN="eval_round_b1_probe_27b_formal"; PANEL=decision_dev; MAXT=0; SEEDS="42 123"; ARMS="residual full";;
   *) echo "FATAL: PROBE_MODE must be smoke|formal"; exit 1;;
 esac
+# PROBE_SEEDS override (2026-12-07): third pre-training baseline run needs an
+# extra eval seed (e.g. PROBE_SEEDS=7) without forking the entry. Inert by
+# default (falls back to the mode table above).
+SEEDS="${PROBE_SEEDS:-$SEEDS}"
 step(){ echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
 
 step "STAGE 0: pin driver+deps copies (mid-run FS edits immune) + sha256 provenance"
@@ -97,6 +101,7 @@ step "STAGE 4/5: probe arms ($ARMS) panel=$PANEL max=$MAXT seeds=[$SEEDS] mode=$
 set +e
 ARGS=(--config "$RUNTIME_CFG" --mode "$MODE" --panel "$PANEL" --out "$OUT_DIR")
 if [ "$MAXT" -gt 0 ]; then ARGS+=(--max-tasks "$MAXT"); fi
+ARGS+=(--seeds $SEEDS)
 python3 "$DRIVER_LOCAL" "${ARGS[@]}" \
   2>&1 | tee "$OUT_DIR.driver_console.log" | tail -40
 RC=${PIPESTATUS[0]}
