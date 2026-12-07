@@ -24,8 +24,8 @@ import pathlib, sys
 txt = pathlib.Path(sys.argv[1]).read_text()
 assert "BASELINE27B_DEPS_OK" in txt, "dep chain marker missing"
 assert "decision_dev" in txt and "944c658d" in txt, "identity anchors missing"
-assert "5bccafbdac37c42d" in pathlib.Path(sys.argv[1].replace(
-    "entry_round_b1_baselines", "run_round_b1_baselines")).read_text(), \
+assert "5bccafbdac37c42d" in pathlib.Path(sys.argv[1]).with_name(
+    "run_round_b1_baselines_webshop27b_20261207.py").read_text(), \
     "merged-bank identity anchor missing in driver"
 assert "round_b1_residual_plus_27bcal_20261207" in txt, "merged bank ref missing"
 print("entry self-check OK")
