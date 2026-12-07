@@ -559,3 +559,25 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **eval-worker digest 公式落定（可本地算，不再依赖烟测反推）**：adapter 格的 eval-worker policy digest = sha256(base_policy_id + "|" + adapter 内容 digest)。用 B1 逐位验证：sha256(944c658d…|f551853d…)=**1c787cb21ec50993** == adapteval 驱动里既钉的 worker digest，公式成立。由此 B2 的 worker digest = sha256(944c658d…|b430acb7…)=**d45e1e26ac52faf6**（64 位全量见驱动常量）。
 - **§7 验收重跑栈（三件套新文件，克隆自 B1 adapteval 栈）**：`run_round_b2_adapteval_webshop27b_20261207.py`（T_R=B2 export+residual eba4106e；M_E=base+overlay 8f5b7a4d **cross-adopt o5e2c s42/s123**（身份同格、re-gate 实测 PASS——formal 只需新跑 T_R 两面板）；规则不变 pooled T_R−M_E ≥ −2.0pp → PASS_release_pruned_deploy；**新增只读头对头** B2 T_R − B1 T_R（o5e2c 的 eba4106e/1c787cb2 产物，同面板同 seed 配对 bootstrap）回答"后半 epoch 是否延续内化增益"）+ `entry_round_b2_adapteval_webshop27B_8gpu_20261207_r1.sh`（STAGE 3 适配器预检升级：parent/policy/worker 三重 digest 断言，worker 用公式门本地重算）+ `submit_round_b2_adapteval_webshop27B_8gpu_20261207_r1.sh`（job 名 rsi-b2adapteval-*，desc 425 字符）。本地验证：py_compile/bash -n 全过、双 bank loader 门过、M_E cross-adopt re-gate PASS、B1 T_R 头对头产物在位。
 - **发车**：配额 72/96 烟测直发 t-20261207212626-y9e1v；自动链 bi39i5c33 已挂（烟测绿 → 验 driver OK 行 → 配额门 ≤79 → formal 直发 → 盯到终态）。formal 预估 ~1.5h（T_R 两面板 ×~31min + M_E adopt 秒过）。判读分支不变：绿 → B2 剪除部署放行判定 + B2vsB1 读数；红 → first-traceback 法证。
+
+### 迭代 41-27B（2026-12-07 深夜，四格基线面板 formal (bulru) 收官——全绿收官、cross-adopt 逐位复核、六配对读数全表）
+
+- **终态**：t-20261207163007-bulru 22:47 succeed（单 attempt，STAGE 5 报告门 assert 通过 = report ok=true、n=96×12 全齐、infra/model failures=0）。
+- **cross-adopt 逐位复核**：T_R s42/s123 = 0.6813/0.6691 与 o5e2c 验收产物逐位一致；M_E s42/s123 = 0.3678/0.4217 同样逐位一致——身份 re-gate + 字节复制的采纳纪律实战零漂移。
+- **四格 × 3 seeds 全表（decision_dev 96，官方打分，配对 (task,seed)）**：
+
+| 格 | 身份 | s42 | s123 | s2024 | mean±std |
+|----|------|-----|------|-------|----------|
+| M_0 | 学生训前（base+residual） | 0.3352 | 0.3134 | 0.4055 | **0.3513±0.0481** |
+| E_full | 教师训前（base+合并 R+q，plan §7.0 首测） | 0.3494 | 0.3863 | 0.4359 | **0.3905±0.0434** |
+| M_E | 运行时 harness q-only | 0.3678 | 0.4217 | 0.4218 | **0.4038±0.0311** |
+| T_R | 学生训后（B1 剪除部署） | 0.6813 | 0.6691 | 0.6897 | **0.6800±0.0103** |
+
+- **六配对读数（每对 n=288，bootstrap 10k seed 20261206）**：
+  1. **T_R−M_0 = +32.87pp CI[+27.39,+38.23]**（152↑/24↓/112=）——训练增益决定性；
+  2. **T_R−E_full = +28.95pp CI[+23.73,+34.32]**（143/28/117）——**剪除部署显著超越从未测过的完整教师 harness E=R+q**，"内化>运行时"在完整形态下复现（B1 验收口径的加强版读数）；
+  3. E_full−M_0 = +3.92pp CI[−0.95,+8.76]（55/43/190）——运行时 harness 对训前学生的增益不显著（CI 跨 0）；
+  4. E_full−M_E = −1.32pp CI[−4.63,+1.91]（22/25/241）——**R+q vs q-only 组成差为零**：运行时 harness 的价值全在校准 overlay q，residual 分量对训前学生无可见贡献（甚至点估计为负、不显著）；
+  5. M_E−M_0 = +5.24pp CI[+0.05,+10.45]（63/49/176）——q-only 提示增益贴线显著；
+  6. T_R−M_E = +27.63pp CI[+22.49,+32.81]（138/26/124）——§7 验收 delta 三 seed 重读，与 o5e2c 两 seed 判定（+28.05pp PASS）方向与量级一致。
+- **判读**：①T_R 跨 seed 稳定性异常好（std 0.0103 vs 基线格 0.031-0.048）——训练把方差也收敛了；②教师信号的价值路径清晰：训前学生吃 harness 只 +3.9~5.2pp 且组成上 R 不承重，但训后学生（内化了 R）比同 harness 高 +28pp——**教师信号的主要价值经由训练内化兑现，而非运行时挂载**；③E_full 作为教师训前形态首次有数：0.3905±0.0434，供后续 B2/final 对照。
