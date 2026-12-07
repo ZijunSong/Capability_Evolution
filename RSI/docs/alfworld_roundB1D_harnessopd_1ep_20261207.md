@@ -67,3 +67,20 @@
 **formal t-20261207084926-xcxui（08:49 发车）**：42 步 × 16 局 = 672 局，预估 5-8h，watcher 在轨；收车后按预登记四判读跑 adapteval 验收（复用 §7.1 链，--arm-dir D=<train/export>，baseline 复用探针 formal）。
 
 备注：烟测发车时踩了任务描述 464>450 字符平台门，压缩后过；formal 提交沿用压缩版描述。
+
+### 迭代 3（2026-12-07 午后，formal 训练收车 + 验收链构建）
+
+**formal 训练 t-20261207084926-xcxui（08:49→15:40 succeed，~6.85h，42 步 42/42）**——实质判读：
+
+- 零跳批；aux 每步咬入（`optimizer_updates_with_aux=42/42`）；paired 触发漏斗全程活跃（每步 trigger 200-615、非零 trigger 对 142-355）
+- 产物：export/adapter.pt（**policy d7331b95、parent 63eea503=纯 M_0 血统、adig 1dc08a8a**）+ step_0005..0042 检查点
+- round_manifest 身份全对：auxiliary_mode=paired_differential、aux_w=0.01、capability 门开、plain bank 空（军规㊵契约实证）、overlay a99e6e7b、student bank 60495c0c
+- 奖励带：first10 0.450 → last10 0.512（+6.2pp，单 epoch 温和上行、无崩塌）
+- eval worker 身份离线锁定：sha256(63eea503…|1dc08a8a…) = **e42dfb5b…**（factory 公式，入口 tripwire 用）
+
+**验收链构建（fork §7.1 已证链，零修改原 driver）**：
+
+- driver fork `scripts/run_round_b1_adapteval_d.py`：格 D_R（残余 bank=部署面）/ D_E（完整 bank）；三份 baseline 复用加载器（探针 E=old_full / 探针 R=old_min / §7.1 A_R=outcome-only，全部身份重门）；四预登记门矩阵
+- 入口/提交 fork（worker tripwire e42dfb5b；D export 结构预检锁 d7331b95）
+- 离线电池全绿：三份加载器对真实产物 192×3 行全过（逐 seed 成功数与已知数字逐位吻合：E 33/45、R 23/26、A_R 42/46）
+- 烟测发车（probe_dev 16 题 × seed 42 × 2 格），全绿后 formal（96×2 seed×2 格 + 复用基线，预估 2-2.5h）
