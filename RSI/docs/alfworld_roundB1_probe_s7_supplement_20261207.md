@@ -42,3 +42,13 @@ B1-D（legacy-HarnessOPD 一个 epoch）的验收要用「训练前的教师和�
 - 分析脚本 `analyze_round_b1_probe_alfworld9b.py` 核对：`--seeds` 是列表、arms×seeds 完备性检查、`seeds_agree` 逻辑对单 seed 成立，12-05 smoke 已证单 seed 路径 → formal 单 seed 96 题可行
 - n=3 块设计了一个防漂移细节：对 12-05 产物做 frozen 任务成功数硬断言（R 23/26、E 33/45、min 23/26），任何一数对不上就拒绝出汇总——保证 n3_summary 不可能在源产物被动过的情况下悄悄出数
 - 本地逐字重放通过（见上）
+
+### 迭代 2（2026-12-07 中午，smoke 实质全绿 → formal 发车）
+
+**烟测 t-20261207113558-k3gr7（11:35→12:06 succeed，~31min）**——实质判读：
+
+- 3 个 eval 文件 seed 7 正确落位（bank_60495c0c / bank_a8107d83 / minimal_1beba6d6，各 6 题）
+- 报告 ok=True、identity 门全过（seeds=[7]、n_tasks=6）；6 题面板上 verdict=RED 属预期噪声，不进结论
+- seed-7 路径（分析脚本单 seed + 遥测门 3 文件）端到端走通
+
+**formal t-20261207120646-zrory（12:06 发车）**：3 臂 × 96 局，预估 ~1.5h（队列若被 D formal 训练占用则顺延），watcher 在轨。收车后：n3_summary.json 出数 → 回填 B1-D 文档训练前表格 → 报告用户。
