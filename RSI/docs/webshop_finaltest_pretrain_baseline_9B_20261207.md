@@ -52,3 +52,5 @@ final_test 是什么:split manifest `data/splits/e1_webshop_v2_confirm.json`(dig
 - **离线验证电池 7/7 绿**:bash -n ×2;驱动真 import(SPLIT=final_test/FORMAL_N=500/seeds {42,123,2024}/两格全基座断言+helper 对象同一性断言);bank digest(23e1b316/e5caf6bb);split digest(f9f08bad58b2e956);desc 字节;报告门同形态复放绿+**fail-closed 反例(problems 非空必 FATAL)验证**;cfg 渲染 dry-run。
 - **n=500 钉板来源**:`runs/eval_3arm_webshop_9b_final/eval/eval_final_test_bank_a691cf12_17.json` per_task 恰 500(task id webshop:g00000..g00499);panel/service 层无 final_test 裁剪守卫(controller 的 never-clip 只在 campaign 控制器路径)。
 - **配额错峰发车**:20:39 首次提交撞配额门(96 卡上限,当时 88/96=running 64[QREG formal 32/B2 续训 16/adapteval 8/27B 基线 8]+enqueued 24[并行会话三烟测]);自动重试环(600s 节奏)第 4 次尝试于 **21:12 发车成功:烟测 t-20261207211216-dcgrl**,监视器在位(军规㊱/㊷模板)。
+- **烟测 dcgrl succeed(22:42,排队 1h+跑 26min)实质全绿**:problems=[]、verdict=SMOKE_STACK_ONLY、24 episode 行(2 格×12 题);**机制形状正确**——M0_final veto=46 步(W1 veto 活体)、Efull_final veto=0(overlay 视图无 W1,与 decision_dev 五格面板形状一致);formal manifest(e1_webshop_v2_confirm f9f08bad)裁剪路径演练通过。
+- **formal t-20261207224305-ztttj 直发成功(22:43,烟测刚腾位)**:2 格×500 题×3 seeds=6 面板,预计 ~5-6h,监视器在位。
