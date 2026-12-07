@@ -60,3 +60,10 @@
 ## 六、迭代记录(随线追加)
 
 (随线追加)
+
+### 迭代 1(2026-12-07 14:1x-15:2x,栈落地 + 离线验证电池全绿 + 烟测实质全绿 → formal 发车)
+
+- **栈**:驱动(五格循环 + run_fresh_cell 泛化:adapter 可 None、bank 任意 ref 含 minimal;双 adopt 源;P2 bootstrap 仪器 import)+entry(dep 链 r7-proven 逐字克隆、三 bank digest 门、adopt 源存在门、报告门引号 heredoc+argv)+submit。提交 b7f5e32;submit 的 CID 未定义变量被 set -u 发车前拦住 → 修复 7bb2746(教训:set -u 的 fail-fast 是真的拦,submit 里引用 entry 层变量必炸)。
+- **离线验证电池 7/7 绿**:bash -n ×2、驱动真 import(P2 断言 N=10000/seed=20261205 过)、worker 身份重算(TRmin/TRchamp=4ecabac2… 与轮次 3 C 验收报告钉死值逐位一致)、金测(M_0 adopt 192 行逐位=28.65%、T_R_champ adopt 192 行逐位=39.58%、自配对 0.00pp CI[0,0]、任务集一致 96 对)、三 bank digest(23e1b316/e5caf6bb/1beba6d6)、desc 字节(烟 452/formal 475≤500)、报告门同形态复放绿。
+- **烟测 t-97o4q succeed(14:34→15:24,~50min)实质全绿**:problems=[]、五格全跑通(60 episode 行)、身份链端到端(TRmin worker 4ecabac2/Apruned worker 521d90aa/三 bank digest)、机制形状正确(M_0 veto=26=W1 在环活体;三个 minimal/overlay 格 veto=0=W1 不在环)。n=12 判定不进门(Efull 0% 属噪声)。
+- **formal t-20261207152538-uaya5 发车(15:25)**:五格 formal——M_0/T_R_champ 冻结复用(s42/s123)+s2024 fresh,E_full/T_R_min/A_pruned 全 fresh ×3;11 个 fresh 面板 ≈ 5h。判读照 §三:主门 T_R_min−M_0≥+2.0pp(42/123 双 seed 正)→PASS 内化可剪除;剪除代价/教师视图首测/A 剪除探索=无门读数;每格 3 seeds 均值±std 入表。
