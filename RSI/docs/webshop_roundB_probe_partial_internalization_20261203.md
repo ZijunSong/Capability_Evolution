@@ -608,7 +608,7 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 
 - **事件**：ruoyw（满 6 面板车）终态 **stopped**（07:33:34，非 succeed）、约 4 分钟后 u3ted（M_0 分车）也 **stopped**（~07:37）。两车间隔仅数分钟、同为 8 卡 formal、preemptible=false——系统性停车。describe 接口不暴露停止发起方/原因字段；**本会话未停止任何任务**。按"停车先查真伪、不得臆断"军规，此处如实记录并交用户裁决（可能是用户主动停、也可能是并行使车腾资源）。
 - **幸存产物（全部逐位核验身份门）**：
-  - **E_full（教师训前）×3 seeds 完整、干净（CE=0、零 task_error、零 infra/model 失败）**：s42=0.3624 / s123=0.3581 / s2024=0.3831 → **mean 0.3679 ± 0.0136**（n=500/seed，campaign `eval_round_b1_ftbase_27b_webshop_formal`）。**教师训前 final_test 基线已齐**。
+  - **E_full（教师训前）×3 seeds 完整、干净（CE=0、零 task_error、零 infra/model 失败）**：s42=0.3624 / s123=0.3581 / s2024=0.3831 → **mean 0.3679 ± 0.0134**（n=500/seed，campaign `eval_round_b1_ftbase_27b_webshop_formal`）。**教师训前 final_test 基线已齐**。
   - **M_0 s42 已落盘但为脏格**：0.3333 n=500，**component_errors=2**——task `webshop:g00008`、`webshop:g00376` 双双 `task_error`@0 决策（任务起跑即死，非策略侧）。**定性为格侧环境抖动而非面板固有**：同面板同两任务 E_full 三 seed 全部跑通。按预登记零容差门（component_errors=0）此格不过 formal 门；driver 的 adopt/re-gate 路径会在任何重提时自动归档该脏产物（re_gate 对 component_errors 非零直接 REJECT→archive→重跑）。
   - **M_0 s123 / s2024 从未起跑**（u3ted 05:07 进入 s123 面板后被停，无产物）。u3ted 自报告也未生成（被停在面板中途）。
 - **当前缺口**：M_0（学生训前）final_test 干净 ×3 seeds。补齐方式已就绪：单 8 卡车重提 M_0 分车（BASELINE_SMOKE=0 + FBASE_CELLS="M_0"），3 面板串行约 7h（无争抢 ~2h/面板 + 启动段）；entry 的 fresh-namespace 守卫把现 m-0 campaign 归档（脏 s42 随档保留，provenance 不丢）。
