@@ -59,3 +59,10 @@
 ## 六、遇到的问题与解决(随线追加)
 
 (随线追加)
+
+### 迭代 2(2026-12-07 08:0x,烟测首跑 45 秒即死 + 修复;验收驱动参数化)
+
+- **首发烟测 t-20261207080216-kxmhz 45 秒即死**(pod 08:06:07 起、08:06:51 亡,零 run 目录)。死因不在新机器:entry 把 import yaml 的模板自检 heredoc 放在了 STAGE 1 之前,而**基座 pod 镜像的 python3 没有 PyYAML——只有 dep 链(_deps_webshop_chain.sh:22)负责安装**。轮次 2 的第一个 yaml import 在 STAGE 1 之后,所以从未踩雷;对照组证据:round-2 smoke ws3j7 00:45 同镜像 `import yaml` 成功(在 dep 链之后)。
+- 修复:模板自检 yaml heredoc 移到 STAGE 1 之后(preflight 只留 grep 检查);bash -n + 4/4 臂形 dry-run 重验全绿(替换→真 prepare-launch→身份断言→真 service 门 _resolve_round_plan,plan 逐键复核:arm/student 23e1b316/overlay e5caf6bb/plain None/capability finish_clear_pending)。
+- **教训 1(军规㊶ 全线入册):新增 entry 时所有 import yaml 的 python 块必须排在 dep 链之后**;"本地 dry-run 能跑"≠"pod 能跑"——pod 基座 python 缺 PyYAML,本地验证要在无 yaml 环境复演一遍才算数(本地 python 恰好有 yaml,所以首跑前没拦住)。
+- 同期:轮次 2 验收驱动参数化完成(--export/--label/--a-rows/--a-label,默认值逐字节复现轮次 2 调用),X−A 对比器离线金测全绿:轮次 2 formal 384 行回喂 → summary 轴逐位复现(34.38/64.58/1.04 vs 28.65/44.27/27.08)、X−R 金测 +5.73pp CI[−1.04,13.02] per-seed +7.29/+4.17 逐位复现、自配对 0.00pp CI[0,0]。

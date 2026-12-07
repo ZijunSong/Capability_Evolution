@@ -73,16 +73,9 @@ export OPENAI_API_KEY="${OPENAI_API_KEY:-**-***-*******-***********}"
 # placeholder+empty flag; B1 expresses no-init by omitting the key).
 grep -q 'ROUND_TRAIN_ARM' "$SRC_CFG" || { step "FATAL: $SRC_CFG missing ROUND_TRAIN_ARM placeholder (entry substitutes it per arm)"; exit 1; }
 grep -q 'ROUND_INIT_ADAPTER' "$SRC_CFG" && { step "FATAL: $SRC_CFG carries ROUND_INIT_ADAPTER — no-init must be expressed by omitting the key"; exit 1; }
-python3 - "$SRC_CFG" << 'PYEOF'
-import sys, yaml
-cfg = yaml.safe_load(open(sys.argv[1]))
-t = cfg["training"]
-assert t["harness_plan"]["train_arm"] == "ROUND_TRAIN_ARM", "template train_arm must be the placeholder"
-assert float(t["aux_weight"]) == 0.01, f"template aux_weight {t['aux_weight']} != 0.01 (arms B/C consume the teacher gap)"
-assert t.get("auxiliary_mode") == "sampled_teacher_gap", t.get("auxiliary_mode")
-assert float(t["learning_rate"]) == 1.0e-05 and int(t["episodes_per_rank_per_step"]) == 2
-print(f"  round-3 template sanity OK: aux={t['aux_weight']} mode={t['auxiliary_mode']} train_arm=placeholder")
-PYEOF
+# NOTE: the yaml-importing template-sanity heredoc moved AFTER STAGE 1 — the
+# base pod image python3 has NO PyYAML; only the dep chain installs it
+# (kxmhz smoke postmortem 12-07: yaml import before STAGE 1 = instant death).
 for _b in "$STUDENT_BANK" "$OVERLAY_BANK"; do
   [ -f "$_b/manifest.json" ] || { step "FATAL: compiled round bank missing manifest.json: $_b"; exit 1; }
 done
@@ -118,6 +111,19 @@ done
 bash "$_RSI_SCRIPTS_LOCAL/_deps_webshop_chain.sh" || { step "FATAL: webshop dep chain failed"; exit 1; }
 python3 -c "import torch; print('    torch', torch.__version__, '| cuda', torch.cuda.is_available(), '| devices', torch.cuda.device_count())"
 rm -rf ~/.cache/tilelang ~/.cache/tvm ~/.tilelang 2>/dev/null || true
+
+# template sanity (yaml heredoc — AFTER dep chain: pod python3 has no PyYAML
+# until _deps_webshop_chain.sh installs it; kxmhz postmortem 12-07)
+python3 - "$SRC_CFG" << 'PYEOF'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+t = cfg["training"]
+assert t["harness_plan"]["train_arm"] == "ROUND_TRAIN_ARM", "template train_arm must be the placeholder"
+assert float(t["aux_weight"]) == 0.01, f"template aux_weight {t['aux_weight']} != 0.01 (arms B/C consume the teacher gap)"
+assert t.get("auxiliary_mode") == "sampled_teacher_gap", t.get("auxiliary_mode")
+assert float(t["learning_rate"]) == 1.0e-05 and int(t["episodes_per_rank_per_step"]) == 2
+print(f"  round-3 template sanity OK: aux={t['aux_weight']} mode={t['auxiliary_mode']} train_arm=placeholder")
+PYEOF
 
 # ------------------------------------------------------- STAGE 2: pytest gate
 step "STAGE 2/8: pytest gate (烟测铁律: no training on red)"
