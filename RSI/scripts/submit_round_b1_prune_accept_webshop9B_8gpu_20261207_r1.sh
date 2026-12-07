@@ -15,8 +15,8 @@ ENTRY="${SCRIPT_DIR}/entry_round_b1_prune_accept_webshop9B_8gpu_20261207_r1.sh"
 MODE="${PRUNE_ACCEPT_MODE:-smoke}"   # smoke | formal (smoke FIRST — 烟测铁律)
 TAG="${PRUNE_ACCEPT_TAG:-}"          # e.g. r2 on resubmit after a failed attempt
 case "$MODE" in
-  formal) JOB_NAME="rsi-round-b1-prune-accept-formal-webshop9b-8gpu-20261207-r1${TAG}";;
-  smoke)  JOB_NAME="rsi-round-b1-prune-accept-smoke-webshop9b-8gpu-20261207-r1${TAG}";;
+  formal) JOB_NAME="rsi-round-b1-prune-accept-formal-webshop9b-8gpu-20261207-r1${TAG}"; CID="eval_round_b1_prune_9b";;
+  smoke)  JOB_NAME="rsi-round-b1-prune-accept-smoke-webshop9b-8gpu-20261207-r1${TAG}"; CID="eval_round_b1_prune_9b_smoke";;
   *) echo "FATAL: PRUNE_ACCEPT_MODE must be smoke|formal"; exit 1;;
 esac
 if [ "$MODE" = "smoke" ]; then
