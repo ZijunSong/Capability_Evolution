@@ -171,6 +171,7 @@ def comparison(base_key: str, treat_key: str, rows_by_key: dict, seeds: list) ->
             "seed": s, **{k: pr[k] for k in ("n_paired", "n_bad_to_good", "n_good_to_bad", "n_tie")},
             "mean_delta_pp": round(100.0 * statistics.fmean(vals), 3) if vals else None,
             "bootstrap": bootstrap_ci(pr["per_task"], seed=BOOTSTRAP_SEED + s),
+            "per_task": pr["per_task"],
         })
     pooled_pt = [d for s in per_seed for d in s["per_task"]]
     vals = [d["delta"] for d in pooled_pt]
@@ -224,9 +225,12 @@ def _alignment_reference() -> dict:
     return ref
 
 
-def _anchor_check(cell_stats: dict) -> dict:
+def _anchor_check(cell_stats: dict, mode: str) -> dict:
     """BASE_MIN vs the evalfill formal artifacts, per seed — determinism probe."""
     out = {"present": False}
+    if mode != "formal":
+        out["note"] = "formal-only (smoke cap makes per-seed macros incomparable)"
+        return out
     if "BASE_MIN" not in cell_stats:
         return out
     out["present"] = True
@@ -456,7 +460,7 @@ def main() -> int:
                        for c, st in cell_stats.items()},
         "paired": paired,
         "anchor_check_evalfill_base_min": _anchor_check(
-            {c: {**st, "per_seed": st["per_seed"]} for c, st in cell_stats.items()}),
+            {c: {**st, "per_seed": st["per_seed"]} for c, st in cell_stats.items()}, mode),
         "alignment_reference": _alignment_reference(),
         "fingerprints": {
             "base_policy_face": base_id,
