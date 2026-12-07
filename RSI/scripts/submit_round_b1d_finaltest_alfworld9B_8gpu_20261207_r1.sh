@@ -10,6 +10,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_round_b1d_finaltest_alfworld9B_8gpu_20261207_r1.sh"
 MODE="${FINALTEST_MODE:-smoke}"
 TAG="${FINALTEST_TAG:-r1}"
+# FINALTEST_PATHREF=1 -> pass the entry BY PATH (77B ASCII image_command)
+# instead of inlining it. Zombie triage (4 strikes, 2026-12-08): stored
+# imageCommand is byte-exact for both zombie and green jobs, so the wedge is
+# in the submit/execute pipeline, not content corruption; pathref bisects
+# the "long inline command" leg. Default stays inline (proven for adapteval).
+PATHREF="${FINALTEST_PATHREF:-0}"
 case "$MODE" in
   smoke)  JOB_NAME="rsi-b1d-finaltest-smoke-alfworld9b-8gpu-20261207-${TAG}";;
   formal) JOB_NAME="rsi-b1d-finaltest-alfworld9b-8gpu-20261207-${TAG}";;
@@ -35,4 +41,4 @@ cml custom_train submit \
   --retry_config '{"enableRetry":true,"maxRetryTimes":3,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \
   --alert_config '{"enableAlert":true,"alertItems":[{"alertConditions":["FAILED"],"alertLevel":"P2","alertReceivers":{"persons":["songzijun"]}}]}' \
-  --image_command "$(cat "${ENTRY}")"
+  --image_command "$(if [ "$PATHREF" = "1" ]; then echo "bash ${ENTRY}"; else cat "${ENTRY}"; fi)"
