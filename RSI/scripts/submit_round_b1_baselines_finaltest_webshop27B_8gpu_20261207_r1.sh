@@ -16,9 +16,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${SCRIPT_DIR}/entry_round_b1_baselines_finaltest_webshop27B_8gpu_20261207_r1.sh"
 SMOKE="${BASELINE_SMOKE:-1}"
 TAG="${BASELINE_TAG:-}"
+# Parallel-split support: FBASE_CELLS (subset of E_full,M_0) names the job
+# distinctly and passes through to the entry (which isolates the campaign).
+CELLS="${FBASE_CELLS:-all}"
+CELL_TAG=""
+if [ "$CELLS" != "all" ] && [ -n "$CELLS" ]; then
+  CELL_TAG="-$(echo "$CELLS" | tr 'A-Z' 'a-z' | tr ',' '-' | tr '_' '-' | tr -cd 'a-z0-9-')"
+fi
 case "$SMOKE" in
-  1) JOB_NAME="rsi-b1ftbase-smoke-webshop27b-8gpu-20261207-r1${TAG}";;
-  0) JOB_NAME="rsi-b1ftbase-webshop27b-8gpu-20261207-r1${TAG}";;
+  1) JOB_NAME="rsi-b1ftbase${CELL_TAG}-smoke-webshop27b-8gpu-20261207-r1${TAG}";;
+  0) JOB_NAME="rsi-b1ftbase${CELL_TAG}-webshop27b-8gpu-20261207-r1${TAG}";;
   *) echo "FATAL: BASELINE_SMOKE must be 0|1"; exit 1;;
 esac
 test -f "${ENTRY}"
@@ -47,6 +54,7 @@ cml custom_train submit \
   --juicefs_mount_configs '[{"volume":"songzijun","juiceFsCluster":"bj9-cloudml","subPath":"/","mountPath":"/mnt/songzijun","readOnly":false}]' \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":1,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --env BASELINE_MODE="${MODE_ENV}" \
+  --env FBASE_CELLS="${CELLS}" \
   --env ATTEMPT_TAG="$(date +%Y%m%d_%H%M%S)" \
   --retry_config '{"enableRetry":true,"maxRetryTimes":5,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \

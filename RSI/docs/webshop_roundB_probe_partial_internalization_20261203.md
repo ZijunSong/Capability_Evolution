@@ -581,3 +581,11 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
   5. M_E−M_0 = +5.24pp CI[+0.05,+10.45]（63/49/176）——q-only 提示增益贴线显著；
   6. T_R−M_E = +27.63pp CI[+22.49,+32.81]（138/26/124）——§7 验收 delta 三 seed 重读，与 o5e2c 两 seed 判定（+28.05pp PASS）方向与量级一致。
 - **判读**：①T_R 跨 seed 稳定性异常好（std 0.0103 vs 基线格 0.031-0.048）——训练把方差也收敛了；②教师信号的价值路径清晰：训前学生吃 harness 只 +3.9~5.2pp 且组成上 R 不承重，但训后学生（内化了 R）比同 harness 高 +28pp——**教师信号的主要价值经由训练内化兑现，而非运行时挂载**；③E_full 作为教师训前形态首次有数：0.3905±0.0434，供后续 B2/final 对照。
+
+### 迭代 39-补（2026-12-07 深夜，用户追问"我要的是final test的结果啊"——final_test formal 提速：拆双车并行，ETA 砍半）
+
+- **澄清**：迭代 41 交付的四格表是 decision_dev 96 面板（响应的是当日午间"先把教师和学生测评上"的指令）；**用户晚间问的 final_test 结果在 ruoyw 车（21:58 提交的 final_test 500 题两格 formal）上，串行 6 面板预估 16-26h——本轮拆车提速**。
+- **拆车**：ruoyw（在轨，不动）跑满 6 面板（CELL_ORDER E_full 先行）；新增 M_0 分车 **t-20261207224511-u3ted**（BASELINE_SMOKE=0 + FBASE_CELLS="M_0"）只跑 M_0 ×3 seeds。两车并行后所有正式数字 ~8-13h 内齐（原串行 16-26h）；ruoyw 尾段的 M_0 面板自然成为独立复测（不同 campaign 无 adopt 交叉，纯 replication bonus）。
+- **机制（复用烟测过的栈，仅新增过滤路径）**：driver 顶部读 `FBASE_CELLS` env（逗号子集过滤 CELL_ORDER，非法值/空集 assert 拒绝；默认 all=原行为）；entry/submit 按 CELLS 推导命名空间后缀（campaign/OUT_DIR/job name 加 `-m-0` 等），**拆车必须隔离 campaign**——entry 的 fresh-namespace 归档守卫会吞掉共享 campaign 里另一车的产物。本地单测：filter 四种取值 + 非法值 assert 全过；entry/submit bash -n 过。watcher 已挂（u3ted → 终态）。
+- **合并读数**：两车落齐后本地合并 episode jsonl（同冻结 500 面板同 seeds，(task,seed) 配对合法）算 E_full−M_0 配对 delta，与单车跑法同一 bootstrap 乐器。
+- **烟测 8 题预览（fshjf，非正式仅看接线）**：E_full 0.3125 vs M_0 0.1875（n=8，配对 +12.50pp）——final_test 上训前教师>训前学生的方向在迷你面板可见，正式数以 ruoyw/u3ted 为准。

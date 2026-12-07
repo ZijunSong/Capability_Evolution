@@ -71,6 +71,19 @@ FORMAL_N = 500
 BOOTSTRAP_SEED = 20261206
 BOOTSTRAP_N = 10000
 
+# Parallel-split support: FBASE_CELLS env restricts the cells this process
+# runs (comma-separated subset of CELL_ORDER, e.g. "M_0").  Default (unset
+# or "all") = both cells, the original single-job behavior.  Each split job
+# MUST use its own campaign namespace (entry derives the suffix) — adopt is
+# per-campaign, so split jobs never touch each other's artifacts.
+_cell_filter = str(os.environ.get("FBASE_CELLS", "all")).strip()
+if _cell_filter and _cell_filter.lower() != "all":
+    _want = tuple(x.strip() for x in _cell_filter.split(",") if x.strip())
+    assert _want, "FBASE_CELLS set but empty after parsing"
+    assert set(_want) <= set(CELL_ORDER), f"FBASE_CELLS unknown cells: {_want}"
+    CELL_ORDER = tuple(c for c in CELL_ORDER if c in _want)
+    assert CELL_ORDER, "FBASE_CELLS filter selected no cells"
+
 PAIRS = [
     ("E_full", "M_0", "full-harness gain over student-before on final_test"),
 ]

@@ -51,6 +51,17 @@ case "$MODE" in
   formal) CAMPAIGN="eval_round_b1_ftbase_27b_webshop_formal"; MAXT=0; SEEDS="42 123 2024";;
   *) echo "FATAL: BASELINE_MODE must be smoke|formal"; exit 1;;
 esac
+# Parallel-split support: FBASE_CELLS (comma subset of E_full,M_0; default
+# all) restricts cells AND isolates the namespace — split jobs must never
+# share a campaign (the fresh-namespace archive guard would eat the other
+# job's artifacts) and adopt is per-campaign.
+CELLS="${FBASE_CELLS:-all}"
+NS_TAG=""
+if [ "$CELLS" != "all" ] && [ -n "$CELLS" ]; then
+  NS_TAG=$(echo "$CELLS" | tr 'A-Z' 'a-z' | tr ',' '-' | tr '_' '-' | tr -cd 'a-z0-9-')
+  CAMPAIGN="${CAMPAIGN}_${NS_TAG}"
+  OUT_DIR="${OUT_DIR}_${NS_TAG}"
+fi
 step(){ echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
 trap 'step "EXIT rc=$? line=$LINENO (ftbaselines webshop27B mode=$MODE)"' EXIT
 
