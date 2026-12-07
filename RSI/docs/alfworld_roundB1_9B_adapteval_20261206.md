@@ -89,3 +89,14 @@ formal = t-…（ADAPTEVAL_MODE=formal）：decision_dev 96 × s42/123 × 4 格 
 - baseline 开销口径注：M_parent_E 行来自探针 schema（无 n_commands，有 budget.tool_calls_used），cmd_delta 对 baseline 恒 0（驱动 metering_notes 已注），如需对照用 probe 口径另算，不混用
 
 **遗留**：① attempt -2-（修后驱动独立复跑）在轨，收车后比对 salvage 矩阵是否复制；② 27B 线 formal 将踩同一分析 bug——修复已在共享驱动（paired_delta/block_hist `.get` 化），其 entry 每次 STAGE 0 重钉即自动生效。
+
+### 迭代 4（2026-12-07 中午，attempt-2 独立复跑落地 = 复制验证决定性通过，§7.1 判定双路背书收口）
+
+**t-…-xr5z1 attempt-2（07:08→10:29 succeed）**：修后驱动（commit 84c4166）在 pod 上端到端跑通 768 局 + 分析 + 报告，产出正式命名空间 `runs/round_b1_adapteval_alfworld9b_formal_r1/`（attempt-1 的命名空间由平台归档 `_archived_20261207_072051`）。
+
+**复制验证（预登记于迭代 3 遗留①）——逐位一致**：attempt-2（独立重烧）vs salvage（attempt-0 数据本地重放）：
+- eval_table 10/10 格（5 cell × 2 seed）success_rate_pp 全同
+- matrix 4 门 × 2 种子：mean_delta_pp、bootstrap CI、配对数、翻转计数（b2g/g2b）、ties 全同（含 C_E−C_R 0.0/CI[0,0]/96 ties 双种子复现）
+- overhead 全同；fingerprints 正确（baseline_rows/baseline_arm=E/mpp=63eea503）
+
+结论：**§7.1 formal 判定（开发晋级未过、C_E−C_R≡0=运行时 q 对训后 C 完全惰性）现为双路独立产物背书**（salvage 重放 + 完整重烧逐位一致）——分析段确定性闭环，同时实证 ①salvage 方法正确性（军规㊴首次全量验证）②修后驱动端到端（27B 线同 bug 修复连带被实证）。迭代 3 的全部判读数字不变，两份 artifact（formal_r1 主命名空间 + attempt0_salvage）均为 formal-grade 且互相印证。
