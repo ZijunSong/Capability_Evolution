@@ -318,6 +318,12 @@ r4 = **t-20261206220325-j319f**，完成 @ 3714s（62 分钟）零重试，entry
 
 **军规㊵（并行面板停转看门狗）**：worker 级看门狗必须在**任务清单耗尽时拆引信**——round-robin 轮分下最快 worker 的尾等窗口是结构性必然（同 batch 重复崩、同一位置三连死都是它的指纹）；死亡形态=console 一条 STALL 行 + BrokenProcessPool，抢救必须取 dead pod console 全量（`tail -120` 的窗口会剪掉 STALL 行）。**军规㊶（submit 命令丢失恢复）**：重提不必手工重建——`describe 原job` 拿全部字段 + `clone 原job --job_name X --env K=V --description D` 覆盖提交（保真度=逐字节继承）；**平台描述上限 500 字符**（超限整个 submit 拒绝，先数再发）；成功判据仍是创建成功句原文。
 
+### 迭代 17（2026-12-07 下午，r2 半区实弹验证修复 + 训前基线第三种子（s7）补跑发车）
+
+**r2 中程健康+修复实弹验证**：s42 半区四格全部完成落盘（A_R 10:06 / B_R 10:40 / C_E 10:57 / C_R 11:14，各 96 局满额、eval namespace 逐格落文件）——r1 三连死的死亡点（cell 1 自然收尾 ~09:52）已健康越过 90+ 分钟，**拆引信修复实弹生效**。s42 单种子早期读数（PARTIAL 非判定）：A_R 54.17% / B_R 56.25% / **C_R 57.29% / C_E 57.29%**——训后学生 C_R 已超教师训前（53.12%）+4.2pp，C_E≡C_R（运行时 q 在 s42 读数 0.0pp，与 9B 线惰性结论同型）；C−B +1.04pp（<2pp 门）、C−A +3.12pp（过）。判定仍需 s123 + 逐题配对 bootstrap + 合并。console 流滞后（批量冲刷+两次 INTERNAL_ERROR 自动重连）再次确认为非事件镜面，进度真相走三路独立巡检（job 状态+namespace 落盘文件数+GPU SM）。
+
+**训前基线第三种子补跑（用户要求三次测评均值±标准差口径）**：训前两项（student=50.00±0.00 / teacher=52.08±1.47，n=2 种子）补第三个种子。entry 最小补丁（**4463d73**）：`PROBE_SEEDS` env 覆盖（默认惰性回退 mode 表）+ STAGE 4 `ARGS+=(--seeds $SEEDS)` 传 driver（driver 本就支持 `--seeds`，entry 此前未传）；bash -n 过、单种子报表逻辑核读安全（per_seed 循环/pooled=96 对/parity NOT_RUN）。发车=describe ztaxk+clone 覆盖（**t-20261207133917-x99y3**，13:39 提交，PROBE_MODE=formal/PROBE_TAG=r2/**PROBE_SEEDS=7**，image_command 传补丁版 entry——clone 默认继承旧 entry 故必须显式覆盖）。M_parent 双臂（R=60495c0c / E=a8107d83）× decision_dev 96 × 1 种子 = 192 局，预计车起后 ~1.2h。监视器 bkfinfmy0（动态 pod 名）在轨。
+
 ---
 
 ## 6. 与计划 v2 的对应关系
