@@ -597,3 +597,9 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **修复**：头对头改专用 `re_gate_b1_tr()`（B1 身份三元组：bank eba4106e + worker 1c787cb2 + n=96 + component_errors=0），并留注释说明为何不能复用 B2 的 re_gate。本地用**真实产物**实跑修复路径：**B2 vs B1 头对头 = +2.67pp CI[−0.94,+6.44]**（37↑/27↓/128=，n=192）——后半 epoch 延续增益方向为正、CI 微跨 0（读数性结论：B2 内化水平 ≈ B1 + ~2.7pp，非决定性）。
 - **r2 重提**：t-20261208034311-yvjzz（BASELINE_SMOKE=0 TAG=r2，active 41 卡时直发）。entry 的 fresh-namespace 守卫将把 y7sjv 产物归档、r2 全新重跑两 T_R 面板（~1.5-2h）——判定预期不变（同面板同 seed 确定性重放），provenance 更干净。watcher 已挂。
 - **军规㊾（跨版本产物比对类）**：**复用 re-gate 函数做跨版本产物校验前，先核对函数内钉的身份常量属于哪个版本——BANKS 常量随版本改写，跨版本必须用显式独立 gate**（本轮 bug 正是版本常量被 B2 覆写后拿旧产物来 gate）。
+
+### 迭代 42-续（2026-12-08 晨 06:08，B2 §7 验收 r2 (yvjzz) 干净收官——PASS 判定逐位复现，formal 关闭）
+
+- **yvjzz succeed（06:08:41，runTime 2665s）**：report ok=True、problems 空。两 T_R 面板全新重跑（17 分钟/面板——无节点争抢），**s42=0.6898 / s123=0.7141 与 r1 逐位一致**（同面板同 seed 确定性重放实证）；M_E cross-adopt o5e2c ✓；修复后的头对头正式落数：**B2 vs B1 = +2.67pp CI[−0.97,+6.39]**（37↑/27↓/128=，与本地实跑一致）。
+- **最终判定（B2 §7 部署验收，formal）**：**T_R(B2)−M_E = +30.72pp CI[+24.61,+36.93] → PASS_release_pruned_deploy**——B2 剪除部署放行，两 seed 均值 0.7020 高于 B1 的 0.6800，后半 epoch 小幅延续增益（+2.67pp，CI 微跨 0）。
+- **小坑（无伤但记录）**：b2adapteval 的 submit 脚本漏了 `--env BASELINE_TAG` 透传 → TAG 回落 r1，yvjzz 的 OUT_DIR 覆盖了 r1 报告目录（campaign 归档重建无影响；r1 数字已存档于文档与 git）。已修复 submit 脚本。教训：**submit 脚本新增 tag 参数时必须同步加 --env 透传**（与军规㊼同族：任何"入口参数"要落到 pod 内，链上每一跳都要显式传递）。
