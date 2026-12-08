@@ -638,3 +638,5 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **三车落地（14:31:53-55，list 正查核实）**：s42=t-…143153-y8ws2 / s123=t-…143154-z6w6q / s2024=t-…143155-lskbz；campaign 各自隔离 eval_round_b1_ftbase_27b_webshop_formal_t-r-s{seed}；OUT_DIR …_formal_r1_t-r-s{seed}（TAG=r1 经修复的透传到达 pod）。每车 8 卡单面板，配额峰值 48/96。监视器已挂（终态白名单法）。
 - **用途**：这是 pre-registered 训后 final gate 的 T_R 侧（plan v2：post-B2 final gate）。落齐后与训前格合并成 final_test 完整对照：M_0（训前，在跑）→ T_R（训后剪除部署）配对增益，及与 E_full（教师训前 0.3679±0.0134）的水平对照；部署决策依据补全。
 - **并行态**：M_0 三车 s123 已 succeed（0.3372 CE=0）、s42/s2024 尾段（~93%）；两套三车错峰，队列无冲突。
+
+- **监视器缺陷修正（同日 14:50）**：list 型监视器踩新坑——**cml list 只回最近 ~10 条**，T_R 三车 14:31 落地后把 M_0 老车（09:54）挤出分页 → s42=NOTFOUND；终态白名单法保证不误判（NOTFOUND 非终态继续等），但永远等不到=挂死。**修复=改产物文件型监视器**（6 个 eval 产物存在即真值，与 API 分页/状态解耦；产物含 score/n/CE 即时读出），两个 list 监视器停用。军规㊷补条：**终态白名单 + 分页逃逸双双要求时，改盯产物/落盘文件，不要盯 list**。
