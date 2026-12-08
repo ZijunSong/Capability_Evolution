@@ -630,3 +630,11 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **实际落盘路径勘误（迭代 44 正文写错）**：三车 OUT_DIR 是 **runs/round_b1_baselines_finaltest_webshop27b_formal_r1_m-0_s{seed}/**（TAG 回落 r1），非正文所写 r2——finaltest submit 脚本从未加过 `--env BASELINE_TAG`（昨日只给 b2adapteval 加了），job 名取自提交侧 env（r2）而 pod 内回落 r1。**campaign 名不受影响**（来自 FBASE_CELLS/FBASE_SEEDS，透传正确：driver 端 banner `seeds=[42]` 实证过滤生效）。在轨车不为此重启（目录名 cosmetic、campaign 隔离完好）；submit 脚本已补 `--env BASELINE_TAG` 修复。**军规㊼同族三犯——submit --env 块每次改动后逐行核对，新 tag 参数必须同步加透传**。
 - **attempt-1 死因闭环（5sgom 等 pod -1 于 10:32 ExitedWithCode 1）**：dep 链大依赖批 pip install 触发 900s TimeoutExpired（镜像慢，瞬时性）→ 平台自动重试（policySets JobFailed）→ attempt-2 完整重跑 dep 链成功（11:00 BASELINE27B_DEPS_OK）。**非代码问题，重试机制按设计工作**；与"失败多次=深层代码问题"军规不冲突（仅一次重试且死因明确）。
 - **13:37 进度实测**：三车 driver console 持续写入（s42 136KB），panel_worker gpu=0..7 全 8 卡在跑，每 shard ~40/62 任务（≈70%），面板 ETA ~14:30-15:00。早前"OUT_DIR 未建"警报=我方检查 glob/路径错误（查了不存在的 r2 路径），非车异常——**监控查询先 ls 实际落盘名再下结论**。
+
+### 迭代 45（2026-12-08 下午，用户指令"student after training在final test上的3seed测评也分别发起三个任务并行"——T_R final_test 三车开跑）
+
+- **格身份（全部离线逐位验证后才发车）**：T_R = **B2 export d257b2fd384db80e（adapter content b430acb7…，父 944c658d）+ residual bank eba4106e = 训后剪除部署**；eval-worker digest = sha256(base|adapter_content) = **d45e1e26ac52faf6…**——从盘上真 policy_artifact.json 复算逐位吻合（公式此前已在 B1/B2 双验证），与 yvjzz 验收同身份。产物名 eval_final_test_bank_eba4106e_{seed}_d45e1e26ac52faf6.json。
+- **栈改动（proven 栈 + 第三格，全部离线验证）**：driver BANKS 加 T_R 格（adapter 路径 + worker pin；CELL_ORDER 尾接 T_R；PAIRS 加 T_R−M_0 供未来全格跑），FBASE_CELLS=T_R 过滤功能测试 3 车+默认+BOGUS 拒绝全过；entry STAGE 0 加 T_R 条件预检（adapter.pt 存在 + policy_artifact 三钉 + worker sha256 重算，dry-run 真产物过）；desc 改格通用（486≤500）。submit 无需改（FBASE_CELLS 透传既有，BASELINE_TAG 已修）。
+- **三车落地（14:31:53-55，list 正查核实）**：s42=t-…143153-y8ws2 / s123=t-…143154-z6w6q / s2024=t-…143155-lskbz；campaign 各自隔离 eval_round_b1_ftbase_27b_webshop_formal_t-r-s{seed}；OUT_DIR …_formal_r1_t-r-s{seed}（TAG=r1 经修复的透传到达 pod）。每车 8 卡单面板，配额峰值 48/96。监视器已挂（终态白名单法）。
+- **用途**：这是 pre-registered 训后 final gate 的 T_R 侧（plan v2：post-B2 final gate）。落齐后与训前格合并成 final_test 完整对照：M_0（训前，在跑）→ T_R（训后剪除部署）配对增益，及与 E_full（教师训前 0.3679±0.0134）的水平对照；部署决策依据补全。
+- **并行态**：M_0 三车 s123 已 succeed（0.3372 CE=0）、s42/s2024 尾段（~93%）；两套三车错峰，队列无冲突。

@@ -50,7 +50,7 @@ assert 'FBASE_SEEDS' in t, 'seed-split filter missing'
 assert 'FBASE_CELLS' in t, 'cell-split filter missing'
 print('driver self-check ok: final_test variant, banks pinned, both split filters present')
 "
-DESC="场景标签: MemQA-General-V5。项目: RSI roundB1 final_test补测重提(student M_0 seed拆分, 三车并行各8卡)。目的: 12-08用户停车(业务部署优先)后指示3seed并行补训前学生final_test: M_0=base 944c658d+residual bank eba4106e, 无adapter, 冻结final_test 500题官方打分, 本车FBASE_CELLS=M_0+FBASE_SEEDS单seed(42|123|2024), RSI_PANEL_WORKERS=8满卡, 三车合计24卡。落齐后跨campaign合并配对E_full-M_0。旧脏s42不adopt(新campaign全fresh)。栈=fshjf烟测+r1正式面板实证。产出: runs/round_b1_baselines_finaltest_webshop27b_formal_r2_m-0-s<seed>/。停止: 身份digest拒绝/组件错误非零/驱动rc非0即FATAL。"
+DESC="场景标签: MemQA-General-V5。项目: RSI roundB1 final_test补测(FBASE_CELLS选格M_0/T_R, seed拆分并行)。目的: 训练前/后student的final_test 500题测评: M_0=base 944c658d+residual bank eba4106e(训前); T_R=B2 export d257b2fd(worker d45e1e26)+residual bank(训后剪除部署)。冻结面板官方打分, 本车单格单seed(FBASE_SEEDS 42|123|2024), 8卡RSI_PANEL_WORKERS=8满卡。落齐后跨campaign合并配对。旧脏格不adopt(新campaign fresh)。栈=fshjf烟测+r1正式面板+yvjzz T_R身份实证。产出: runs/round_b1_baselines_finaltest_webshop27b_formal_<tag>_<cell>-s<seed>/。停止: 身份digest拒绝/组件错误非零/驱动rc非0即FATAL。"
 # 平台军规: 描述信息不能超过 500 字符 — 发车前自检
 python3 -c "d=open('/dev/stdin').read(); assert len(d) <= 500, f'desc {len(d)} > 500 chars'" <<< "$DESC" \
   || { echo "FATAL: description exceeds 500 chars ($(echo -n "$DESC" | wc -m))"; exit 1; }

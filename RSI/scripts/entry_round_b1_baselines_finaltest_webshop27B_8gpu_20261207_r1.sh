@@ -86,6 +86,27 @@ for BANK_DIR in \
   "$RSI_ROOT/banks/webshop_round_20261203/round_b1_residual_plus_27bcal_20261207"; do
   [ -f "$BANK_DIR/manifest.json" ] || { echo "FATAL: bank manifest missing: $BANK_DIR"; exit 1; }
 done
+# T_R cell: B2 export identity preflight (fail-loud before panels queue).
+# Pins: adapter content b430acb7..., export policy d257b2fd... (parent
+# 944c658d...), eval-worker = sha256(base|adapter_content) = d45e1e26...
+# (formula byte-verified; the service refuses on any mismatch anyway).
+case ",$CELLS," in
+  *,T_R,*)
+    EXPORT_DIR="$RSI_ROOT/runs/round_b2_webshop27b_20261207_r1/train/export"
+    [ -f "$EXPORT_DIR/adapter.pt" ] || { echo "FATAL: B2 export adapter.pt missing: $EXPORT_DIR"; exit 1; }
+    python3 - "$EXPORT_DIR" <<'PY'
+import hashlib, json, sys
+d = json.load(open(sys.argv[1] + "/policy_artifact.json"))
+a = d["artifact"]; acd = d["adapter_digest"]
+assert acd.startswith("b430acb7b92f158c"), f"adapter digest {acd[:16]} != B2 pin"
+assert str(a["policy_id"]).startswith("d257b2fd384db80e"), f"policy {str(a['policy_id'])[:16]} != B2 pin"
+assert str(a["parent_policy_id"]).startswith("944c658da474face"), "parent != base pin"
+worker = hashlib.sha256(("944c658da474facea07e4ec3b89811cc6d028afcbdb9aee16d0f8823a2f622a9|" + acd).encode()).hexdigest()
+assert worker.startswith("d45e1e26ac52faf6"), f"worker {worker[:16]} != pin"
+print("B2 export identity OK: worker", worker[:16])
+PY
+    ;;
+esac
 step "STAGE 0 DONE"
 
 # ---- dep preflight (adapteval proven block, verbatim) ----

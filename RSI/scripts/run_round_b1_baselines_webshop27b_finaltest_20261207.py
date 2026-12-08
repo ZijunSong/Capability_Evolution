@@ -64,8 +64,17 @@ BANKS = {
         "policy_worker": BASE_POLICY,
         "meaning": "teacher BEFORE training (full runtime harness E = R + q)",
     },
+    "T_R": {
+        "ref": str(RSI_ROOT / "banks/webshop_round_20261203/round_b1_residual"),
+        "digest": "eba4106e32d8631c",
+        "adapter": str(RSI_ROOT / "runs/round_b2_webshop27b_20261207_r1/train/export"),
+        "policy_worker": "d45e1e26ac52faf6aeb59021e4ffd4a3a46f2bfcb7172f63bfec44bae6f4682d",
+        "meaning": "student AFTER B2 training (B2 export d257b2fd, pruned deploy: "
+                   "adapter + residual bank; worker digest sha256(base|adapter_content) "
+                   "= d45e1e26..., byte-verified formula, same identity as yvjzz)",
+    },
 }
-CELL_ORDER = ("E_full", "M_0")  # new merged bank first: fail fast
+CELL_ORDER = ("E_full", "M_0", "T_R")  # new merged bank first: fail fast
 SPLIT = "final_test"
 FORMAL_N = 500
 BOOTSTRAP_SEED = 20261206
@@ -103,6 +112,7 @@ else:
 
 PAIRS = [
     ("E_full", "M_0", "full-harness gain over student-before on final_test"),
+    ("T_R", "M_0", "B2 pruned-deploy gain over student-before on final_test"),
 ]
 
 
