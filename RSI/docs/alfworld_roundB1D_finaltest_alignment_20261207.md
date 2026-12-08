@@ -73,3 +73,15 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 **排查对照（排除我方提交内容问题）**：①另一会话的 27B smoke r2 dii54（pod 00:37:56）**同窗僵尸**、其 run dir 午夜后零文件；②同分钟起的 webshop27B baseline formal pod 正常（console log 持续增长至 01:02）；③y7sjv（00:56 起 pod）STAGE 0 正常执行。→ 结论：**偶发平台容器编排级卡死**（两车相位不同=非同因单点；跨会话命中=非我方提交内容），卡死率集中在我方 2/2 烟测与对面 1 smoke，healthy/formal 亦无免疫力，属平台态问题非代码问题。
 
 **处置**：监视器升级带僵尸探测（pod 出现后 2 轮无产物目录报警、3 轮自动 kill）；z8phs 确认后 kill；r3 = t-20261208010323-yjtov 重提（同配置零改动——两击证据均为平台态，无变量可调）。若 r3 再僵尸 = 三击，按 CLAUDE.md 整理升级文档上报。
+
+### 迭代 4（2026-12-08 凌晨-上午，僵尸五击 → 金丝雀二分定案 → 烟测抓到 entry 接线真 bug）
+
+**r3 yjtov（01:03）再僵尸**（同签名、第三节点 slave124）→ 触发三击上报规则，整理 `RSI_finaltest_烟测僵尸三击_升级决策.md`（证据链/跨会话对照/16KB 假设/排查终局全在档）。
+
+**r4 ul6ov（05:28，entry 瘦身 8276B）与 r5 fj8hi（05:51，pathref 77B 平凡命令）双双再僵尸** → 16KB 截断假设证伪；r5 证明 entry 内容根本没进 payload 仍僵尸 → entry 内容彻底无罪。`cml custom_train export` 逐字节核对：僵尸与绿车 imageCommand 均与本地一致。payload 全字段 diff（绿 9ikjr vs 僵尸 r1/r5）仅 4 个字符串字段差异，且每类字符串都被其他绿车单独证伪——自观测层排查到极限。
+
+**绿车克隆金丝雀 p8hfb（06:13 提交）**：100% 克隆已绿 vhj2k payload 形态（adapteval 作业名/env/DESC），仅命令换成 ~300B 包装器 exec finaltest entry。**判决（07:28 观察）：pod 存活、entry 全程执行**——依赖链、身份门、两格 eval 全跑完，payload 字符串彻底无罪；克隆 envelope 发车+执行可靠实证。5 击僵尸维持平台侧未解（升级文档在案），但 workaround 成立。
+
+**金丝雀顺带抓到 entry 真接线 bug（烟测的价值所在）**：eval 驱动产物落 `runs/eval_{campaign}/eval/`（cell-log result_path 实证），而幂等跳过 glob 与收集器扫描（FT_OUT_ROOT）都指向 OUT_ROOT——收集器空池 FATAL → rc≠0 → 平台重试 4 次全死于同一点（~20 分钟节奏：依赖链 10min+两格 7min+收集器秒炸）。离线电池拦不住它：电池测收集器对放对目录的 fixture 的行为，错的是 entry↔驱动路径接线。**产物无损**：pre_min 0.333 / d_min **1.0**（6 题，全门预检过：ok/n=6/双 face/空 bank/无 skipped/无 component_errors；多次重试重算结果一致）。
+
+**处置**：p8hfb 07:33 官方 kill（第 4 次尝试注定 FATAL，重试额度尽）。entry v3 三处接线修复（EVAL_DIR=真实产物目录、FT_OUT_ROOT=runs/eval_{campaign}、报告 cp 回 OUT_ROOT）；跳过 glob 对真实产物逐一命中验证。**c2 = t-20261208073406-yeiuu（07:34 重提）**：既有两产物幂等跳过 → 直接收集器出报告，预计 ~15-20 分钟收口。监视器改报告制（报告出现=绿；40 分钟 running 无报告=自动 kill）。
