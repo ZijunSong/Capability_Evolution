@@ -624,3 +624,9 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **重犯事故与处置（诚实记录）**：首轮循环提交后我用窄 grep（jobId|jobName|error|FATAL）看回显——**cml submit 成功句是英文 "The CustomTrainJob [<id>](<name>) was created successfully"，一个模式都不匹配** → 误判"未提交" → 补发 s42(vfyso)/s123(p6ko1) 成 DUP、s2024 补发撞个人配额上限 96 卡被平台拒 → list 复查发现原三车早已 running。**DUP 与原车同 campaign 同 OUT_DIR（日志/报告互踩），立即 kill 两辆 DUP（09:57 stopped），保留先发原车**。配额拒单反而是拦截 DUP 恶化的哨兵。
 - **军规㊿（重犯加严）**：**cml submit 成功判据=以 list 按 jobid 正查为准，submit 回显的 grep 模式一律不许作判据**——"回显无匹配"必须先 list 复核再决定是否补发；同名 DUP 车同 campaign 会互踩产物，补发前必须先证伪在轨。
 - **队列背景**：另一会话的 finaltest-align 三车 09:38-09:42 快速停发循环（非本线）；配额上限 96 卡是三车并行 + 其他线共存时的硬约束，本轮 40→56 卡峰值在门内。
+
+### 迭代 44-补（12-08 午后，三车运行期核查：TAG 回落修正 + attempt-1 死因闭环 + 实际落盘路径勘误）
+
+- **实际落盘路径勘误（迭代 44 正文写错）**：三车 OUT_DIR 是 **runs/round_b1_baselines_finaltest_webshop27b_formal_r1_m-0_s{seed}/**（TAG 回落 r1），非正文所写 r2——finaltest submit 脚本从未加过 `--env BASELINE_TAG`（昨日只给 b2adapteval 加了），job 名取自提交侧 env（r2）而 pod 内回落 r1。**campaign 名不受影响**（来自 FBASE_CELLS/FBASE_SEEDS，透传正确：driver 端 banner `seeds=[42]` 实证过滤生效）。在轨车不为此重启（目录名 cosmetic、campaign 隔离完好）；submit 脚本已补 `--env BASELINE_TAG` 修复。**军规㊼同族三犯——submit --env 块每次改动后逐行核对，新 tag 参数必须同步加透传**。
+- **attempt-1 死因闭环（5sgom 等 pod -1 于 10:32 ExitedWithCode 1）**：dep 链大依赖批 pip install 触发 900s TimeoutExpired（镜像慢，瞬时性）→ 平台自动重试（policySets JobFailed）→ attempt-2 完整重跑 dep 链成功（11:00 BASELINE27B_DEPS_OK）。**非代码问题，重试机制按设计工作**；与"失败多次=深层代码问题"军规不冲突（仅一次重试且死因明确）。
+- **13:37 进度实测**：三车 driver console 持续写入（s42 136KB），panel_worker gpu=0..7 全 8 卡在跑，每 shard ~40/62 任务（≈70%），面板 ETA ~14:30-15:00。早前"OUT_DIR 未建"警报=我方检查 glob/路径错误（查了不存在的 r2 路径），非车异常——**监控查询先 ls 实际落盘名再下结论**。
