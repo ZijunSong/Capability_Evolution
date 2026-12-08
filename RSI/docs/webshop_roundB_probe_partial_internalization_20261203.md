@@ -651,3 +651,10 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 - **判读**：①final_test 上运行时 harness 对训前学生增益**小但显著**（CI 下界>0）——与 decision_dev 同对读数（+3.92pp CI 跨 0）方向一致、显著性更实（500 题×3 的功效）；②脏 s42 格（u3ted，2 task_error）0.3333 vs 干净重测 0.3353——格侧环境抖动影响 ~0.2pp 量级，结论不受影响；③教师训前在 final_test 上仍高于学生训前（与 decision_dev 同向），但训后学生（decision_dev 0.6800-0.7020）远超教师训前——"内化>运行时"图景的 final_test 版待 T_R 三格落盘后闭环（在轨）。
 - **监视器换装生效**：产物型监视器全程零误报，M_0 三格落盘即时报分数（14:37/14:47/15:17）。
 - **同型路径错第三次（16:35）**：T_R 落盘目录实为 `..._r1_t-r_s{seed}`（NS_TAG 与 S_TAG 之间是 `_`），我手敲成 `-` → 监视器路径全错。**军规㊷补条2：拼接名路径禁止手敲分隔符，必须机械复演 entry 的 tr 推导链**（今日三犯：r2/r1 查错、t-r-s/t-r_s）。监视器已修正重启（bf8qdygzy）。
+
+### 迭代 47（2026-12-08 傍晚 17:30-17:45，T_R final_test 三格首落：s2024 干净 + 两格脏 → driver 门缺口修复 + 两修复车在轨）
+
+- **首落读数（17:31/17:36）**：T_R s2024=**0.6682**（CE=0 干净）；s42=0.6519（**CE=2**）、s123=0.6521（**CE=3**）。脏任务=task_error@0 起跑即死（s42: g00066/g00480；s123: g00058/g00300/g00486——每次不同 id，与 M_0 s42 那次也不同）=**环境侧瞬态抖动同类**（频率 ~2-3/500）。
+- **门缺口（driver bug，本轮暴露）**：三车均 succeed——finaltest driver 的**新跑 sanity 块漏查 per-task component_errors**（CE=0 门只存在于 adopt 路径 re_gate），脏产物溜过整链到 succeed。已修：sanity 块加 CE 检查（problems → rc=1 → job failed）。**回溯审计**：本 driver 跑过的全部正式产物（E_full ×3、M_0 ×3、T_R s2024）已逐一人工核验 CE=0——无脏数进入任何已交付汇总；缺口只影响"车终态"真伪，不影响已交付数字。
+- **修复车**：s42=t-…173814-2vqc0 / s123=t-…173815-8j3vz（r2，修复后 driver，脏则 fail-loud）；fresh-namespace 守卫将归档 r1 脏 campaign（provenance 保留）重跑；s2024 干净格保留不重跑。监视器盯两格产物重现（落盘报 score/CE）。
+- **过程教训（军规㊷补条3）**：**新跑 sanity 门与 adopt re-gate 必须同一判据集**——"只读路径有门、写入路径没门"是结构性漏洞；本次靠手工读产物兜住（CE 逐格核验的习惯），但链路自洽必须靠 driver 自身。

@@ -307,6 +307,13 @@ def main() -> int:
             problems.append(f"{cell} s{seed}: n={dom.get('n')} != {FORMAL_N}")
         if cr.get("infra_failures") or cr.get("model_failures"):
             problems.append(f"{cell} s{seed}: infra/model failures")
+        # pre-registered zero-tolerance gate (was only enforced on the adopt
+        # path via re_gate — fresh runs with task_error@0 slipped through to
+        # "succeed" dirty; TR s42/s123 on 2026-12-08 exposed the gap)
+        errs = sum(len(v.get("component_errors") or []) for v in rich.values()
+                   if isinstance(v, dict))
+        if errs:
+            problems.append(f"{cell} s{seed}: component_errors={errs}")
         log(f"  {cell} s{seed}: score={dom.get('score'):.4f} n={dom.get('n')} "
             f"wasted={w}/{t} term={rows[-1]['terminated']}")
     for cell in CELL_ORDER:
