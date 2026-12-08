@@ -22,11 +22,15 @@ def _build_proposer(cfg: CampaignConfig, policy: Any):
     evo = cfg.section("evolution")
     mode = str(evo.get("proposer_mode", "self"))
     if mode == "self":
+        raw_constraints = evo.get("proposer_constraints") or []
+        if isinstance(raw_constraints, str):
+            raw_constraints = [raw_constraints]
         return SelfProposer(
             policy=policy,
             max_new_tokens=int(evo.get("proposer_max_new_tokens", 1024)),
             max_retries=int(evo.get("proposer_max_retries", 2)),
             use_base_weights=str(evo.get("proposer_policy", "current") or "current") == "base",
+            constraints=tuple(str(c) for c in raw_constraints if str(c).strip()),
         )
     if mode == "assisted":
         api_cfg = cfg.section("providers") or cfg.raw.get("proposer_api") or {}
@@ -380,6 +384,12 @@ def run_evolve(
     payload["parent_bank_digest"] = initial_bank.bank_digest
     payload["editor_policy_digest"] = policy.policy_artifact.policy_id
     payload["evidence_contract"] = evidence_contract_mode
+    # Round-B2 §4.3.1 provenance: which standing candidate constraints were in
+    # force for this search (echoed verbatim from the config into the result).
+    _pc = evo.get("proposer_constraints") or []
+    payload["proposer_constraints"] = (
+        [_pc] if isinstance(_pc, str) else [str(c) for c in _pc]
+    )
     out = run_dir / "evolve" / "evolve_result.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False), "utf-8")

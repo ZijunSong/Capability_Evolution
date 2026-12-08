@@ -133,6 +133,7 @@ def render_proposer_prompt(
     packet: EvolutionPacket,
     template: str | None = None,
     retry_notes: Sequence[str] = (),
+    constraints: Sequence[str] = (),
 ) -> str:
     tpl = template or load_prompt_template()
     payload = packet.to_json()
@@ -142,6 +143,19 @@ def render_proposer_prompt(
         notes = (
             "\n\n=== PREVIOUS ATTEMPT ERRORS (your last patches were rejected; "
             "FIX THESE EXACTLY) ===\n" + joined + "\n"
+        )
+    # Round-B2 §4.3.1 standing constraints (2026-12-08): duties the round's
+    # TRAINING already internalized must not be re-assumed by a new component
+    # (the weights own them now; a re-assuming candidate fights the policy).
+    # Advisory-by-prompt with audit backstop (§8 trigger replay), not a hard
+    # rejector — the panel evaluation stays the only quality filter.
+    constraints_block = ""
+    if constraints:
+        joined = "\n".join(f"- {c}" for c in constraints)
+        constraints_block = (
+            "\n\n=== ROUND CONSTRAINTS (HARD — a candidate that violates them "
+            "will be judged against the policy that ALREADY owns these duties) ===\n"
+            + joined + "\n"
         )
     # Keep parent sources inline: the proposer must read real parent code.
     #
@@ -185,6 +199,7 @@ def render_proposer_prompt(
     return (
         tpl
         + notes
+        + constraints_block
         + "\n\n=== EVOLUTION PACKET (JSON) ===\n"
         + json.dumps(payload, indent=2, ensure_ascii=False, default=str)
         + skeleton
@@ -403,6 +418,9 @@ class SelfProposer:
     # and the state is restored afterwards — the master policy is also the
     # serial-path panel actor, so restore must happen even on failure.
     use_base_weights: bool = False
+    # Round-B2 §4.3.1 (2026-12-08): standing candidate constraints injected
+    # verbatim into every propose() prompt (see render_proposer_prompt).
+    constraints: tuple[str, ...] = ()
 
     def propose(self, packet: EvolutionPacket, *, retry_notes: Sequence[str] = ()) -> CandidatePatch:
         from rsi.contracts.policy import SamplingParams
@@ -419,7 +437,9 @@ class SelfProposer:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-        prompt = render_proposer_prompt(packet, retry_notes=retry_notes)
+        prompt = render_proposer_prompt(
+            packet, retry_notes=retry_notes, constraints=self.constraints
+        )
         prompt_ids = self.policy.encode(prompt)
         last_err: BaseException | None = None
         prev_states: list[bool] | None = None
