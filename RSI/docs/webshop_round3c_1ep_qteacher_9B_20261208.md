@@ -72,4 +72,9 @@
 - **r2 sgjzy 同形态外杀(08:28,STAGE 1-3 全绿死在 STAGE 4 启动秒)→ 定性升级为队列级容量事件**:并行会话 ALFWorld c2/c3 同秒形态连杀 + 27B an2kz 2h33m 被杀 + 全队列 0 running 而 pending 视角 50 RUNNING=他租户占容(gang 放行后下周期收回)。**上报文档 docs/queue_suspension_incident_20261208.md 已立**(军规㊽ 全文)。兜底升级=**持续自愈环**(submit→监视→非绿 600s 自动重发 tag 递增,30 cycles),formal/验收链同构跟进。
 - **✅ 烟测 srady 自愈环 cycle 3 绿(09:33:50 succeed,09:03 running 起 30 分钟完整跑穿)**:STAGE 1-3 与 cmjov/sgjzy 同路径但这次容量窗口撑住了全程;**train-health PASS: batches=2 opt=2 uses_min={0.0} 精确(reward n=2,0.409→0.656 有限上行);aux_used 每步非零(29.0/8.0,教师信号参与);export OK 父 63eea503 adapter 803e5321(smoke cid);STAGE 8 ok=True;EXIT rc=0 真绿(完整成功内容在前,与外杀伪迹 rc=0 截然不同)**。42 步 formal 路径的 prepunch(源码拷贝/prepare-launch --batches 42/身份断言/健康断言)全部验证。
 - **线暂停(用户 08:35 拍板,业务部署优先)**:自愈环用户手动停(注:被停前 cycle 3 已自发跑到绿);同时拍板停掉两个旧线常驻服务释放 4 卡(voice-light-compute 2×M402 + msa-1201d-step312-8liqz TP2 FP8)。**复跑入口:/tmp/r3c1ep_smoke_selfheal.sh 已完成使命,下一步=/tmp/r3c1ep_formal_retry.sh(formal 42 步 ~3h)→ 验收栈 e075aa6(电池 8/8 绿)→ C1min−M_0 门。等用户发话。
-- **✅ 用户发话发 formal(部署跑完后拍板"现在发")**:formal 自愈环在轨(submit→监视→非 succeed 600s 自动重发,tag 递增,军规㊽兜底),验收链将随 formal 绿自动跟进。**
+- **✅ 用户发话发 formal(部署跑完后拍板"现在发")**:formal 自愈环在轨(submit→监视→非 succeed 600s 自动重发,tag 递增,军规㊽兜底),验收链将随 formal 绿自动跟进。
+
+### 迭代 2(2026-12-08,formal 42 步 succeed → 验收链跟进)
+
+- **✅ formal t-20261208094906-swmpg succeed(09:49 发车即中,09:52 开工→11:46:30,工作 ~1h54m,一次成型零重试)**。**训练健康断言全过(预登记逐条)**:batches=42 opt=42、**uses_min == {0.0} 精确**(C 臂全 epoch 不碰 min bank)、reward n=42 **first=0.428 last=0.711 全程上行无塌缩**(尾段 0.573→0.600→0.616→0.670→0.812→0.711 健康震荡)、**aux_used 42 步全非零**(6-11 每步,教师信号全程参与)、export **父 63eea503 → adapter 7cfcc03c**(42 步版身份;21 步版=47fa67e6)、role 戳/ckpt_step=42/STAGE 8 ok=True。cycle 1 即被完整放行=晨间容量事件已缓解(suspend 风暴 09:33 后未再发生)。
+- **验收自愈链已挂上**(bymp2husg:验收 smoke → 绿后自动验收 formal ~4h);判读点=四格 C1min−M_0 ≥ +2.0pp(42/123 双 seed 正)→ PASS_1ep_internalized_prunable;读数 PRUNE_COST(21 步版=精确零)/EPOCH_GAIN(vs TR21 47fa67e6 半长对照)/CHAMP_MIRROR。**
