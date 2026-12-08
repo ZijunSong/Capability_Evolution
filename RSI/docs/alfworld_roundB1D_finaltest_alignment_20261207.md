@@ -93,3 +93,9 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 **烟测零卡实质收口**：评测本体早已完成（p8hfb 各次尝试产出双格产物，全门预检过），残余工作（收集器出报告）为纯文件操作——收集器在**本地**对真实产物跑通全门（pool/faces/n=6/skipped/component_errors 全绿），报告落盘双路径：`runs/eval_round_b1d_finaltest_alfworld9b_smoke/finaltest_report.json` + OUT_ROOT 典范位（**provenance：本地收集器跑，非 pod 内跑，如实入档**）。烟测终读数：**pre_min 0.3333±0.0 / d_min 1.0000±0.0**（6 题，tok/ep 259/504.5）——训后学生 6 题全对 vs 训前 2/6，方向强劲（smoke 读数不进正式结论）。
 
 **管线验证状态汇总**：依赖链 ✓（p8hfb 4 次尝试执行）、身份门 ✓（bank 前缀+D export+parent 面）、eval 驱动 ✓（双 face 产物）、v3 跳过 glob ✓、收集器 ✓（电池 7/7 + 真实产物）、报告回拷 ✓。**formal 挂起**：等用户部署完成、队列腾出后按用户指令发车（默认 8 卡 ~10.5-11h；可改 4 worker×4 卡约 2 倍墙钟，身份/口径不变——用户拍板）。
+
+### 迭代 6（2026-12-08 08:43，发车前干跑抓到 v3 修复自身的双重 eval_ 拼接 bug）
+
+用户拍板"部署完成后发车"后，等待期对 entry 的 **formal 分支常量做本地干跑**（sed 抽取 17-49 行真实文件内容执行，非复写）——这是唯一从未在任何路径执行过的分支（烟测只走了 SMOKE=1）。**干跑当场炸出致命 bug**：EVAL_DIR 展开成 `runs/eval_eval_round_…/eval`（双重 eval_）——CAMPAIGN 本身已带 `eval_` 前缀，v3 修复模板 `runs/eval_${CAMPAIGN}/eval` 拼错。真实驱动路径（result_path 实证）= `runs/${CAMPAIGN}/eval`。**若未干跑直接发车：15 个 cell 幂等跳过永不命中（全重算）+ 收集器在 ~11h 末扫空池 FATAL=整晚白烧。**
+
+修复：EVAL_DIR 与 FT_OUT_ROOT/报告回拷三处模板改 `runs/${CAMPAIGN}`（去多余 eval_）；修复后 formal 侧干跑展开正确（runs/eval_round_b1d_finaltest_alfworld9b_20261207/eval，单前缀）、smoke 侧同模板对两个真实产物双命中。**军规：入口的每个分支常量在发车前必须用真实文件本地干跑展开核验（sed 抽取+执行+打印解析值），路径模板一律以 cell-log result_path 实证为锚，禁止凭"应该长这样"拼接**。

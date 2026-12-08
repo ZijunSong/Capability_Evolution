@@ -46,7 +46,7 @@ else
   OUT_ROOT="$RSI_ROOT/runs/round_b1d_finaltest_alfworld9b_20261207"
 fi
 mkdir -p "$OUT_ROOT"
-EVAL_DIR="$RSI_ROOT/runs/eval_${CAMPAIGN}/eval"   # real eval-driver artifact dir (cell-log result_path)
+EVAL_DIR="$RSI_ROOT/runs/${CAMPAIGN}/eval"   # real eval-driver artifact dir; campaign_id already carries the eval_ prefix (result_path proof, dry-run 12-08)
 
 step "STAGE 1/5: alfworld dep chain (proven shared file, local copy)"
 DEPS_LOCAL=/tmp/rsi_b1_finaltest_deps_chain.sh
@@ -151,9 +151,9 @@ unset RSI_POLICY_ADAPTER RSI_POLICY_ADAPTER_RANK RSI_POLICY_ADAPTER_ALPHA 2>/dev
 step "STAGE 5/5: collector (standalone, env-driven)"
 COLLECTOR_LOCAL=/tmp/rsi_finaltest_collect.py
 cp "$RSI_ROOT/scripts/run_finaltest_collect.py" "$COLLECTOR_LOCAL"
-export FT_OUT_ROOT="$RSI_ROOT/runs/eval_${CAMPAIGN}" FT_CELLS="${CELLS[*]}" FT_SEEDS="${SEEDS[*]}" \
+export FT_OUT_ROOT="$RSI_ROOT/runs/${CAMPAIGN}" FT_CELLS="${CELLS[*]}" FT_SEEDS="${SEEDS[*]}" \
   FT_EXPECT_N="$EXPECT_N" FT_SMOKE="$SMOKE" FT_CAMPAIGN="$CAMPAIGN" FT_D_EXPORT="$D_EXPORT"
 python3 "$COLLECTOR_LOCAL"
-cp "$RSI_ROOT/runs/eval_${CAMPAIGN}/finaltest_report.json" "$OUT_ROOT/finaltest_report.json"
+cp "$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report.json" "$OUT_ROOT/finaltest_report.json"
 
 step "round B1/D final_test alignment complete — report: $OUT_ROOT/finaltest_report.json"
