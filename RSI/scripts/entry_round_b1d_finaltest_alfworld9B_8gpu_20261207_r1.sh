@@ -157,6 +157,19 @@ if [ -n "${FT_SEED_ONLY:-}" ]; then
   export FT_REPORT_PATH="$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report_s${FT_SEED_ONLY}.json"
 fi
 python3 "$COLLECTOR_LOCAL"
-cp "$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report.json" "$OUT_ROOT/finaltest_report.json"
+# v6 fix (2026-12-08): report path must match the collector's actual output
+# path (FT_REPORT_PATH shard report when FT_SEED_ONLY is set, default shared
+# path otherwise). The v5 entry cp'd the hardcoded shared path unconditionally
+# -> cp failed (rc=1) AFTER all cells landed and the collector passed, killing
+# all three shard jobs post-data (s42/s2024 failed, s123 manually killed;
+# artifacts + in-pod shard reports all intact — data zero loss, canonical
+# report regenerated locally).
+REPORT_SRC="$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report.json"
+if [ -n "${FT_SEED_ONLY:-}" ]; then
+  REPORT_SRC="$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report_s${FT_SEED_ONLY}.json"
+  cp "$REPORT_SRC" "$OUT_ROOT/finaltest_report_s${FT_SEED_ONLY}.json"
+else
+  cp "$REPORT_SRC" "$OUT_ROOT/finaltest_report.json"
+fi
 
 step "round B1/D final_test alignment complete — report: $OUT_ROOT/finaltest_report.json"

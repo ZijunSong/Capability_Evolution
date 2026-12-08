@@ -113,3 +113,24 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 用户令「三个 seed 并行三个八卡、每车吃满八卡」→ cudnj（09:12 发的单车，~15 分钟无正式产物）kill 换方案：**三车 = pk4qh(s42)/swhgc(s123)/dvwat(s2024)**，entry 加 FT_SEED_ONLY 分支干跑验证（默认 3 seed 不变、指定单 seed 正确），收集器加 FT_REPORT_PATH（分片报告不互踩；在轨三车用提交时快照仍写共享路径——无碍，收车后本地按 15 份产物一次性重出 canonical）。每车 7 panel worker 吃满 8 卡，产物按 seed 文件名天然无冲突、幂等跳过共享。
 
 **训前 s42 三格入账**：formal 产物目录发现 12-07 21:49-22:21 的 3 份 pre 格产物（来源=另一会话 9B 补测线同 campaign 复用，与其 resume 模式提交 8f68989 互证），**全门干净**（ok/n=134/面 63eea503/双 bank 60495c0c·a8107d83/零 skipped/component_errors；minimal=residual 同分 0.3134=残余 bank 惰性第 4 次复现，full 0.5075）→ 按「复用行+身份重门」既定先例入账，s42 车幂等跳过只跑 d_min/d_R。**剩余活=12 格**（s42 车 2 格 + s123/s2024 各 5 格），墙钟估 ~4h（节点就绪即刻）。收车后：本地收集器 FT_SEEDS="42 123 2024" 一次重出 canonical 报告 → 按预注册骨架回填。
+
+### 迭代 10（2026-12-08 13:32-14:30，三车数据全落 + 收尾 cp bug 三车阵亡后本地 canonical 收口 → 回填完成）
+
+**三车推进全程顺利**：依赖链 ~40 分钟（09:21→10:0x，日志/指标管道滞后 ~30 分钟穿透判定后确认无楔死——军规㊱ 再验证：retryTimes=0 持续 40 分钟排除 pip 900s 超时 FATAL，all_containers 视图为真相通道），10:0x 进 cell，12:02 s42 5/5、12:2x 三车 5/5 陆续齐。
+
+**阵亡原因（纯收尾化妆品级，数据零损失）**：三车收集器**全绿跑完**、分片报告 finaltest_report_s{42,123,2024}.json 全部落盘后，entry 末行 `cp .../finaltest_report.json` 硬编码共享路径（v5 只改了收集器写路径没改 cp 行）→ cp 报 No such file → rc=1 → s42/s2024 平台重试 3 次全死同一点转 failed（重试幂等跳过全 cell，只重复炸 cp），s123 官方 kill 收车。**15/15 格产物 + 三份 in-pod 分片报告全部完好**。
+
+**本地 canonical 收口**：收集器 FT_SEEDS="42 123 2024" 对 15 份产物全门通过（池大小/身份/面/bank/n=134/零 skipped/零 component_errors），canonical 报告落 `runs/round_b1d_finaltest_alfworld9b_20261207/finaltest_report.json`。
+
+**终表（134 题 × 3 seed，mean±样本 std）**：
+| 格 | mean±std | per-seed | tok/ep |
+|---|---|---|---|
+| pre_min | 0.2985±0.0197 | 0.3134/0.2761/0.3060 | 424±11 |
+| pre_R | 0.2985±0.0197 | 同 pre_min 逐位 | 424±11 |
+| pre_E | 0.4900±0.0188 | 0.5075/0.4925/0.4701 | 1046±22 |
+| d_min | **0.6617±0.0086** | 0.6567/0.6567/0.6716 | 3706±201 |
+| d_R | 0.6617±0.0086 | 同 d_min 逐位 | 3706±201 |
+
+**四条预登记对照轴全闭合**：①训练增益 +36.32pp（同 seed 配对 3/0 全正）；②训后学生 min 部署反超教师 full-bank 运行时 **+17.16pp**（3/0 全正）——「内化>运行时」在 final_test 跨面板成立，与 1ep 三臂线 +20.65pp 同向；③d_min≡d_R 逐位（残余 bank 对训后学生惰性第 5 次复现）；④pre_min≡pre_R 逐位（第 4 次）。**回填已完成**：按预注册骨架（迭代 7，结构/口径文字未动，仅 N/A→数字）拷入 `/mnt/songzijun/HarnessOPD_results.md` 表尾新节，含跨存档锚点差值（pre_min +9.14pp 如实入档）与 token 成本如实记录（训后 3706 tok/ep = 训前 8.7 倍，verbosity 代价与成功率一并权衡）。
+
+**entry v6 修复**：cp 行改为与收集器同源报告路径（FT_SEED_ONLY→分片报告+分片 OUT_ROOT 名），后续重跑不再阵亡。军规补条：**改报告/产物路径时必须全链 grep 引用点（写方+读方+cp 方），路径常量禁止双处硬编码**。
