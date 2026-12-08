@@ -99,3 +99,7 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 用户拍板"部署完成后发车"后，等待期对 entry 的 **formal 分支常量做本地干跑**（sed 抽取 17-49 行真实文件内容执行，非复写）——这是唯一从未在任何路径执行过的分支（烟测只走了 SMOKE=1）。**干跑当场炸出致命 bug**：EVAL_DIR 展开成 `runs/eval_eval_round_…/eval`（双重 eval_）——CAMPAIGN 本身已带 `eval_` 前缀，v3 修复模板 `runs/eval_${CAMPAIGN}/eval` 拼错。真实驱动路径（result_path 实证）= `runs/${CAMPAIGN}/eval`。**若未干跑直接发车：15 个 cell 幂等跳过永不命中（全重算）+ 收集器在 ~11h 末扫空池 FATAL=整晚白烧。**
 
 修复：EVAL_DIR 与 FT_OUT_ROOT/报告回拷三处模板改 `runs/${CAMPAIGN}`（去多余 eval_）；修复后 formal 侧干跑展开正确（runs/eval_round_b1d_finaltest_alfworld9b_20261207/eval，单前缀）、smoke 侧同模板对两个真实产物双命中。**军规：入口的每个分支常量在发车前必须用真实文件本地干跑展开核验（sed 抽取+执行+打印解析值），路径模板一律以 cell-log result_path 实证为锚，禁止凭"应该长这样"拼接**。
+
+### 迭代 7（2026-12-08 08:47，回填骨架预注册——数字到达前钉死表结构）
+
+用户拍板"部署完成后发车"期间，将 HarnessOPD_results.md 回填块**预注册**至 `docs/round_b1d_finaltest_resultsmd_draft_20261208.md` 并入 git（commit 后于 formal 收车）：五行表结构（M_0×min/residual/full + D×min/D×residual 发布面）、口径溯源段（面板/manifest/双 worker face/三 bank 血统）、三条对齐锚点（pre_min↔20.71±2.23‡、pre_E↔47.76±4.48 **bank 血统不同只作概念参照不混排**、d_min 为跨面板对照点）与禁则重申（smoke 读数不入表、缺格 N/A、不改口径）。**formal 收车后仅把 N/A 替换为 finaltest_report.json 数值，行/列/格名/口径文字一律不动**——杜绝事后挑数的任何空间。
