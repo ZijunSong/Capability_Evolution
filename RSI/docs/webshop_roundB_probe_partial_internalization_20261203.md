@@ -650,3 +650,4 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
   - **配对 E_full−M_0 = +2.73pp CI95[+0.52,+4.96]**（n=1500 合并 3 seed×500，bootstrap 10k seed 20261206；319↑/258↓/923=）；per-seed +2.71/+2.09/+3.39 三 seed 全正。
 - **判读**：①final_test 上运行时 harness 对训前学生增益**小但显著**（CI 下界>0）——与 decision_dev 同对读数（+3.92pp CI 跨 0）方向一致、显著性更实（500 题×3 的功效）；②脏 s42 格（u3ted，2 task_error）0.3333 vs 干净重测 0.3353——格侧环境抖动影响 ~0.2pp 量级，结论不受影响；③教师训前在 final_test 上仍高于学生训前（与 decision_dev 同向），但训后学生（decision_dev 0.6800-0.7020）远超教师训前——"内化>运行时"图景的 final_test 版待 T_R 三格落盘后闭环（在轨）。
 - **监视器换装生效**：产物型监视器全程零误报，M_0 三格落盘即时报分数（14:37/14:47/15:17）。
+- **同型路径错第三次（16:35）**：T_R 落盘目录实为 `..._r1_t-r_s{seed}`（NS_TAG 与 S_TAG 之间是 `_`），我手敲成 `-` → 监视器路径全错。**军规㊷补条2：拼接名路径禁止手敲分隔符，必须机械复演 entry 的 tr 推导链**（今日三犯：r2/r1 查错、t-r-s/t-r_s）。监视器已修正重启（bf8qdygzy）。
