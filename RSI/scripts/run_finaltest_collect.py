@@ -129,6 +129,6 @@ rep = {
     "table": table,
     "files": sorted(rows.keys()),
 }
-dst = out_root + "/finaltest_report.json"
+dst = os.environ.get("FT_REPORT_PATH") or (out_root + "/finaltest_report.json")
 json.dump(rep, open(dst, "w"), indent=1, ensure_ascii=False)
 print("report written:", dst)

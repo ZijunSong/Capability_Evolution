@@ -42,7 +42,7 @@ if [ "$SMOKE" = "1" ]; then
   OUT_ROOT="$RSI_ROOT/runs/round_b1d_finaltest_alfworld9b_smoke_20261207"
 else
   CAMPAIGN="eval_round_b1d_finaltest_alfworld9b_20261207"; MAXFLAG=""
-  SEEDS=(42 123 2024); CELLS=(pre_min pre_R pre_E d_min d_R); EXPECT_N=134
+  SEEDS=(${FT_SEED_ONLY:-42 123 2024}); CELLS=(pre_min pre_R pre_E d_min d_R); EXPECT_N=134
   OUT_ROOT="$RSI_ROOT/runs/round_b1d_finaltest_alfworld9b_20261207"
 fi
 mkdir -p "$OUT_ROOT"
@@ -153,6 +153,9 @@ COLLECTOR_LOCAL=/tmp/rsi_finaltest_collect.py
 cp "$RSI_ROOT/scripts/run_finaltest_collect.py" "$COLLECTOR_LOCAL"
 export FT_OUT_ROOT="$RSI_ROOT/runs/${CAMPAIGN}" FT_CELLS="${CELLS[*]}" FT_SEEDS="${SEEDS[*]}" \
   FT_EXPECT_N="$EXPECT_N" FT_SMOKE="$SMOKE" FT_CAMPAIGN="$CAMPAIGN" FT_D_EXPORT="$D_EXPORT"
+if [ -n "${FT_SEED_ONLY:-}" ]; then
+  export FT_REPORT_PATH="$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report_s${FT_SEED_ONLY}.json"
+fi
 python3 "$COLLECTOR_LOCAL"
 cp "$RSI_ROOT/runs/${CAMPAIGN}/finaltest_report.json" "$OUT_ROOT/finaltest_report.json"
 
