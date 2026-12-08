@@ -76,7 +76,13 @@
 
 - **✅ formal t-20261208094906-swmpg succeed(09:49 发车即中,09:52 开工→11:46:30,工作 ~1h54m,一次成型零重试)**。**训练健康断言全过(预登记逐条)**:batches=42 opt=42、**uses_min == {0.0} 精确**(C 臂全 epoch 不碰 min bank)、reward n=42 **first=0.428 last=0.711 全程上行无塌缩**(尾段 0.573→0.600→0.616→0.670→0.812→0.711 健康震荡)、**aux_used 42 步全非零**(6-11 每步,教师信号全程参与)、export **父 63eea503 → adapter 7cfcc03c**(42 步版身份;21 步版=47fa67e6)、role 戳/ckpt_step=42/STAGE 8 ok=True。cycle 1 即被完整放行=晨间容量事件已缓解(suspend 风暴 09:33 后未再发生)。
 - **验收自愈链已挂上**(bymp2husg:验收 smoke → 绿后自动验收 formal ~4h);判读点=四格 C1min−M_0 ≥ +2.0pp(42/123 双 seed 正)→ PASS_1ep_internalized_prunable;读数 PRUNE_COST(21 步版=精确零)/EPOCH_GAIN(vs TR21 47fa67e6 半长对照)/CHAMP_MIRROR。
-- **✅ 验收烟测 t-20261208114659-jeuvb succeed(11:47 发车→12:23,36 分钟)**:报告 problems=[]、verdict=SMOKE_STACK_ONLY;**身份链在真实链路闭合——C1_worker e522c4f0a0e8810d(=42 步 adapter 7cfcc03c 的 worker)、TR21_worker 4ecabac2…与 uaya5 钉死值逐字吻合**;veto 形状对(训后格 C1min/C1champ/TR21 全 0 / M_0=26 W1 活体)。包装链脚本的 local JID 作用域 bug 误报 SMOKE_NEVER_GREEN(烟测本体无过;军规:自愈包装脚本的函数回传值必须走全局变量并实测),修复后直发验收 formal。**
+- **✅ 验收烟测 t-20261208114659-jeuvb succeed(11:47 发车→12:23,36 分钟)**:报告 problems=[]、verdict=SMOKE_STACK_ONLY;**身份链在真实链路闭合——C1_worker e522c4f0a0e8810d(=42 步 adapter 7cfcc03c 的 worker)、TR21_worker 4ecabac2…与 uaya5 钉死值逐字吻合**;veto 形状对(训后格 C1min/C1champ/TR21 全 0 / M_0=26 W1 活体)。包装链脚本的 local JID 作用域 bug 误报 SMOKE_NEVER_GREEN(烟测本体无过;军规:自愈包装脚本的函数回传值必须走全局变量并实测),修复后直发验收 formal。
+
+### 迭代 3(2026-12-08,final_test 读数栈落地 → 链路自动化)
+
+- **final_test 读数栈 §六 全栈落地**(驱动/entry/submit 三件 + battery):**离线电池全绿**——worker 身份对真实 42 步 export 重算(e522c4f0/父 63eea503)、helper 对象同一性、冻结基线 1500 行逐门(500/seed × bank 23e1b316/零 component_errors)、报告门三态复放(positive PASS/problems fail-closed/schema fail-closed)。**电池抓出一个真 FATAL bug**:entry 报告门对冻结格直取 `s['success_rate']`,而驱动产出的 M0_final_frozen 格只有 n3/per_seed/note 三键——真车跑到门必崩;修复=冻结节渲染走 `[frozen]` 分支。另修两处静默 replace 漏改的 step 标记行(delta 编辑链军规:replace 不报错,改后必须 grep 回验)。
+- **提交 f2a8128**(4 文件,574 行)。
+- **链路自动化自愈环在轨**(smoke→等 yiwnu 绿→formal 三段式):烟测 **t-20261208143128-oznfl** 14:31 发车(12 题 × seed 42,同 formal manifest);yiwnu 绿前 formal 不发(预登记顺序:门在 yiwnu)。yiwnu 判读在轨(12:24 起,预计 ~15:00-15:30)。
 
 ## 六、final_test 训后读数补测(预登记,2026-12-08 用户拍板,先于任何运行写入)
 
