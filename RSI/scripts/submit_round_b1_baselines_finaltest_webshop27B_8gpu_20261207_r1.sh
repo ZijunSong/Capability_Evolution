@@ -23,13 +23,22 @@ CELL_TAG=""
 if [ "$CELLS" != "all" ] && [ -n "$CELLS" ]; then
   CELL_TAG="-$(echo "$CELLS" | tr 'A-Z' 'a-z' | tr ',' '-' | tr '_' '-' | tr -cd 'a-z0-9-')"
 fi
+# Parallel-seed support: FBASE_SEEDS (comma subset of 42,123,2024) — one
+# 8-GPU car per seed; passes through to the entry (campaign suffix s<seeds>).
+SEEDS_F="${FBASE_SEEDS:-all}"
+SEED_TAG=""
+if [ "$SEEDS_F" != "all" ] && [ -n "$SEEDS_F" ]; then
+  SEED_TAG="-s$(echo "$SEEDS_F" | tr ',' '-' | tr -cd 'a-z0-9-')"
+fi
+RUN_TAG="${BASELINE_TAG:-r1}"
 case "$SMOKE" in
-  1) JOB_NAME="rsi-b1ftbase${CELL_TAG}-smoke-webshop27b-8gpu-20261207-r1${TAG}";;
-  0) JOB_NAME="rsi-b1ftbase${CELL_TAG}-webshop27b-8gpu-20261207-r1${TAG}";;
+  1) JOB_NAME="rsi-b1ftbase${CELL_TAG}${SEED_TAG}-smoke-webshop27b-8gpu-20261208-${RUN_TAG}";;
+  0) JOB_NAME="rsi-b1ftbase${CELL_TAG}${SEED_TAG}-webshop27b-8gpu-20261208-${RUN_TAG}";;
   *) echo "FATAL: BASELINE_SMOKE must be 0|1"; exit 1;;
 esac
 test -f "${ENTRY}"
-# self-check: the pinned driver really is the final_test variant
+# self-check: the pinned driver really is the final_test variant with both
+# split filters
 python3 -c "
 import sys, pathlib
 p = pathlib.Path('$SCRIPT_DIR/run_round_b1_baselines_webshop27b_finaltest_20261207.py')
@@ -37,9 +46,11 @@ t = p.read_text()
 assert 'SPLIT = \"final_test\"' in t, 'driver is not the final_test variant'
 assert '5bccafbdac37c42d' in t, 'merged bank digest pin missing'
 assert 'eba4106e32d8631c' in t, 'residual bank digest pin missing'
-print('driver self-check ok: final_test variant, banks pinned')
+assert 'FBASE_SEEDS' in t, 'seed-split filter missing'
+assert 'FBASE_CELLS' in t, 'cell-split filter missing'
+print('driver self-check ok: final_test variant, banks pinned, both split filters present')
 "
-DESC="场景标签: MemQA-General-V5。项目: RSI roundB1 基线身份 final_test 补测。目的: 用户拍板(12-07)补训练前学生/教师在final test 500题上的测评: M_0=base 944c658d+residual bank eba4106e(学生训前), E_full=base+合并bank 5bccafbd(教师训前, 完整运行时harness E=R+q)。同一冻结final_test面板, 官方打分, seeds 42/123/2024(plan v2 line38), 每格3次均值±std+配对bootstrap。无adapter格。烟测先行(8题mini面板, 隔离campaign)。产出: runs/round_b1_baselines_finaltest_webshop27b_<mode>_<tag>/。停止: 身份digest拒绝/组件错误/驱动非零rc即FATAL。"
+DESC="场景标签: MemQA-General-V5。项目: RSI roundB1 final_test补测重提(student M_0 seed拆分, 三车并行各8卡)。目的: 12-08用户停车(业务部署优先)后指示3seed并行补训前学生final_test: M_0=base 944c658d+residual bank eba4106e, 无adapter, 冻结final_test 500题官方打分, 本车FBASE_CELLS=M_0+FBASE_SEEDS单seed(42|123|2024), RSI_PANEL_WORKERS=8满卡, 三车合计24卡。落齐后跨campaign合并配对E_full-M_0。旧脏s42不adopt(新campaign全fresh)。栈=fshjf烟测+r1正式面板实证。产出: runs/round_b1_baselines_finaltest_webshop27b_formal_r2_m-0-s<seed>/。停止: 身份digest拒绝/组件错误非零/驱动rc非0即FATAL。"
 # 平台军规: 描述信息不能超过 500 字符 — 发车前自检
 python3 -c "d=open('/dev/stdin').read(); assert len(d) <= 500, f'desc {len(d)} > 500 chars'" <<< "$DESC" \
   || { echo "FATAL: description exceeds 500 chars ($(echo -n "$DESC" | wc -m))"; exit 1; }
@@ -55,6 +66,7 @@ cml custom_train submit \
   --resource_configs '[{"nodeRole":"worker","nodeNumber":1,"perNodeResourceSpec":{"resourcePriority":"GUARANTEED_PUBLIC","resourceName":"cloudml.ng1gm402-8-8.20-224","resourceNumber":8},"elastic":false,"preemptible":false}]' \
   --env BASELINE_MODE="${MODE_ENV}" \
   --env FBASE_CELLS="${CELLS}" \
+  --env FBASE_SEEDS="${SEEDS_F}" \
   --env ATTEMPT_TAG="$(date +%Y%m%d_%H%M%S)" \
   --retry_config '{"enableRetry":true,"maxRetryTimes":5,"policySets":["JobFailed"]}' \
   --diag_options '[{"name":"HangDetection","enable":false}]' \

@@ -62,6 +62,15 @@ if [ "$CELLS" != "all" ] && [ -n "$CELLS" ]; then
   CAMPAIGN="${CAMPAIGN}_${NS_TAG}"
   OUT_DIR="${OUT_DIR}_${NS_TAG}"
 fi
+# Parallel-seed support: FBASE_SEEDS (comma subset of 42,123,2024; default
+# all) further isolates the namespace — seed-split jobs must never share a
+# campaign (fresh-namespace archive guard + per-campaign adopt).
+SEEDS_F="${FBASE_SEEDS:-all}"
+if [ "$SEEDS_F" != "all" ] && [ -n "$SEEDS_F" ]; then
+  S_TAG="s$(echo "$SEEDS_F" | tr ',' '-' | tr -cd 'a-z0-9-')"
+  CAMPAIGN="${CAMPAIGN}_${S_TAG}"
+  OUT_DIR="${OUT_DIR}_${S_TAG}"
+fi
 step(){ echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
 trap 'step "EXIT rc=$? line=$LINENO (ftbaselines webshop27B mode=$MODE)"' EXIT
 

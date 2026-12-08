@@ -84,6 +84,23 @@ if _cell_filter and _cell_filter.lower() != "all":
     CELL_ORDER = tuple(c for c in CELL_ORDER if c in _want)
     assert CELL_ORDER, "FBASE_CELLS filter selected no cells"
 
+# Parallel-seed support: FBASE_SEEDS env restricts the seeds this process
+# runs (comma-separated subset of 42,123,2024, e.g. "42").  Default (unset
+# or "all") = all three seeds.  Seed-split jobs MUST use their own campaign
+# namespace (entry derives the suffix) — same rule as FBASE_CELLS: adopt is
+# per-campaign and the fresh-namespace archive guard must never see another
+# split job's artifacts.  Smoke mode still forces [42] regardless.
+ALL_SEEDS = (42, 123, 2024)
+_seed_filter = str(os.environ.get("FBASE_SEEDS", "all")).strip()
+if _seed_filter and _seed_filter.lower() != "all":
+    _want_seeds = tuple(int(x.strip()) for x in _seed_filter.split(",") if x.strip())
+    assert _want_seeds, "FBASE_SEEDS set but empty after parsing"
+    assert set(_want_seeds) <= set(ALL_SEEDS), f"FBASE_SEEDS unknown seeds: {_want_seeds}"
+    SEEDS = tuple(s for s in ALL_SEEDS if s in _want_seeds)
+    assert SEEDS, "FBASE_SEEDS filter selected no seeds"
+else:
+    SEEDS = ALL_SEEDS
+
 PAIRS = [
     ("E_full", "M_0", "full-harness gain over student-before on final_test"),
 ]
@@ -233,7 +250,7 @@ def main() -> int:
 
     cfg = load_config(args.config)
     campaign = str(cfg.raw.get("campaign_id"))
-    seeds = [42] if args.mode == "smoke" else [42, 123, 2024]
+    seeds = [42] if args.mode == "smoke" else list(SEEDS)
     expect_n = args.max_tasks or None  # None = full role (500)
 
     # full-digest hard gate via the SAME loader the service uses

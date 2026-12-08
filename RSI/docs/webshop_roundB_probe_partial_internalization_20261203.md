@@ -613,3 +613,14 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
   - **M_0 s123 / s2024 从未起跑**（u3ted 05:07 进入 s123 面板后被停，无产物）。u3ted 自报告也未生成（被停在面板中途）。
 - **当前缺口**：M_0（学生训前）final_test 干净 ×3 seeds。补齐方式已就绪：单 8 卡车重提 M_0 分车（BASELINE_SMOKE=0 + FBASE_CELLS="M_0"），3 面板串行约 7h（无争抢 ~2h/面板 + 启动段）；entry 的 fresh-namespace 守卫把现 m-0 campaign 归档（脏 s42 随档保留，provenance 不丢）。
 - **过程教训**：①final_test 500 题面板存在低频 task_error@0（本例 2/500，E_full 三 seed 零发生）——大规模面板的 formal 门零容差下，重提即自动清洗，无需手工修补；②外部停车（非 failed）不触发 retry_config（policySets=JobFailed），幸存产物依赖"逐面板落盘"设计才得以保留——per-artifact 落盘再次证明是正确架构。
+
+### 迭代 44（2026-12-08 上午，用户指令"3seed并行发起三个八卡实验并充分利用各自的八卡"——M_0 final_test seed 拆分三车并行重提）
+
+- **栈改动（proven 栈 + 与 FBASE_CELLS 同型的 seed 过滤，全部离线验证）**：
+  - driver：模块级 `FBASE_SEEDS` 过滤（逗号子集 of 42/123/2024，非法值 assert 拒绝，空/未设=全部；`main()` 用 `list(SEEDS)`，smoke 模式仍强制 [42]）；功能测试 5 用例+拒绝路径全过（42/123/2024 精确过滤、999 拒绝、默认不受扰、多 seed 合法）。
+  - entry：`FBASE_SEEDS` → campaign/OUT_DIR 追加 `s<seeds>` 后缀（与 cell 后缀叠加）——**拆 seed 必须隔离 campaign**（fresh-namespace 守卫 + per-campaign adopt，与军规 39-补 同理）。
+  - submit：job 名带 `-s<seed>`、日期改 20261208、`-r1${TAG}` 改 `${RUN_TAG}`（消除 "-r1r2" 丑名）；`--env FBASE_SEEDS` 透传（军规㊼族：每跳显式传参）；desc 更新为 seed 拆分语境（468≤500）。
+- **三车落地（09:54:35-37，全 running）**：s42=t-…5435-5sgom / s123=t-…5436-m5auk / s2024=t-…5437-8ov5f；campaign 各自隔离（eval_round_b1_ftbase_27b_webshop_formal_m-0_s42/-s123/-s2024）；旧脏 s42 格在新 campaign 全 fresh 不 adopt（脏产物留在 u3ted 旧 campaign 归档位，provenance 不丢）。每车 RSI_PANEL_WORKERS=8 单 500 题面板满 8 卡，三车 24 卡合计；联合监视器已挂（终态白名单法）。
+- **重犯事故与处置（诚实记录）**：首轮循环提交后我用窄 grep（jobId|jobName|error|FATAL）看回显——**cml submit 成功句是英文 "The CustomTrainJob [<id>](<name>) was created successfully"，一个模式都不匹配** → 误判"未提交" → 补发 s42(vfyso)/s123(p6ko1) 成 DUP、s2024 补发撞个人配额上限 96 卡被平台拒 → list 复查发现原三车早已 running。**DUP 与原车同 campaign 同 OUT_DIR（日志/报告互踩），立即 kill 两辆 DUP（09:57 stopped），保留先发原车**。配额拒单反而是拦截 DUP 恶化的哨兵。
+- **军规㊿（重犯加严）**：**cml submit 成功判据=以 list 按 jobid 正查为准，submit 回显的 grep 模式一律不许作判据**——"回显无匹配"必须先 list 复核再决定是否补发；同名 DUP 车同 campaign 会互踩产物，补发前必须先证伪在轨。
+- **队列背景**：另一会话的 finaltest-align 三车 09:38-09:42 快速停发循环（非本线）；配额上限 96 卡是三车并行 + 其他线共存时的硬约束，本轮 40→56 卡峰值在门内。
