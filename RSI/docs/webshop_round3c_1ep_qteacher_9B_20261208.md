@@ -77,4 +77,5 @@
 ### 迭代 2(2026-12-08,formal 42 步 succeed → 验收链跟进)
 
 - **✅ formal t-20261208094906-swmpg succeed(09:49 发车即中,09:52 开工→11:46:30,工作 ~1h54m,一次成型零重试)**。**训练健康断言全过(预登记逐条)**:batches=42 opt=42、**uses_min == {0.0} 精确**(C 臂全 epoch 不碰 min bank)、reward n=42 **first=0.428 last=0.711 全程上行无塌缩**(尾段 0.573→0.600→0.616→0.670→0.812→0.711 健康震荡)、**aux_used 42 步全非零**(6-11 每步,教师信号全程参与)、export **父 63eea503 → adapter 7cfcc03c**(42 步版身份;21 步版=47fa67e6)、role 戳/ckpt_step=42/STAGE 8 ok=True。cycle 1 即被完整放行=晨间容量事件已缓解(suspend 风暴 09:33 后未再发生)。
-- **验收自愈链已挂上**(bymp2husg:验收 smoke → 绿后自动验收 formal ~4h);判读点=四格 C1min−M_0 ≥ +2.0pp(42/123 双 seed 正)→ PASS_1ep_internalized_prunable;读数 PRUNE_COST(21 步版=精确零)/EPOCH_GAIN(vs TR21 47fa67e6 半长对照)/CHAMP_MIRROR。**
+- **验收自愈链已挂上**(bymp2husg:验收 smoke → 绿后自动验收 formal ~4h);判读点=四格 C1min−M_0 ≥ +2.0pp(42/123 双 seed 正)→ PASS_1ep_internalized_prunable;读数 PRUNE_COST(21 步版=精确零)/EPOCH_GAIN(vs TR21 47fa67e6 半长对照)/CHAMP_MIRROR。
+- **✅ 验收烟测 t-20261208114659-jeuvb succeed(11:47 发车→12:23,36 分钟)**:报告 problems=[]、verdict=SMOKE_STACK_ONLY;**身份链在真实链路闭合——C1_worker e522c4f0a0e8810d(=42 步 adapter 7cfcc03c 的 worker)、TR21_worker 4ecabac2…与 uaya5 钉死值逐字吻合**;veto 形状对(训后格 C1min/C1champ/TR21 全 0 / M_0=26 W1 活体)。包装链脚本的 local JID 作用域 bug 误报 SMOKE_NEVER_GREEN(烟测本体无过;军规:自愈包装脚本的函数回传值必须走全局变量并实测),修复后直发验收 formal。**
