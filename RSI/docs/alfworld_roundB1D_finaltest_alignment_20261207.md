@@ -85,3 +85,11 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 **金丝雀顺带抓到 entry 真接线 bug（烟测的价值所在）**：eval 驱动产物落 `runs/eval_{campaign}/eval/`（cell-log result_path 实证），而幂等跳过 glob 与收集器扫描（FT_OUT_ROOT）都指向 OUT_ROOT——收集器空池 FATAL → rc≠0 → 平台重试 4 次全死于同一点（~20 分钟节奏：依赖链 10min+两格 7min+收集器秒炸）。离线电池拦不住它：电池测收集器对放对目录的 fixture 的行为，错的是 entry↔驱动路径接线。**产物无损**：pre_min 0.333 / d_min **1.0**（6 题，全门预检过：ok/n=6/双 face/空 bank/无 skipped/无 component_errors；多次重试重算结果一致）。
 
 **处置**：p8hfb 07:33 官方 kill（第 4 次尝试注定 FATAL，重试额度尽）。entry v3 三处接线修复（EVAL_DIR=真实产物目录、FT_OUT_ROOT=runs/eval_{campaign}、报告 cp 回 OUT_ROOT）；跳过 glob 对真实产物逐一命中验证。**c2 = t-20261208073406-yeiuu（07:34 重提）**：既有两产物幂等跳过 → 直接收集器出报告，预计 ~15-20 分钟收口。监视器改报告制（报告出现=绿；40 分钟 running 无报告=自动 kill）。
+
+### 迭代 5（2026-12-08 上午，用户停车让卡 → 烟测零卡实质收口 → formal 挂起待发）
+
+**c2/c3 被用户手动停止**：用户业务部署需要卡（需 4 张），我方 8 卡节点 reservation（依赖链阶段卡全闲置也照占）把部署堵死。教训入档：**发车前须与用户协调队列占用**。c2 stopped@07:43（546s）、c3（08:07 重提）stopped@08:25。
+
+**烟测零卡实质收口**：评测本体早已完成（p8hfb 各次尝试产出双格产物，全门预检过），残余工作（收集器出报告）为纯文件操作——收集器在**本地**对真实产物跑通全门（pool/faces/n=6/skipped/component_errors 全绿），报告落盘双路径：`runs/eval_round_b1d_finaltest_alfworld9b_smoke/finaltest_report.json` + OUT_ROOT 典范位（**provenance：本地收集器跑，非 pod 内跑，如实入档**）。烟测终读数：**pre_min 0.3333±0.0 / d_min 1.0000±0.0**（6 题，tok/ep 259/504.5）——训后学生 6 题全对 vs 训前 2/6，方向强劲（smoke 读数不进正式结论）。
+
+**管线验证状态汇总**：依赖链 ✓（p8hfb 4 次尝试执行）、身份门 ✓（bank 前缀+D export+parent 面）、eval 驱动 ✓（双 face 产物）、v3 跳过 glob ✓、收集器 ✓（电池 7/7 + 真实产物）、报告回拷 ✓。**formal 挂起**：等用户部署完成、队列腾出后按用户指令发车（默认 8 卡 ~10.5-11h；可改 4 worker×4 卡约 2 倍墙钟，身份/口径不变——用户拍板）。
