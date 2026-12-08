@@ -606,7 +606,7 @@ WebAgentTextEnv not importable → worker 静默 task_error → 身份空 → ba
 
 ### 迭代 43（2026-12-08 晨 07:35-08:00，final_test 补测两车被外部停止——幸存数据盘点 + M_0 脏格定性）
 
-- **事件**：ruoyw（满 6 面板车）终态 **stopped**（07:33:34，非 succeed）、约 4 分钟后 u3ted（M_0 分车）也 **stopped**（~07:37）。两车间隔仅数分钟、同为 8 卡 formal、preemptible=false——系统性停车。describe 接口不暴露停止发起方/原因字段；**本会话未停止任何任务**。按"停车先查真伪、不得臆断"军规，此处如实记录并交用户裁决（可能是用户主动停、也可能是并行使车腾资源）。
+- **事件**：ruoyw（满 6 面板车）终态 **stopped**（07:33:34，非 succeed）、约 4 分钟后 u3ted（M_0 分车）也 **stopped**（~07:37）。两车间隔仅数分钟、同为 8 卡 formal、preemptible=false——系统性停车。describe 接口不暴露停止发起方/原因字段；**本会话未停止任何任务**。按"停车先查真伪、不得臆断"军规，此处如实记录并交用户裁决。**用户裁决（12-08 晨）**：两车均为用户手动停止，原因=需先跑业务部署拿卡；用户追问为何占"部署的4张卡"——复盘：两车各占 1 个完整 8 卡节点（GUARANTEED_PUBLIC、preemptible=false，队列 2334），合计 16 张卡被占近 10h；其中"双车并行"是迭代 39-补 的提速决定（单车 8 卡即可完成同样工作、footprint 减半）。教训：**长占卡 formal 车提交前应确认近期有无业务部署/其他线拿卡需求，拆车加倍 footprint 属于可省的激进决定**。M_0 补测挂起等用户指示。
 - **幸存产物（全部逐位核验身份门）**：
   - **E_full（教师训前）×3 seeds 完整、干净（CE=0、零 task_error、零 infra/model 失败）**：s42=0.3624 / s123=0.3581 / s2024=0.3831 → **mean 0.3679 ± 0.0134**（n=500/seed，campaign `eval_round_b1_ftbase_27b_webshop_formal`）。**教师训前 final_test 基线已齐**。
   - **M_0 s42 已落盘但为脏格**：0.3333 n=500，**component_errors=2**——task `webshop:g00008`、`webshop:g00376` 双双 `task_error`@0 决策（任务起跑即死，非策略侧）。**定性为格侧环境抖动而非面板固有**：同面板同两任务 E_full 三 seed 全部跑通。按预登记零容差门（component_errors=0）此格不过 formal 门；driver 的 adopt/re-gate 路径会在任何重提时自动归档该脏产物（re_gate 对 component_errors 非零直接 REJECT→archive→重跑）。
