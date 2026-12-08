@@ -103,6 +103,24 @@
 - **科学结论**:①完整 epoch q-teacher 训练依然内化成立(过门)且剪除部署零代价——但**贴线**;②**剂量单调性不存在:1 epoch 不优于半 epoch**(配对净伤 −6.25pp,方向性);③教师信号在 21 步剂量上已接近饱和/过剂量迹象,与 ALFWorld 1ep 线"内化>运行时挂 harness"的步数经济性同向。**champion 候选维持 47fa67e6(21 步)不因本次而换;42 步 7cfcc03c 作为"更稳形态"候选入档,部署=用户拍板。**
 - final_test 读数链自动化在轨:oznfl 烟测 14:34 enqueued(排队中);yiwnu 绿后自愈环将自动发 ft formal(500×3,~2.7h),配对读数 vs 冻结 M_0_final 22.93±0.95。
 
+### 迭代 5(2026-12-08,final_test 训后读数 formal succeed → 全线收口)
+
+- **✅ ft 烟测 t-20261208143128-oznfl succeed(14:31 发车→16:10:46,30 分钟,排队 66 分钟)**:problems=[]、身份链真链闭合(worker e522c4f0/父 63eea503/adapter 7cfcc03c)、bank 1beba6d6、verdict=SMOKE_STACK_ONLY。
+- **✅ ft formal t-20261208161047-qa1qg succeed(16:10 烟测绿后自愈环 1 秒内直发,排队 1h42m,17:56 开工→19:59:34,工作 ~2h04m)**:problems=[]、全部硬门过(n==500×3/worker 重算/bank/component_errors=0/任务集与冻结基线逐位一致)、verdict=**FINALTEST_READOUT_ONLY**(预登记无统计门)。
+- **C1min_final 终表(final_test 500 题 × seeds 42/123/2024,42 步 adapter 7cfcc03c + 空 bank 剪除部署形态)**:
+  - **成功率 26.67%±0.76**(25.80/27.20/27.00,三 seed 紧密——500 题稳定化,与 ztttj std 0.95 同形态)
+  - 能力轴:购买率 97.2%、**买错率 70.53%**(decision_dev 64.58%→final 70.53%,更高)、**未购 2.8%**(磨预算缺口在最终面板同样消灭)、决策 5.91 步/题、veto 0、token 247.9/题(3.5× 省 vs 基座 866.9)
+- **配对读数(任务级 10k bootstrap,冻结 P2 仪器 seed 20261205;训前对照 = ztttj 冻结行 adopt,不重烧)**:
+  - **GAIN_VS_M0_FINAL(42/123):+3.2pp CI[+0.3,+6.2]**,per-seed +3.2/+3.2 双正(1000 对)
+  - **GAIN_VS_M0_FINAL_3seed:+3.73pp CI[+1.27,+6.2]**,per-seed +3.2/+3.2/+4.8 **三 seed 全正、CI 下界>0**(1500 对)
+  - 训前基线 22.93±0.95(22.60/24.00/22.20)→ 训后 26.67±0.76:**内化增益在最终面板的直接读数为正,且比 decision_dev 的贴线过门(+4.69 CI[−1.56,+11.46])置信度更好**
+- **跨 split 汇总**(round3c 1ep 42 步 q-teacher 学生的完整画像):
+  | 口径 | C1min(训后剪除) | M_0(训前) | 配对差 |
+  |---|---|---|---|
+  | decision_dev 96×3 | 34.03%±1.59 | 26.74%±3.35 | +4.69pp CI[−1.56,+11.46](门 PASS 贴线) |
+  | **final_test 500×3** | **26.67%±0.76** | **22.93%±0.95** | **+3.73pp CI[+1.27,+6.2](三 seed 全正 CI>0)** |
+- **线收口**:训练绿(swmpg 42 步 → 7cfcc03c)→ 验收 PASS_1ep_internalized_prunable(贴线)→ final_test 读数正(CI>0)→ **完整证据链闭合**。科学结论汇总:①1 epoch 内化成立但剂量不增益(EPOCH_GAIN −6.25pp 双 seed 负,21 步 47fa67e6 点估计更高);②剪除代价精确零跨训练长度成立(bank 不承重);③买错率是遗留主缺口(dev 64.58%/final 70.53%,较训前恶化——与轮次 2/3 逐版一致,"买对净赚"与"买错恶化"并存);④磨预算缺口 28%→2.8% 持续压制在低位。**champion 候选维持 47fa67e6(21 步,decision_dev 决定性 +10.94pp);7cfcc03c(42 步)作为"更稳形态+final_test 口径读数"候选入档。部署切换 = 用户拍板。**
+
 ## 六、final_test 训后读数补测(预登记,2026-12-08 用户拍板,先于任何运行写入)
 
 **起因**:用户问"student after training 在 final test 上的测评正在跑是吗?"——核实:在跑的 yiwnu 是 decision_dev 验收面板,final_test 上只有训前基线(ztttj:M_0 22.93±0.95 / E_full 11.80±0.92)。用户拍板补 C1min(主格)。
