@@ -33,6 +33,10 @@ export PYTHONPATH="$RSI_ROOT/src:${PYTHONPATH:-}"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 MODE="${ALIGN_MODE:-smoke}"
 TAG="${ALIGN_TAG:-r1}"
+# ALIGN_RESUME=1: continue a stopped attempt in place — existing (cell,seed)
+# eval artifacts are reused via driver --resume and the namespace archive
+# guard is skipped (the artifacts ARE the resume source).
+RESUME="${ALIGN_RESUME:-0}"
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-27B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-27B
 BASE_CFG=configs/rsi_alfworld_react_27b_v3.yaml
@@ -110,11 +114,15 @@ print("adapter identity pre-check PASS (1/1)")
 PYCK
 # Fresh-namespace guard: archive any previous attempt's namespace up front
 # (exclusive-create would otherwise fail AFTER a cell had already run).
+# Skipped in RESUME mode — the existing artifacts are the resume source.
 EVAL_NS="$RSI_ROOT/runs/${CAMPAIGN}"
-if [ -d "$EVAL_NS" ] && [ -n "$(ls -A "$EVAL_NS" 2>/dev/null)" ]; then
+if [ "$RESUME" != "1" ] && [ -d "$EVAL_NS" ] && [ -n "$(ls -A "$EVAL_NS" 2>/dev/null)" ]; then
   ARCH_TS=$(date +%Y%m%d_%H%M%S)
   mv "$EVAL_NS" "${EVAL_NS}_archived_${ARCH_TS}"
   step "archived stale eval namespace -> $(basename "${EVAL_NS}_archived_${ARCH_TS}")"
+fi
+if [ "$RESUME" = "1" ]; then
+  step "RESUME mode: reusing existing (cell,seed) artifacts, namespace NOT archived"
 fi
 step "STAGE 3/5 DONE"
 
@@ -123,6 +131,7 @@ set +e
 ARGS=(--config "$RUNTIME_CFG" --mode "$MODE" --panel "$PANEL" --out "$OUT_DIR")
 if [ "$MAXT" -gt 0 ]; then ARGS+=(--max-tasks "$MAXT"); fi
 ARGS+=(--seeds $SEEDS)
+if [ "$RESUME" = "1" ]; then ARGS+=(--resume); fi
 python3 "$DRIVER_LOCAL" "${ARGS[@]}" \
   2>&1 | tee "$OUT_DIR.driver_console.log" | tail -60
 RC=${PIPESTATUS[0]}

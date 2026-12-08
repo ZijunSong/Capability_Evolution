@@ -263,6 +263,10 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--dry-run", action="store_true",
                     help="run identity/stale pre-flight only, no episodes")
+    ap.add_argument("--resume", action="store_true",
+                    help="resume: reuse existing eval artifacts for completed "
+                         "(cell,seed) pairs instead of failing on them (r1 "
+                         "an2kz was externally stopped mid-BASE_E)")
     args = ap.parse_args()
 
     mode = args.mode
@@ -325,10 +329,12 @@ def main() -> int:
             f"minimal bank {min_bank_id[:8]} != frozen {FROZEN['minimal']}"
     print("[align] bank faces ok:", {**bank_ids, "minimal": min_bank_id[:8]}, flush=True)
 
-    # ---- freshness pre-flight (fail BEFORE any episode) ----------------------
+    # ---- freshness pre-flight / resume pre-flight (BEFORE any episode) -------
     runs_root = Path(str(cfg.resolve_path(str(cfg.section("execution").get("runs_root", "runs")))))
     eval_dir = runs_root / cfg.campaign_id / "eval"
     stale = []
+    resumed_rows: dict = {}
+    resumed_stats: dict = {}
     for s in seeds:
         for c in cells:
             sp = CELLS[c]
@@ -336,12 +342,40 @@ def main() -> int:
                      else bank_ids[sp["bank"]])[:8]
             pol16 = (c_worker_id if sp["arm"] else base_id)[:16]
             tag = f"{panel}_{sp['harness']}_{bank8}_{s}_{pol16}"
-            if (eval_dir / f"eval_{tag}.json").exists():
-                stale.append(str(eval_dir / f"eval_{tag}.json"))
+            fp = eval_dir / f"eval_{tag}.json"
+            if not fp.exists():
+                continue
+            if not args.resume:
+                stale.append(str(fp))
+                continue
+            art = json.load(open(fp))
+            # face re-gate on the loaded artifact (identity must still hold)
+            assert str(art.get("policy_digest") or "").startswith(
+                (c_worker_id if sp["arm"] else base_id)[:8]), \
+                f"resume {c}/s{s}: policy face mismatch in {fp.name}"
+            assert str(art.get("bank_digest") or "").startswith(
+                (bank_ids[sp["bank"]] if sp["bank"] else min_bank_id)[:8]), \
+                f"resume {c}/s{s}: bank face mismatch in {fp.name}"
+            assert art.get("seed") == s and art.get("split") == panel, \
+                f"resume {c}/s{s}: seed/split mismatch in {fp.name}"
+            resumed_rows[(c, s)] = per_task_rows(c, s, art)
+            resumed_stats[(c, s)] = {
+                "seed": s,
+                "macro_score": art["result"]["suite"]["macro_score"],
+                "n_tasks": art["result"]["costs"]["n_tasks"],
+                "extra_llm_calls": art["result"]["costs"].get("extra_llm_calls"),
+                "elapsed_s": None,
+                "resumed_from": fp.name,
+            }
     if stale:
         print("FATAL: stale eval outputs from a previous attempt — archive the "
-              "namespace first:", *stale, sep="\n  ", file=sys.stderr)
+              "namespace first (or rerun with --resume):", *stale, sep="\n  ",
+              file=sys.stderr)
         return 2
+    if resumed_rows:
+        print(f"[align] RESUME: {len(resumed_rows)}/{len(cells) * len(seeds)} "
+              f"(cell,seed) pairs restored from disk: "
+              + " ".join(f"{c}/s{s}" for (c, s) in sorted(resumed_rows)), flush=True)
 
     if args.dry_run:
         pf = {"ok": True, "dry_run": True, "panel": panel, "seeds": seeds,
@@ -354,7 +388,7 @@ def main() -> int:
         return 0
 
     # ---- eval cells (cells-outer: each cell completes before the next) -------
-    rows_by_key: dict = {}
+    rows_by_key: dict = dict(resumed_rows)
     cell_stats: dict = {}
     t_start = time.time()
     for cell in cells:
@@ -364,6 +398,12 @@ def main() -> int:
               "policy_digest": (c_worker_id if sp["arm"] else base_id),
               "per_seed": []}
         for seed in seeds:
+            if (cell, seed) in resumed_rows:
+                st["per_seed"].append(resumed_stats[(cell, seed)])
+                print(f"[align] cell={cell} seed={seed} RESUMED "
+                      f"macro={resumed_stats[(cell, seed)]['macro_score']:.4f}",
+                      flush=True)
+                continue
             if sp["arm"]:
                 os.environ["RSI_POLICY_ADAPTER"] = str(C_EXPORT)
             else:
@@ -455,6 +495,7 @@ def main() -> int:
         "seeds": seeds,
         "cells": cells,
         "cap_per_domain": cap,
+        "resumed_pairs": sorted(f"{c}/s{s}" for (c, s) in resumed_rows),
         "cell_stats": {c: {**{k: v for k, v in st.items() if k != "per_seed"},
                            "per_seed": st["per_seed"]}
                        for c, st in cell_stats.items()},
