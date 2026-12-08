@@ -185,3 +185,57 @@ BASE_MIN 还自带**确定性锚点复检**:与 evalfill 正式工件逐 seed �
   succeed|failed|killed|stopped)。
 - 预计每车 prep ~15-25min + 3 cell × ~20-22min ≈ 1.5h 全部收口;之后
   merge 四个 campaign 出全表(5 格 × 3 seed)。
+
+### 迭代 8(2026-12-08 11:17-11:45):三车全部 succeed → 合并出全表 → 正式收口
+
+- 三车先后 succeed 并打哨兵行:s123 11:17:15 / s2024 11:21:53 / s42 11:28:30,
+  每车 3/3 工件落盘;9 个分车工件 + 父 campaign 6 个 = 15/15。
+- **merge(merge_b1_finaltest_align.py)ok=True**:15 对全载入、身份门全过
+  (n=134、policy 面前缀、component_errors 空、跨格任务集相等)、重复/缺失为零。
+  报告:runs/round_b1_finaltest_align_27b_formal_r1_merged/finaltest_align_report_merged.json。
+
+#### 正式全表(final_test 134 × seeds 42/123/2024,cto 栈内自洽)
+
+| 格 | 本表 mean±std | 逐 seed | 旧表参考行( preset 栈) | 差 |
+|---|---|---|---|---|
+| BASE_MIN(基座+minimal) | **66.67±3.76** | 67.16/70.15/62.69 | student-before 61.94±1.49 | +4.73(栈偏置) |
+| C_MIN(C+minimal=训后学生) | **77.86±1.88** | 79.85/77.61/76.12 | trained 72.89±1.55 | +4.97(栈偏置) |
+| BASE_E(基座+full bank=teacher face) | **73.88±2.59** | 72.39/76.87/72.39 | teacher-before 69.15±0.86(bank 谱系不同,脚注) | +4.73(栈偏置) |
+| C_R(C+residual bank=部署面) | **77.86±1.88** | 与 C_MIN 逐位同 | — | — |
+| BASE_R(基座+residual bank) | **66.67±3.76** | 与 BASE_MIN 逐位同 | — | — |
+
+#### 配对比较(task 级 10k bootstrap,RNG 20261207,各 402 对)
+
+- **trained_student_vs_base_min(C_MIN−BASE_MIN)= +11.19pp CI[+6.72,+15.92]**
+  68 胜 23 负——训练效果决定性;旧表栈内 delta +10.95pp,**跨栈复现**。
+- trained_student_vs_b1_teacher(C_MIN−BASE_E)= +3.98pp CI[−0.25,+8.21]
+  46 胜 30 负——方向与 dev 面板(+4.17pp 三 seed 同向)一致,但在 134 题面板
+  CI 跨 0,不显著(如实入档)。
+
+#### 逐 task 位级核验(支撑读数,全部 3 seed)
+
+- **C_R ≡ C_MIN:success 级 0/134 翻转**——训后学生挂 residual bank 与裸 adapter
+  完全等价(部署可甩 bank 的结论在 final_test 复现;dev 面板为 C_E−C_R≈0 零翻转)。
+- **BASE_R ≡ BASE_MIN:0/134 翻转**——residual bank 对基座零效应
+  (B1 探针"residual 零拦截"在更大面板复现)。
+- **BASE_E−BASE_MIN = 7/9/13 个 task 翻转**——full bank 真实改变基座行为
+  (触发普查:finish_owner_gate 全 134 触发,s2024 有效改写 30 处);
+  teacher face 的 +7.21pp harness 效应是真实的 bank 机制贡献。
+  值得注意:旧表 teacher−student = 69.15−61.94 = **+7.21pp,与本次逐位同值**。
+
+#### 跨栈判读(与迭代 5 框架一致)
+
+三行对齐差 +4.73/+4.97/+4.73——**均匀栈偏置**,与"镜像数值学差"根因自洽;
+栈内结论(训练 delta、harness 效应、内化等价)全部干净,不受偏置影响。
+harness 效应复检:BASE_E−BASE_MIN=+7.21pp,而 BASE_R−BASE_MIN=0——
+**full bank 有真实效应、residual bank 无效应**,两者差即 bank 内容构成差异
+(residual=仅 finish 门控骨架无条目触发,full=带真实条目)。
+
+#### 线收口结论
+
+1. B1 训后学生在旧表同款面板上以同协议复测:**+11.19pp 决定性训练增益,跨栈复现**;
+   绝对水平 77.86 − ~4.7pp 栈偏置 ≈ 73.1 ≈ 旧表 72.89,栈等价。
+2. teacher face(harness 效应)+7.21pp 与旧表逐位同值——面板对齐成功。
+3. **部署结论:可甩 bank**——C_R 与 C_MIN 逐位等价,裸 adapter 即完整部署面。
+4. 学生 vs 教师 +3.98pp 方向正但本面板不显著;结合 dev 面板 +4.17pp 三 seed
+   同向,整体方向证据一致。
