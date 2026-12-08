@@ -59,9 +59,7 @@
 
 军规㊶/㊸继承:yaml import 块在 dep 链后;heredoc 引号 + argv,发车前本地同形态复跑。
 
-## 五、迭代记录(随线追加)
-
-### 迭代 1(2026-12-08,栈落地 + 电池 → 训练 smoke 发车 + 验收栈预置)
+## 五、迭代记录(随线追加)### 迭代 1(2026-12-08,栈落地 + 电池 → 训练 smoke 发车 + 验收栈预置)
 
 - **训练栈**:entry/submit 由轮次 3 训练栈逐字克隆 + surgical delta(BATCHES=42、单臂 C 29833、CID_BASE=round3c1ep_webshop9b_20261208_r1、/tmp 路径改名、无 stale-cid 检查);bash -n 双绿;desc 烟 480/formal 421 ≤500。**本地 dry-run 全链绿**:per-arm 源码拷贝断言 → `prepare-launch --batches 42`(optimizer_budget: 42)→ 身份断言 PASS(arm C identity asserts PASS)。提交 5e552f1。
 - **发车**:07:47:44 烟测 **t-20261208074743-cmjov** attempt 1 即中(队列有余位),监视器在位(军规㊱/㊷ 模板)。
@@ -79,3 +77,21 @@
 - **✅ formal t-20261208094906-swmpg succeed(09:49 发车即中,09:52 开工→11:46:30,工作 ~1h54m,一次成型零重试)**。**训练健康断言全过(预登记逐条)**:batches=42 opt=42、**uses_min == {0.0} 精确**(C 臂全 epoch 不碰 min bank)、reward n=42 **first=0.428 last=0.711 全程上行无塌缩**(尾段 0.573→0.600→0.616→0.670→0.812→0.711 健康震荡)、**aux_used 42 步全非零**(6-11 每步,教师信号全程参与)、export **父 63eea503 → adapter 7cfcc03c**(42 步版身份;21 步版=47fa67e6)、role 戳/ckpt_step=42/STAGE 8 ok=True。cycle 1 即被完整放行=晨间容量事件已缓解(suspend 风暴 09:33 后未再发生)。
 - **验收自愈链已挂上**(bymp2husg:验收 smoke → 绿后自动验收 formal ~4h);判读点=四格 C1min−M_0 ≥ +2.0pp(42/123 双 seed 正)→ PASS_1ep_internalized_prunable;读数 PRUNE_COST(21 步版=精确零)/EPOCH_GAIN(vs TR21 47fa67e6 半长对照)/CHAMP_MIRROR。
 - **✅ 验收烟测 t-20261208114659-jeuvb succeed(11:47 发车→12:23,36 分钟)**:报告 problems=[]、verdict=SMOKE_STACK_ONLY;**身份链在真实链路闭合——C1_worker e522c4f0a0e8810d(=42 步 adapter 7cfcc03c 的 worker)、TR21_worker 4ecabac2…与 uaya5 钉死值逐字吻合**;veto 形状对(训后格 C1min/C1champ/TR21 全 0 / M_0=26 W1 活体)。包装链脚本的 local JID 作用域 bug 误报 SMOKE_NEVER_GREEN(烟测本体无过;军规:自愈包装脚本的函数回传值必须走全局变量并实测),修复后直发验收 formal。**
+
+## 六、final_test 训后读数补测(预登记,2026-12-08 用户拍板,先于任何运行写入)
+
+**起因**:用户问"student after training 在 final test 上的测评正在跑是吗?"——核实:在跑的 yiwnu 是 decision_dev 验收面板,final_test 上只有训前基线(ztttj:M_0 22.93±0.95 / E_full 11.80±0.92)。用户拍板补 C1min(主格)。
+
+**面板(单格,final_test 500 题 × seeds {42,123,2024},全 fresh——该 adapter 在 final_test 无任何可 adopt 产物)**:
+
+| 格 | 身份 | seeds | 说明 |
+|---|---|---|---|
+| **C1min_final** | 42 步 adapter 7cfcc03c(worker e522c4f0a0e8810d)+ minimal 空 bank 1beba6d6 | 42/123/2024 全 fresh | 剪除部署形态在最终面板的读数 |
+
+**判定规则(预登记)**:
+- **无统计门**:verdict = `FINALTEST_READOUT_ONLY`。decision_dev 的门在 yiwnu;final_test 定位=最终产物评测口径的直接读数。
+- **读数(任务级配对 10k bootstrap,冻结 P2 仪器 seed 20261205)**:C1min_final − M_0_final(ztttj 冻结行 adopt:episode_baseline.jsonl arm=='M0_final',身份重门 bank 23e1b316/500 行/seed/component_errors=0),seeds 42/123 与 3-seed 两口径——**训前对照不重烧,直接配对今天凌晨的冻结基线**;学生训后超 22.93% 即为内化增益在最终面板上的直接读数。
+- **硬门(身份/完整性,非统计)**:formal n==500/面板;policy == worker e522c4f0a0e8810d(C1EP export 重算,drift 即 FATAL);bank digest 1beba6d6;component_errors=0;C1min_final 与冻结 M_0_final 任务集逐位一致(配对前提);problems=[]。
+- smoke(12 题 × seed 42,final_test manifest 同 ztttj 裁剪路径)仅验栈,不做冻结配对(12≠500 任务集必然不等)。
+
+**落点**:`scripts/run_round3c1ep_finaltest_webshop9b_20261208.py`(单格驱动,冻结基线配对读数)+ entry/submit(克隆 ztttj 栈换格身份)。执行序:验收面板 yiwnu 绿后自动发(smoke→formal)。
