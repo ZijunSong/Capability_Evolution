@@ -103,3 +103,7 @@ D+完整 bank（运行时 q 加回）暂缓：内化上界门已按预登记在 
 ### 迭代 7（2026-12-08 08:47，回填骨架预注册——数字到达前钉死表结构）
 
 用户拍板"部署完成后发车"期间，将 HarnessOPD_results.md 回填块**预注册**至 `docs/round_b1d_finaltest_resultsmd_draft_20261208.md` 并入 git（commit 后于 formal 收车）：五行表结构（M_0×min/residual/full + D×min/D×residual 发布面）、口径溯源段（面板/manifest/双 worker face/三 bank 血统）、三条对齐锚点（pre_min↔20.71±2.23‡、pre_E↔47.76±4.48 **bank 血统不同只作概念参照不混排**、d_min 为跨面板对照点）与禁则重申（smoke 读数不入表、缺格 N/A、不改口径）。**formal 收车后仅把 N/A 替换为 finaltest_report.json 数值，行/列/格名/口径文字一律不动**——杜绝事后挑数的任何空间。
+
+### 迭代 8（2026-12-08 09:12，用户发车令 → formal 正式发车）
+
+用户确认训后 final_test 未完成并下达「并行启动实验尽快推进」→ 按预制件零延迟发车 **formal = t-20261208091210-cudnj**（09:12，8 卡节点，克隆已绿 payload 形态作业名 -f1、DESC 如实 final_test formal）。选择单一 8 卡车而非拆两车并行：拆分需在刚修好的链上新增格集开关（新风险）且需双节点同时空闲（srady 占一节点），收益仅 ~3.5h。监视器 bullv8uqg：产物计数制（runs/eval_round_b1d_finaltest_alfworld9b_20261207/eval 计数 /15），10 分钟一轮 ×84，running 且计数 100 分钟零增量=楔死自动 kill（容错 bank 格 ~50 分钟/格正常节奏），succeed 或报告落盘=收车。预计 10.5-12.5h 收车后按预注册骨架回填。
