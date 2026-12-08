@@ -37,6 +37,12 @@ TAG="${ALIGN_TAG:-r1}"
 # eval artifacts are reused via driver --resume and the namespace archive
 # guard is skipped (the artifacts ARE the resume source).
 RESUME="${ALIGN_RESUME:-0}"
+# Seed-split parallel jobs (user order 2026-12-08: one 8-GPU job per seed):
+# ALIGN_SEEDS narrows the seed set, ALIGN_CELLS narrows the cells, and
+# ALIGN_CAMPAIGN gives each split job an ISOLATED namespace — mandatory,
+# otherwise this entry's fresh-namespace archive guard would eat the other
+# split jobs' in-flight artifacts in the shared campaign (b5bf49d lesson).
+CAMPAIGN="${ALIGN_CAMPAIGN:-eval_round_b1_finaltest_align_27b_${MODE}}"
 MODEL_SRC=/mnt/songzijun/models/Qwen3.5-27B
 MODEL_LOCAL=/tmp/rsi_models/Qwen3.5-27B
 BASE_CFG=configs/rsi_alfworld_react_27b_v3.yaml
@@ -48,10 +54,12 @@ DEPS_LOCAL=/tmp/rsi_b1_align_deps_chain.sh
 OUT_DIR="$RSI_ROOT/runs/round_b1_finaltest_align_27b_${MODE}_${TAG}"
 RUNS_ROOT="$RSI_ROOT/runs"
 case "$MODE" in
-  smoke)  CAMPAIGN="eval_round_b1_finaltest_align_27b_smoke";  PANEL=final_test; MAXT=3; SEEDS="42";;
-  formal) CAMPAIGN="eval_round_b1_finaltest_align_27b_formal"; PANEL=final_test; MAXT=0; SEEDS="42 123 2024";;
+  smoke)  PANEL=final_test; MAXT=3; SEEDS="42";;
+  formal) PANEL=final_test; MAXT=0; SEEDS="42 123 2024";;
   *) echo "FATAL: ALIGN_MODE must be smoke|formal"; exit 1;;
 esac
+SEEDS="${ALIGN_SEEDS:-$SEEDS}"
+CELLS_ARG="${ALIGN_CELLS:-}"
 step(){ echo "=== [$(date '+%m-%d %H:%M:%S')] $* ==="; }
 
 step "STAGE 0: pin driver+deps copies (mid-run FS edits immune) + sha256 provenance"
@@ -132,6 +140,7 @@ ARGS=(--config "$RUNTIME_CFG" --mode "$MODE" --panel "$PANEL" --out "$OUT_DIR")
 if [ "$MAXT" -gt 0 ]; then ARGS+=(--max-tasks "$MAXT"); fi
 ARGS+=(--seeds $SEEDS)
 if [ "$RESUME" = "1" ]; then ARGS+=(--resume); fi
+if [ -n "$CELLS_ARG" ]; then ARGS+=(--cells $CELLS_ARG); fi
 python3 "$DRIVER_LOCAL" "${ARGS[@]}" \
   2>&1 | tee "$OUT_DIR.driver_console.log" | tail -60
 RC=${PIPESTATUS[0]}
